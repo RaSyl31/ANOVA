@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -7,32 +8,20 @@ import statsmodels.formula.api as smf
 from statsmodels.stats.anova import anova_lm
 import streamlit as st
 
-# --- 0. Configuration de la page ---
 st.set_page_config(
-    page_title="Outil Multi-ANOVA S&OP — Prévision vs Réalisé",
+    page_title="Outil ANOVA — Écarts Réalisé Années Consécutives",
     layout="wide",
 )
 
-st.title("Outil Multi-ANOVA S&OP — Analyse Prévision vs Réalisé")
+st.title("Outil ANOVA — Écarts de Réalisation entre Années Consécutives")
 st.caption(
-    "Écart = Réalisé (Vtes A hecto) − Prévision (PV sem) | "
-    "Écart > 0 : Réalisé supérieur à la Prévision (sous-prévision) | "
-    "Écart < 0 : Réalisé inférieur à la Prévision (sur-prévision)."
+    "Écart annuel = Réalisé(N) − Réalisé(N−1) (ex. Réal 23 − Réal 22, Réal 24 − Réal 23) | "
+    "Écart > 0 : hausse vs année précédente | Écart < 0 : baisse vs année précédente."
 )
-
-JOURS_FR = {
-    0: "01-Lundi",
-    1: "02-Mardi",
-    2: "03-Mercredi",
-    3: "04-Jeudi",
-    4: "05-Vendredi",
-    5: "06-Samedi",
-    6: "07-Dimanche",
-}
 
 
 def extraire_famille(sku: str) -> str:
-    parts = sku.split("-", 1)
+    parts = str(sku).split("-", 1)
     nom = parts[1] if len(parts) > 1 else parts[0]
     for motif in [
         " 200 cl", " 150 cl", " 100 cl", " 65 cl", " 50 cl", " 35 cl", " 33 cl", " 30 cl",
@@ -45,123 +34,202 @@ def extraire_famille(sku: str) -> str:
 
 
 def extraire_format(sku: str) -> str:
-    maj = sku.upper()
+    maj = str(sku).upper()
     for fmt in ("CAN", "PET", "VER", "FUT"):
         if f" {fmt}" in maj or maj.endswith(fmt):
             return fmt
     return "Autre"
 
 
-@st.cache_data(show_spinner="Lecture du fichier Excel...")
+def detecter_annee_colonne(col_name: str):
+    """Détecte une année (ex. 2022, 2023, 2024 ou 22, 23, 24) dans un nom de colonne."""
+    s = str(col_name).strip()
+    m4 = re.search(r"\b(20\d{2}|19\d{2})\b", s)
+    if m4:
+        return int(m4.group(1))
+    m2 = re.search(r"(?:^|[\s_\-])(\d{2})(?:$|[\s_\-])", s)
+    if m2:
+        val = int(m2.group(1))
+        return 2000 + val if val < 80 else 1900 + val
+    return None
+
+
+@st.cache_data(show_spinner="Lecture des onglets Excel...")
 def lister_onglets(file_bytes: bytes) -> list[str]:
     xls = pd.ExcelFile(io.BytesIO(file_bytes))
     return xls.sheet_names
 
 
-@st.cache_data(show_spinner="Préparation et nettoyage des données...")
-def charger_et_preparer(file_bytes: bytes, sheet_name: str):
-    df_raw = pd.read_excel(io.BytesIO(file_bytes), sheet_name=sheet_name)
-    colonnes_requises = ["Jour", "nom agence", "Article", "Vtes A hecto", "PV sem"]
-    manquantes = [c for c in colonnes_requises if c not in df_raw.columns]
-    if manquantes:
-        return None, manquantes
-
-    df_raw["Date"] = pd.to_datetime(df_raw["Jour"], errors="coerce")
-    daily = df_raw[
-        df_raw["Date"].notna()
-        & df_raw["nom agence"].notna()
-        & df_raw["Article"].notna()
-    ].copy()
-
-    if daily.empty:
-        return pd.DataFrame(), []
-
-    daily["Agence"] = daily["nom agence"].astype(str).str.strip()
-    daily["SKU"] = daily["Article"].astype(str).str.strip()
-    daily["Mois"] = daily["Date"].dt.to_period("M").astype(str)
-    daily["Jour_semaine"] = daily["Date"].dt.dayofweek.map(JOURS_FR)
-    daily["Realise"] = pd.to_numeric(daily["Vtes A hecto"], errors="coerce").fillna(0.0)
-    daily["Prevision"] = pd.to_numeric(daily["PV sem"], errors="coerce").fillna(0.0)
-    daily["Ecart"] = daily["Realise"] - daily["Prevision"]
-    daily["Famille"] = daily["SKU"].apply(extraire_famille)
-    daily["Format"] = daily["SKU"].apply(extraire_format)
-    return daily, []
+@st.cache_data(show_spinner="Chargement des données...")
+def charger_feuille(file_bytes: bytes, sheet_name: str) -> pd.DataFrame:
+    return pd.read_excel(io.BytesIO(file_bytes), sheet_name=sheet_name)
 
 
-# --- 1. Chargement du fichier Excel ---
-uploaded_file = st.file_uploader(
-    "Charge ton fichier Excel (.xlsx ou .xls)",
-    type=["xlsx", "xls"],
-)
+def construire_table_ecarts_annuels(df_raw: pd.DataFrame) -> pd.DataFrame:
+    """
+    Transforme les données en table d'écarts d'années consécutives :
+    colonnes produites : Agence, SKU, Famille, Format, Transition, Annee_Prec, Annee_Act, Real_Prec, Real_Act, Ecart
+    """
+    cols = list(df_raw.columns)
+
+    # Détection colonnes dimensionnelles
+    col_agence = next((c for c in cols if "agence" in str(c).lower()), None)
+    col_sku = next((c for c in cols if any(k in str(c).lower() for k in ["article", "sku", "produit"])), None)
+    col_mois = next((c for c in cols if "mois" in str(c).lower()), None)
+
+    # Cas 1 : plusieurs colonnes numériques représentant des années (ex. Réal 22, Réal 23, Réal 24 ou 2022, 2023, 2024)
+    annee_cols = {}
+    for c in cols:
+        if c in (col_agence, col_sku, col_mois):
+            continue
+        if pd.api.types.is_numeric_dtype(df_raw[c]):
+            yr = detecter_annee_colonne(str(c))
+            if yr is not None:
+                annee_cols[yr] = c
+
+    rows_list = []
+
+    if len(annee_cols) >= 2:
+        annees_triees = sorted(annee_cols.keys())
+        base = pd.DataFrame(index=df_raw.index)
+        base["Agence"] = df_raw[col_agence].astype(str).str.strip() if col_agence else "Global"
+        base["SKU"] = df_raw[col_sku].astype(str).str.strip() if col_sku else "Global"
+        if col_mois:
+            base["Mois"] = df_raw[col_mois].astype(str).str.strip()
+
+        group_cols = ["Agence", "SKU"] + (["Mois"] if "Mois" in base.columns else [])
+
+        # Agrégation par dimension et année au cas où il y a plusieurs lignes par SKU/Agence
+        agg_dict = {}
+        for yr in annees_triees:
+            col_name = f"Y_{yr}"
+            base[col_name] = pd.to_numeric(df_raw[annee_cols[yr]], errors="coerce").fillna(0.0)
+            agg_dict[col_name] = "sum"
+
+        grouped = base.groupby(group_cols, as_index=False).agg(agg_dict)
+
+        for i in range(1, len(annees_triees)):
+            y_prev = annees_triees[i - 1]
+            y_curr = annees_triees[i]
+            c_prev = f"Y_{y_prev}"
+            c_curr = f"Y_{y_curr}"
+
+            sub = grouped[group_cols].copy()
+            sub["Annee_Prec"] = y_prev
+            sub["Annee_Act"] = y_curr
+            sub["Transition"] = f"Réal {str(y_curr)[-2:]} - Réal {str(y_prev)[-2:]}"
+            sub["Real_Prec"] = grouped[c_prev]
+            sub["Real_Act"] = grouped[c_curr]
+            sub["Ecart"] = sub["Real_Act"] - sub["Real_Prec"]
+            rows_list.append(sub)
+
+    else:
+        # Cas 2 : format long avec une colonne Année ou Date + une colonne Réalisé/Volume
+        col_annee = next((c for c in cols if "ann" in str(c).lower() or "year" in str(c).lower()), None)
+        col_date = next((c for c in cols if any(k in str(c).lower() for k in ["jour", "date"])), None)
+        col_val = next(
+            (c for c in cols if any(k in str(c).lower() for k in ["real", "réalis", "vtes", "vente", "hecto", "vol"])),
+            None,
+        )
+
+        temp = pd.DataFrame()
+        temp["Agence"] = df_raw[col_agence].astype(str).str.strip() if col_agence else "Global"
+        temp["SKU"] = df_raw[col_sku].astype(str).str.strip() if col_sku else "Global"
+        if col_annee:
+            temp["Annee"] = pd.to_numeric(df_raw[col_annee], errors="coerce")
+        elif col_date:
+            dt = pd.to_datetime(df_raw[col_date], errors="coerce")
+            temp["Annee"] = dt.dt.year
+            if not col_mois:
+                temp["Mois"] = dt.dt.to_period("M").astype(str)
+        if col_mois and "Mois" not in temp.columns:
+            temp["Mois"] = df_raw[col_mois].astype(str).str.strip()
+
+        temp["Realise"] = pd.to_numeric(df_raw[col_val], errors="coerce").fillna(0.0) if col_val else 0.0
+        temp = temp.dropna(subset=["Annee"])
+        temp["Annee"] = temp["Annee"].astype(int)
+
+        group_cols = ["Agence", "SKU"] + (["Mois"] if "Mois" in temp.columns else []) + ["Annee"]
+        agg_df = temp.groupby(group_cols, as_index=False)["Realise"].sum().sort_values("Annee")
+
+        id_cols = ["Agence", "SKU"] + (["Mois"] if "Mois" in temp.columns else [])
+        agg_df["Annee_Prec"] = agg_df.groupby(id_cols)["Annee"].shift(1)
+        agg_df["Real_Prec"] = agg_df.groupby(id_cols)["Realise"].shift(1)
+        valid = agg_df.dropna(subset=["Annee_Prec", "Real_Prec"]).copy()
+        valid["Annee_Prec"] = valid["Annee_Prec"].astype(int)
+        valid["Annee_Act"] = valid["Annee"].astype(int)
+        valid["Transition"] = valid.apply(
+            lambda r: f"Réal {str(r['Annee_Act'])[-2:]} - Réal {str(r['Annee_Prec'])[-2:]}",
+            axis=1,
+        )
+        valid["Real_Act"] = valid["Realise"]
+        valid["Ecart"] = valid["Real_Act"] - valid["Real_Prec"]
+        keep_cols = id_cols + ["Annee_Prec", "Annee_Act", "Transition", "Real_Prec", "Real_Act", "Ecart"]
+        rows_list.append(valid[keep_cols])
+
+    if not rows_list:
+        return pd.DataFrame()
+
+    out = pd.concat(rows_list, ignore_index=True)
+    out["Famille"] = out["SKU"].apply(extraire_famille)
+    out["Format"] = out["SKU"].apply(extraire_format)
+    return out
+
+
+# --- 1. Chargement ---
+uploaded_file = st.file_uploader("Charge ton fichier Excel (.xlsx ou .xls)", type=["xlsx", "xls"])
 
 file_bytes = None
 if uploaded_file is not None:
     file_bytes = uploaded_file.getvalue()
-elif os.path.exists("Anova_data.xlsx"):
-    with open("Anova_data.xlsx", "rb") as f:
-        file_bytes = f.read()
+else:
+    for candidate in ("Anova_data_3.xlsx", "Anova_data.xlsx"):
+        if os.path.exists(candidate):
+            with open(candidate, "rb") as f:
+                file_bytes = f.read()
+            break
 
 if file_bytes is None:
-    st.info("Importe un fichier Excel (.xlsx ou .xls) ci-dessus pour lancer l'analyse.")
+    st.info("Importe un fichier Excel (.xlsx ou .xls) pour analyser les écarts entre années consécutives.")
     st.stop()
 
-try:
-    sheets = lister_onglets(file_bytes)
-except Exception as exc:
-    st.error(f"Impossible de lire le fichier Excel : {exc}")
+sheets = lister_onglets(file_bytes)
+sheet_name = st.selectbox("Onglet à analyser", sheets, index=0)
+df_raw = charger_feuille(file_bytes, sheet_name)
+
+ecarts_df = construire_table_ecarts_annuels(df_raw)
+if ecarts_df.empty:
+    st.error(
+        "Impossible de construire les écarts entre années consécutives : vérifie que le fichier "
+        "contient au moins deux années (ex. colonnes Réal 22, Réal 23, Réal 24 ou colonne Année/Date)."
+    )
     st.stop()
 
-default_sheet_idx = sheets.index("Export") if "Export" in sheets else 0
-sheet_name = st.selectbox("Onglet à analyser", sheets, index=default_sheet_idx)
-
-daily, manquantes = charger_et_preparer(file_bytes, sheet_name)
-if manquantes:
-    st.error(f"Colonnes manquantes dans l'onglet '{sheet_name}' : {', '.join(manquantes)}")
-    st.stop()
-
-if daily.empty:
-    st.warning("Aucune ligne journalière valide n'a été trouvée.")
-    st.stop()
-
-# --- 2. Filtres latéraux (Janvier à Novembre) ---
+# --- 2. Filtres ---
 st.sidebar.header("Filtres d'analyse")
 
-annee_ref = int(daily["Date"].dt.year.mode()[0])
-mois_jan_nov = [f"{annee_ref}-{m:02d}" for m in range(1, 12)]
+transitions_dispo = sorted(ecarts_df["Transition"].unique())
+agences_dispo = sorted(ecarts_df["Agence"].unique())
+formats_dispo = sorted(ecarts_df["Format"].unique())
 
-agences_dispo = sorted(daily["Agence"].unique())
-formats_dispo = sorted(daily["Format"].unique())
-familles_dispo = sorted(daily["Famille"].unique())
-
+transitions_sel = st.sidebar.multiselect("Transitions d'années", transitions_dispo, default=transitions_dispo)
 agences_sel = st.sidebar.multiselect("Agences", agences_dispo, default=agences_dispo)
-mois_sel = st.sidebar.multiselect("Mois (Janvier à Novembre)", mois_jan_nov, default=mois_jan_nov)
 formats_sel = st.sidebar.multiselect("Formats", formats_dispo, default=formats_dispo)
-familles_sel = st.sidebar.multiselect("Familles produits", familles_dispo, default=familles_dispo)
 
-type_ecart = st.sidebar.radio(
-    "Focus sur le sens de l'écart",
-    [
-        "Tous les écarts",
-        "Sous-prévision uniquement (Écart > 0)",
-        "Sur-prévision uniquement (Écart < 0)",
-    ],
+sens_filtre = st.sidebar.radio(
+    "Sens de l'écart annuel",
+    ["Tous", "Hausse (Écart > 0)", "Baisse (Écart < 0)"],
 )
 
-mois_presents = sorted(set(daily["Mois"].unique()) & set(mois_sel))
-if len(mois_presents) < len(mois_sel):
-    mois_absents = [m for m in mois_sel if m not in mois_presents]
-    st.caption(f"Mois sélectionnés sans données dans l'export : {', '.join(mois_absents)}.")
-
-filtered = daily[
-    daily["Agence"].isin(agences_sel)
-    & daily["Mois"].isin(mois_presents)
-    & daily["Format"].isin(formats_sel)
-    & daily["Famille"].isin(familles_sel)
+filtered = ecarts_df[
+    ecarts_df["Transition"].isin(transitions_sel)
+    & ecarts_df["Agence"].isin(agences_sel)
+    & ecarts_df["Format"].isin(formats_sel)
 ].copy()
 
-if type_ecart == "Sous-prévision uniquement (Écart > 0)":
+if sens_filtre == "Hausse (Écart > 0)":
     filtered = filtered[filtered["Ecart"] > 0].copy()
-elif type_ecart == "Sur-prévision uniquement (Écart < 0)":
+elif sens_filtre == "Baisse (Écart < 0)":
     filtered = filtered[filtered["Ecart"] < 0].copy()
 
 if filtered.empty:
@@ -169,81 +237,63 @@ if filtered.empty:
     st.stop()
 
 # --- 3. KPI globaux ---
-total_realise = filtered["Realise"].sum()
-total_prevision = filtered["Prevision"].sum()
-ecart_total = filtered["Ecart"].sum()
-ecart_pct_global = (ecart_total / total_prevision * 100.0) if total_prevision != 0 else 0.0
-ecart_moyen = filtered["Ecart"].mean()
+ecart_somme = filtered["Ecart"].sum()
+ecart_moy = filtered["Ecart"].mean()
 ecart_std = filtered["Ecart"].std(ddof=1) if len(filtered) > 1 else 0.0
 ecart_var = filtered["Ecart"].var(ddof=1) if len(filtered) > 1 else 0.0
+real_prec_somme = filtered["Real_Prec"].sum()
+ecart_pct_global = (ecart_somme / real_prec_somme * 100.0) if real_prec_somme != 0 else 0.0
 
-k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric("Réalisé total (HL)", f"{total_realise:,.2f}")
-k2.metric("Prévision total (HL)", f"{total_prevision:,.2f}")
-k3.metric("Écart total (HL)", f"{ecart_total:+,.2f}", f"{ecart_pct_global:+.2f}% vs prév.")
-k4.metric("Écart moyen / obs.", f"{ecart_moyen:+,.4f}")
-k5.metric("Écart-type / Variance", f"{ecart_std:,.2f} / {ecart_var:,.2f}")
-
-if ecart_total > 0:
-    sens_txt = "Les ventes dépassent la prévision (sous-prévision globale : vigilance stocks et capacités)."
-elif ecart_total < 0:
-    sens_txt = "Les ventes sont sous la prévision (sur-prévision globale : vigilance surstocks)."
-else:
-    sens_txt = "Le réalisé est égal à la prévision sur le périmètre sélectionné."
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Écart cumulé (N − N−1)", f"{ecart_somme:+,.2f}", f"{ecart_pct_global:+.2f}% vs N−1")
+c2.metric("Écart moyen", f"{ecart_moy:+,.4f}")
+c3.metric("Écart-type (σ)", f"{ecart_std:,.2f}")
+c4.metric("Variance (σ²)", f"{ecart_var:,.2f}")
 
 st.caption(
-    f"**Lecture rapide :** {sens_txt} L'écart-type de **{ecart_std:,.2f} HL** montre "
-    f"l'ampleur habituelle des variations autour de la moyenne d'écart (variance = **{ecart_var:,.2f}**)."
+    f"**Lecture rapide :** sur le périmètre filtré, l'écart cumulé entre années consécutives est de "
+    f"**{ecart_somme:+,.2f}** ({'progression globale' if ecart_somme > 0 else 'recul global' if ecart_somme < 0 else 'stable'}). "
+    f"L'écart-type vaut **{ecart_std:,.2f}** et la variance **{ecart_var:,.2f}**."
 )
 
 # --- 4. ANOVA à 1 facteur ---
+st.subheader("1. ANOVA à 1 facteur — La variation moyenne d'une année sur l'autre est-elle la même ?")
+
 grand_mean = filtered["Ecart"].mean()
 ss_total = ((filtered["Ecart"] - grand_mean) ** 2).sum()
 
 
 def interpreter_1w(facteur: str, p_val: float, poids: float) -> str:
     if pd.isna(p_val):
-        return "Non testable sur ce périmètre."
+        return "Non testable sur ce filtre."
     if p_val >= 0.05:
-        return "Moyennes d'écart comparables entre groupes (pas de différence prouvée)."
+        return f"Écarts annuels moyens comparables selon {facteur} (pas de différence significative)."
     if poids >= 5.0:
-        return f"Moyennes d'écart très différentes ({poids:.1f}% de la variance) : facteur prioritaire."
+        return f"Écarts annuels très différents selon {facteur} ({poids:.1f}% de variance) : levier prioritaire."
     if poids >= 1.0:
-        return f"Moyennes d'écart différentes ({poids:.1f}% de la variance) : impact modéré."
-    return f"Moyennes d'écart différentes, mais poids faible ({poids:.2f}%) face au bruit quotidien."
+        return f"Écarts annuels différents selon {facteur} ({poids:.1f}% de variance) : impact modéré."
+    return f"Écarts annuels différents selon {facteur}, mais faible part ({poids:.2f}%) de la variance totale."
 
 
-def anova_un_facteur(df_in: pd.DataFrame, facteur: str) -> dict:
+def anova_1w(df_in: pd.DataFrame, facteur: str) -> dict:
     groupes = [g["Ecart"].values for _, g in df_in.groupby(facteur, observed=False) if len(g) > 1]
     if len(groupes) < 2:
         return {
             "Facteur": facteur,
             "Modalités": df_in[facteur].nunique(),
-            "CM_Inter": np.nan,
-            "CM_Intra": np.nan,
             "F": np.nan,
             "p_value": np.nan,
             "Eta_carre": 0.0,
             "Variance_expliquée_%": 0.0,
-            "Interprétation concrète": "Pas assez de groupes avec plusieurs observations.",
+            "Interprétation concrète": "Pas assez de groupes comparables.",
         }
     f_val, p_val = stats.f_oneway(*groupes)
-    ss_inter = sum(
-        len(g) * ((g["Ecart"].mean() - grand_mean) ** 2)
-        for _, g in df_in.groupby(facteur, observed=False)
-    )
-    ss_intra = max(ss_total - ss_inter, 0.0)
-    ddl_inter = df_in[facteur].nunique() - 1
-    ddl_intra = max(len(df_in) - df_in[facteur].nunique(), 1)
-    cm_inter = ss_inter / ddl_inter if ddl_inter > 0 else np.nan
-    cm_intra = ss_intra / ddl_intra if ddl_intra > 0 else np.nan
+    ss_inter = sum(len(g) * ((g["Ecart"].mean() - grand_mean) ** 2) for _, g in df_in.groupby(facteur, observed=False))
     eta_sq = (ss_inter / ss_total) if ss_total > 0 else 0.0
     poids = eta_sq * 100.0
     return {
         "Facteur": facteur,
         "Modalités": df_in[facteur].nunique(),
-        "CM_Inter": cm_inter,
-        "CM_Intra": cm_intra,
         "F": f_val,
         "p_value": p_val,
         "Eta_carre": eta_sq,
@@ -252,16 +302,11 @@ def anova_un_facteur(df_in: pd.DataFrame, facteur: str) -> dict:
     }
 
 
-st.subheader("1. ANOVA à 1 facteur — La moyenne des écarts est-elle la même selon le facteur ?")
-axes_1w = ["Agence", "SKU", "Mois", "Famille", "Format", "Jour_semaine"]
-facteurs_dispo = [ax for ax in axes_1w if filtered[ax].nunique() > 1]
-
-if facteurs_dispo:
-    anova_1w_df = pd.DataFrame([anova_un_facteur(filtered, ax) for ax in facteurs_dispo])
+axes_1w = [ax for ax in ["Transition", "Agence", "SKU", "Famille", "Format"] if filtered[ax].nunique() > 1]
+if axes_1w:
+    anova_1w_df = pd.DataFrame([anova_1w(filtered, ax) for ax in axes_1w])
     st.dataframe(
         anova_1w_df.style.format({
-            "CM_Inter": "{:,.2f}",
-            "CM_Intra": "{:,.2f}",
             "F": "{:,.2f}",
             "p_value": "{:.2e}",
             "Eta_carre": "{:.6f}",
@@ -271,55 +316,37 @@ if facteurs_dispo:
     )
 else:
     anova_1w_df = pd.DataFrame()
-    st.info("Sélectionne au moins 2 modalités pour lancer l'ANOVA à 1 facteur.")
 
-# --- 5. ANOVA à 2 facteurs (calculée à la demande pour préserver le CPU) ---
+# --- 5. ANOVA à 2 facteurs (à la demande) ---
 st.subheader("2. ANOVA à 2 facteurs — Effets principaux et interaction (Type II)")
-
-options_2w = {
-    "Agence × Mois": ("Agence", "Mois", "Ecart ~ C(Agence) + C(Mois) + C(Agence):C(Mois)"),
-    "Agence × Format": ("Agence", "Format", "Ecart ~ C(Agence) + C(Format) + C(Agence):C(Format)"),
-    "Famille × Mois": ("Famille", "Mois", "Ecart ~ C(Famille) + C(Mois) + C(Famille):C(Mois)"),
-    "Agence × Jour_semaine": ("Agence", "Jour_semaine", "Ecart ~ C(Agence) + C(Jour_semaine) + C(Agence):C(Jour_semaine)"),
-    "SKU × Mois (lourd)": ("SKU", "Mois", "Ecart ~ C(SKU) + C(Mois) + C(SKU):C(Mois)"),
-    "Agence × SKU (lourd)": ("Agence", "SKU", "Ecart ~ C(Agence) + C(SKU) + C(Agence):C(SKU)"),
+croisements = {
+    "Transition × Agence": "Ecart ~ C(Transition) + C(Agence) + C(Transition):C(Agence)",
+    "Transition × Format": "Ecart ~ C(Transition) + C(Format) + C(Transition):C(Format)",
+    "Transition × Famille": "Ecart ~ C(Transition) + C(Famille) + C(Transition):C(Famille)",
 }
+choix_2w = st.selectbox("Choisir le croisement", list(croisements.keys()))
+if "tbl_2w_annuel" not in st.session_state:
+    st.session_state["tbl_2w_annuel"] = pd.DataFrame()
 
-choix_2w = st.selectbox("Choisir le croisement à analyser", list(options_2w.keys()))
-col_a, col_b, formule_2w = options_2w[choix_2w]
+if st.button("Calculer l'ANOVA à 2 facteurs"):
+    with st.spinner("Calcul en cours..."):
+        mod = smf.ols(croisements[choix_2w], data=filtered).fit()
+        t2 = anova_lm(mod, typ=2).reset_index().rename(columns={"index": "Source"})
+        t2["Eta_carre"] = np.where(ss_total > 0, t2["sum_sq"] / ss_total, 0.0)
+        t2["Variance_expliquée_%"] = t2["Eta_carre"] * 100.0
+        t2["Interprétation concrète"] = t2.apply(
+            lambda r: (
+                "Non testable" if pd.isna(r["PR(>F)"])
+                else "Pas d'effet significatif (p ≥ 0,05)." if r["PR(>F)"] >= 0.05
+                else f"Croisement significatif ({r['Variance_expliquée_%']:.2f}% variance) : l'écart annuel dépend de la combinaison."
+                if ":" in r["Source"]
+                else f"Effet propre significatif ({r['Variance_expliquée_%']:.2f}% variance)."
+            ),
+            axis=1,
+        )
+        st.session_state["tbl_2w_annuel"] = t2
 
-
-def interpreter_2w(source_name: str, p_val: float, pct_var: float) -> str:
-    if pd.isna(p_val):
-        return "Non calculable sur ce périmètre."
-    est_inter = ":" in source_name
-    if p_val >= 0.05:
-        return "Pas d'effet significatif détecté (p ≥ 0,05)."
-    if est_inter:
-        return f"Croisement significatif ({pct_var:.2f}% variance) : l'écart dépend de la combinaison des deux facteurs."
-    return f"Effet propre significatif ({pct_var:.2f}% variance) à l'autre facteur constant."
-
-
-if "tbl_2w" not in st.session_state:
-    st.session_state["tbl_2w"] = pd.DataFrame()
-
-lancer_2w = st.button("Calculer l'ANOVA à 2 facteurs sélectionnée")
-if lancer_2w:
-    if filtered[col_a].nunique() > 1 and filtered[col_b].nunique() > 1:
-        with st.spinner("Calcul du modèle ANOVA à 2 facteurs..."):
-            modele_2w = smf.ols(formule_2w, data=filtered).fit()
-            tbl = anova_lm(modele_2w, typ=2).reset_index().rename(columns={"index": "Source"})
-            tbl["Eta_carre"] = np.where(ss_total > 0, tbl["sum_sq"] / ss_total, 0.0)
-            tbl["Variance_expliquée_%"] = tbl["Eta_carre"] * 100.0
-            tbl["Interprétation concrète"] = tbl.apply(
-                lambda r: interpreter_2w(r["Source"], r["PR(>F)"], r["Variance_expliquée_%"]),
-                axis=1,
-            )
-            st.session_state["tbl_2w"] = tbl
-    else:
-        st.info(f"Il faut au moins 2 modalités sur '{col_a}' et '{col_b}' pour exécuter ce modèle.")
-
-tbl_2w = st.session_state["tbl_2w"]
+tbl_2w = st.session_state["tbl_2w_annuel"]
 if not tbl_2w.empty:
     st.dataframe(
         tbl_2w.style.format({
@@ -333,28 +360,24 @@ if not tbl_2w.empty:
         use_container_width=True,
     )
 
-# --- 6. Détail par dimension ---
-st.subheader("3. Détail par dimension (Réalisé, Prévision, Écart, Écart-type, Variance)")
-dim_detail = st.selectbox(
-    "Choisir la dimension détaillée",
-    ["Mois", "Agence", "SKU", "Famille", "Format", "Jour_semaine"],
-)
+# --- 6. Détail par dimension (Écart cumulé, Écart moyen, Écart-type, Variance) ---
+st.subheader("3. Détail des écarts annuels, Écart-type et Variance")
+dim_detail = st.selectbox("Dimension détaillée", ["Transition", "Agence", "SKU", "Famille", "Format"])
 
 
-def interpreter_ligne_detail(row: pd.Series) -> str:
-    if row.get("n_obs", 0) == 0:
-        return "Aucune donnée enregistrée sur cette période dans le fichier."
-    if row["Ecart_HL"] > 0:
-        sens = "Sous-prévision (réalisé > prévu)"
-    elif row["Ecart_HL"] < 0:
-        sens = "Sur-prévision (réalisé < prévu)"
-    else:
-        sens = "Aligné sur la prévision"
-
-    if pd.notna(row["Ecart_type"]) and ecart_std > 0 and row["Ecart_type"] > ecart_std:
-        vol = "forte volatilité (écarts irréguliers)"
-    else:
-        vol = "volatilité modérée ou faible"
+def interpreter_ligne(r: pd.Series) -> str:
+    sens = (
+        "Hausse vs année précédente (Écart > 0)"
+        if r["Ecart_cumule"] > 0
+        else "Baisse vs année précédente (Écart < 0)"
+        if r["Ecart_cumule"] < 0
+        else "Stable vs année précédente"
+    )
+    vol = (
+        "forte dispersion d'une ligne à l'autre"
+        if pd.notna(r["Ecart_type"]) and ecart_std > 0 and r["Ecart_type"] > ecart_std
+        else "dispersion modérée ou faible"
+    )
     return f"{sens} ; {vol}."
 
 
@@ -362,40 +385,28 @@ detail_df = (
     filtered.groupby(dim_detail, as_index=False, observed=False)
     .agg(
         n_obs=("Ecart", "count"),
-        Realise_HL=("Realise", "sum"),
-        Prevision_HL=("Prevision", "sum"),
-        Ecart_HL=("Ecart", "sum"),
+        Real_Prec=("Real_Prec", "sum"),
+        Real_Act=("Real_Act", "sum"),
+        Ecart_cumule=("Ecart", "sum"),
         Ecart_moyen=("Ecart", "mean"),
         Ecart_type=("Ecart", lambda s: s.std(ddof=1) if len(s) > 1 else 0.0),
         Variance=("Ecart", lambda s: s.var(ddof=1) if len(s) > 1 else 0.0),
     )
 )
 detail_df["Ecart_%"] = np.where(
-    detail_df["Prevision_HL"] != 0,
-    detail_df["Ecart_HL"] / detail_df["Prevision_HL"] * 100.0,
+    detail_df["Real_Prec"] != 0,
+    detail_df["Ecart_cumule"] / detail_df["Real_Prec"] * 100.0,
     0.0,
 )
-
-if dim_detail == "Mois":
-    grille_mois = pd.DataFrame({"Mois": mois_sel})
-    detail_df = grille_mois.merge(detail_df, on="Mois", how="left")
-    for c_num in [
-        "n_obs", "Realise_HL", "Prevision_HL", "Ecart_HL",
-        "Ecart_moyen", "Ecart_type", "Variance", "Ecart_%",
-    ]:
-        detail_df[c_num] = detail_df[c_num].fillna(0.0)
-    detail_df = detail_df.sort_values("Mois", ascending=True)
-else:
-    detail_df = detail_df.sort_values("Realise_HL", ascending=False)
-
-detail_df["Interprétation concrète"] = detail_df.apply(interpreter_ligne_detail, axis=1)
+detail_df["Interprétation concrète"] = detail_df.apply(interpreter_ligne, axis=1)
+detail_df = detail_df.sort_values("Transition" if dim_detail == "Transition" else "Real_Act", ascending=(dim_detail == "Transition"))
 
 st.dataframe(
     detail_df.style.format({
         "n_obs": "{:,.0f}",
-        "Realise_HL": "{:,.2f}",
-        "Prevision_HL": "{:,.2f}",
-        "Ecart_HL": "{:+,.2f}",
+        "Real_Prec": "{:,.2f}",
+        "Real_Act": "{:,.2f}",
+        "Ecart_cumule": "{:+,.2f}",
         "Ecart_%": "{:+.2f}%",
         "Ecart_moyen": "{:+,.4f}",
         "Ecart_type": "{:,.2f}",
@@ -404,74 +415,19 @@ st.dataframe(
     use_container_width=True,
 )
 
-# --- 7. Matrice croisée ---
-st.subheader("4. Matrice croisée à 2 dimensions")
-m_col1, m_col2, m_col3 = st.columns(3)
-dims_matrice = ["Agence", "Mois", "Format", "Famille", "Jour_semaine"]
-dim_lignes = m_col1.selectbox("Lignes de la matrice", dims_matrice, index=0)
-dim_colonnes = m_col2.selectbox("Colonnes de la matrice", dims_matrice, index=1)
-indicateur_matrice = m_col3.selectbox(
-    "Indicateur affiché",
-    ["Ecart_HL", "Ecart_moyen", "Ecart_type", "Variance", "Realise_HL", "Prevision_HL"],
-)
-
-if dim_lignes != dim_colonnes:
-    agg_func = {
-        "Ecart_HL": "sum",
-        "Ecart_moyen": "mean",
-        "Ecart_type": lambda s: s.std(ddof=1) if len(s) > 1 else 0.0,
-        "Variance": lambda s: s.var(ddof=1) if len(s) > 1 else 0.0,
-        "Realise_HL": "sum",
-        "Prevision_HL": "sum",
-    }[indicateur_matrice]
-
-    col_cible = (
-        "Ecart"
-        if indicateur_matrice in ("Ecart_HL", "Ecart_moyen", "Ecart_type", "Variance")
-        else ("Realise" if indicateur_matrice == "Realise_HL" else "Prevision")
-    )
-
-    pivot_df = filtered.pivot_table(
-        index=dim_lignes,
-        columns=dim_colonnes,
-        values=col_cible,
-        aggfunc=agg_func,
-        fill_value=0.0,
-    )
-
-    if dim_colonnes == "Mois":
-        cols_ordonnees = [m for m in mois_sel if m in pivot_df.columns]
-        pivot_df = pivot_df[cols_ordonnees]
-    if dim_lignes == "Mois":
-        idx_ordonnes = [m for m in mois_sel if m in pivot_df.index]
-        pivot_df = pivot_df.reindex(idx_ordonnes)
-
-    st.dataframe(pivot_df.style.format("{:,.2f}"), use_container_width=True)
-else:
-    st.info("Choisis deux dimensions différentes pour construire la matrice croisée.")
-
-# --- 8. Interprétation concrète et analyse approfondie ---
-st.subheader("5. Interprétation concrète et analyse approfondie")
-
+# --- 7. Interprétation guidée ---
+st.subheader("4. Comment lire ces résultats en S&OP / Budget")
 st.markdown(
     """
-    * **Écart (`Réalisé − Prévision`) :** positif (`+`) = réalisé au-dessus de la prévision (sous-prévision) ; négatif (`-`) = réalisé en dessous de la prévision (sur-prévision).
-    * **Écart-type (`Écart_type`) et Variance (`Variance`) :** mesurent l'ampleur des variations autour de la moyenne. Une moyenne proche de zéro avec un **écart-type élevé** signifie que les gros écarts positifs et négatifs se compensent : il faut surveiller la volatilité et les stocks de sécurité.
-    * **Significativité (`p_value` / `PR(>F)`) vs Poids réel (`Eta_carre`) :** quand **`p < 0,05`**, les moyennes d'écart diffèrent significativement entre les groupes ; **`Eta_carre`** (ou `% de variance expliquée`) indique quelle part de la dispersion globale vient réellement de ce facteur.
-    * **Croisements (`ANOVA à 2 facteurs` + `Matrice`) :** si l'interaction est significative (`p < 0,05`), l'écart dépend de la combinaison des deux facteurs (ex. un mois particulier dans une agence particulière).
+    * **Écart (`Réalisé N − Réalisé N−1`) :** positif (`+`) = hausse de réalisation par rapport à l'année précédente ; négatif (`-`) = baisse par rapport à l'année précédente.
+    * **Écart-type (`Écart_type`) et Variance (`Variance`) :** montrent si les variations d'une année sur l'autre sont homogènes ou très éclatées. Une moyenne d'écart proche de zéro avec un écart-type élevé cache des hausses et des baisses marquées qui se compensent.
+    * **`p_value` vs `Eta_carre` :** `p < 0,05` indique que les écarts moyens diffèrent significativement entre les groupes ; `Eta_carre` (ou `% variance expliquée`) indique le poids réel du facteur dans la dispersion totale.
     """
 )
 
-if not anova_1w_df.empty:
-    for _, r_ax in anova_1w_df.iterrows():
-        st.write(
-            f"- **{r_ax['Facteur']}** : {r_ax['Interprétation concrète']} "
-            f"*(F = {r_ax['F']:,.2f}, p = {r_ax['p_value']:.2e}, η² = {r_ax['Eta_carre']:.4f})*"
-        )
-
-# --- 9. Export Excel ---
-buffer = io.BytesIO()
-with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+# --- 8. Export Excel ---
+buf = io.BytesIO()
+with pd.ExcelWriter(buf, engine="openpyxl") as writer:
     if not anova_1w_df.empty:
         anova_1w_df.to_excel(writer, sheet_name="ANOVA_1_Facteur", index=False)
     if not tbl_2w.empty:
@@ -480,7 +436,7 @@ with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
 
 st.download_button(
     label="Télécharger les résultats (Excel)",
-    data=buffer.getvalue(),
-    file_name="Resultats_Multi_ANOVA_SOP.xlsx",
+    data=buf.getvalue(),
+    file_name="Resultats_ANOVA_Ecarts_Annuels.xlsx",
     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 )
