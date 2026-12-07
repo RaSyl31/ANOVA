@@ -4,18 +4,17 @@ import re
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy import stats
 import streamlit as st
 
 st.set_page_config(
-    page_title="Analyse SARR & Variance des Écarts Annuels (Sans 2025 -> 2026)",
+    page_title="Analyse SARR & Variance des Écarts (2022  →  2026, hors 2025)",
     layout="wide",
 )
 
-st.title("Analyse SARR & Variance des Écarts entre Années (2025 exclu -> 2026)")
+st.title("Analyse SARR & Variance des Écarts (2022  →  2026, hors 2025)")
 st.caption(
-    "L'année 2025 est exclue de la série : l'analyse compare les années retenues jusqu'à 2026 "
-    "(transition directe 2024 -> 2026 après 2022 -> 2023 et 2023 -> 2024)."
+    "Période 2022  →  2026 avec exclusion de 2025 : passage direct de 2024 à 2026 "
+    "après 2022  →  2023 et 2023  →  2024."
 )
 
 
@@ -102,7 +101,7 @@ def extraire_agregat_annuel(df_raw: pd.DataFrame) -> pd.DataFrame:
 
 
 def construire_transitions_directes(agg_df: pd.DataFrame) -> pd.DataFrame:
-    """Calcule les écarts et taux sur les années consécutives retenues (ex: 2024 passe directement à 2026)."""
+    """Calcule les écarts et taux sur les années retenues (ex: 2024 passe directement à 2026)."""
     if agg_df.empty:
         return pd.DataFrame()
     d = agg_df.sort_values(["Agence", "Mois", "SKU", "Annee"]).copy()
@@ -154,15 +153,69 @@ def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
     }
 
 
+def ajouter_etiquettes_barres(ax, bars, fmt="{:+.1f}%", fontsize=8.5, fontweight="bold"):
+    """Ajoute une étiquette de valeur au-dessus ou en dessous de chaque barre."""
+    for bar in bars:
+        h = bar.get_height()
+        if np.isnan(h):
+            continue
+        x_pos = bar.get_x() + bar.get_width() / 2.0
+        if h >= 0:
+            ax.annotate(
+                fmt.format(h),
+                xy=(x_pos, h),
+                xytext=(0, 4),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=fontsize,
+                fontweight=fontweight,
+            )
+        else:
+            ax.annotate(
+                fmt.format(h),
+                xy=(x_pos, h),
+                xytext=(0, -12),
+                textcoords="offset points",
+                ha="center",
+                va="top",
+                fontsize=fontsize,
+                fontweight=fontweight,
+            )
+
+
+def ajouter_etiquette_ligne_horizontale(ax, y_val, label_prefix, color, x_rel=0.98):
+    """Ajoute une étiquette de valeur directement sur une ligne horizontale."""
+    if pd.isna(y_val):
+        return
+    ax.axhline(y_val, color=color, linestyle="--", linewidth=1.6, alpha=0.9)
+    xlim = ax.get_xlim()
+    x_pos = xlim[0] + (xlim[1] - xlim[0]) * x_rel
+    ax.text(
+        x_pos,
+        y_val,
+        f" {label_prefix}: {y_val:+.2f}% ",
+        color="white",
+        fontsize=8,
+        fontweight="bold",
+        ha="right",
+        va="center",
+        bbox=dict(boxstyle="round,pad=0.2", facecolor=color, edgecolor="none", alpha=0.9),
+    )
+
+
 # --- Chargement ---
 uploaded_file = st.file_uploader("Charge ton fichier Excel (.xlsx ou .xls)", type=["xlsx", "xls"])
 
 file_bytes = None
 if uploaded_file is not None:
     file_bytes = uploaded_file.getvalue()
-elif os.path.exists("Anova_data.xlsx"):
-    with open("Anova_data.xlsx", "rb") as f:
-        file_bytes = f.read()
+else:
+    for candidate in ("Anova_data.xlsx", "Anova_data_3.xlsx"):
+        if os.path.exists(candidate):
+            with open(candidate, "rb") as f:
+                file_bytes = f.read()
+            break
 
 if file_bytes is None:
     st.info("Importe un fichier Excel (.xlsx ou .xls) pour lancer l'analyse.")
@@ -180,7 +233,8 @@ if agg_raw.empty:
 
 # --- Filtres ---
 st.sidebar.header("Filtres")
-exclure_2025 = st.sidebar.checkbox("Exclure 2025 (aller directement à 2026)", value=True)
+exclure_2025 = st.sidebar.checkbox("Exclure 2025 (2022  →  2026, hors 2025)", value=True)
+afficher_etiquettes = st.sidebar.checkbox("Afficher les étiquettes sur les graphiques", value=True)
 
 agg_sans_2025 = agg_raw[agg_raw["Annee"] != 2025].copy() if exclure_2025 else agg_raw.copy()
 consec_base = construire_transitions_directes(agg_sans_2025)
@@ -319,29 +373,88 @@ with tab_tr:
         use_container_width=True,
     )
 
-# --- Graphique SARR vs CAGR ---
-st.subheader("2. Graphique — Taux par transition, SARR et CAGR")
+# --- Graphique 1 : Taux par transition, SARR et CAGR avec étiquettes ---
+st.subheader("2. Graphiques avec étiquettes — Taux par transition, SARR et CAGR")
 taux_glob = serie_glob.pct_change().dropna()
 if not taux_glob.empty:
-    fig, ax = plt.subplots(figsize=(10, 4.2))
+    fig, ax = plt.subplots(figsize=(11, 4.8))
     labels_t = [f"{int(serie_glob.index[i])} -> {int(serie_glob.index[i+1])}" for i in range(len(serie_glob) - 1)]
     vals_t = taux_glob.values * 100.0
     cols_t = ["#2f855a" if v >= 0 else "#c53030" for v in vals_t]
-    ax.bar(labels_t, vals_t, color=cols_t, alpha=0.88, width=0.45, label="Taux par transition (%)")
-    if pd.notna(met_glob["SARR_arith_%"]):
-        ax.axhline(met_glob["SARR_arith_%"], color="#1d4ed8", linestyle="-", linewidth=2, label=f"SARR arithmétique ({met_glob['SARR_arith_%']:+.2f}%)")
-    if pd.notna(met_glob["SARR_pond_%"]):
-        ax.axhline(met_glob["SARR_pond_%"], color="#0d9488", linestyle="-.", linewidth=1.8, label=f"SARR pondéré ({met_glob['SARR_pond_%']:+.2f}%)")
-    if pd.notna(met_glob["CAGR_%"]):
-        ax.axhline(met_glob["CAGR_%"], color="#d97706", linestyle="--", linewidth=2, label=f"CAGR ({met_glob['CAGR_%']:+.2f}%)")
-    ax.axhline(0, color="black", linewidth=0.8)
+    bars = ax.bar(labels_t, vals_t, color=cols_t, alpha=0.88, width=0.45, label="Taux par transition (%)")
+
+    # Marge verticale pour éviter toute collision entre étiquettes et repères
+    all_y = list(vals_t) + [
+        v for v in [met_glob["SARR_arith_%"], met_glob["SARR_pond_%"], met_glob["CAGR_%"], 0.0] if pd.notna(v)
+    ]
+    y_min, y_max = min(all_y), max(all_y)
+    pad = max((y_max - y_min) * 0.18, 4.0)
+    ax.set_ylim(y_min - pad, y_max + pad)
+
+    if afficher_etiquettes:
+        ajouter_etiquettes_barres(ax, bars, fmt="{:+.2f}%", fontsize=9, fontweight="bold")
+        ajouter_etiquette_ligne_horizontale(ax, met_glob["SARR_arith_%"], "SARR arith", "#1d4ed8", x_rel=0.98)
+        ajouter_etiquette_ligne_horizontale(ax, met_glob["SARR_pond_%"], "SARR pond", "#0d9488", x_rel=0.98)
+        ajouter_etiquette_ligne_horizontale(ax, met_glob["CAGR_%"], "CAGR", "#d97706", x_rel=0.98)
+    else:
+        if pd.notna(met_glob["SARR_arith_%"]):
+            ax.axhline(met_glob["SARR_arith_%"], color="#1d4ed8", linestyle="-", linewidth=2, label=f"SARR arithmétique ({met_glob['SARR_arith_%']:+.2f}%)")
+        if pd.notna(met_glob["SARR_pond_%"]):
+            ax.axhline(met_glob["SARR_pond_%"], color="#0d9488", linestyle="-.", linewidth=1.8, label=f"SARR pondéré ({met_glob['SARR_pond_%']:+.2f}%)")
+        if pd.notna(met_glob["CAGR_%"]):
+            ax.axhline(met_glob["CAGR_%"], color="#d97706", linestyle="--", linewidth=2, label=f"CAGR ({met_glob['CAGR_%']:+.2f}%)")
+
+    ax.axhline(0, color="black", linewidth=0.9)
     ax.set_ylabel("Variation (%)")
-    ax.set_title("Évolution par transition (2025 exclu -> 2026) : Taux vs SARR et CAGR")
-    ax.legend(fontsize=8.5)
+    ax.set_title("Évolution par transition (2022  →  2026, hors 2025) : Taux vs SARR et CAGR")
+    ax.legend(loc="upper left", fontsize=8.5)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
     plt.tight_layout()
     st.pyplot(fig)
     plt.close(fig)
+
+# --- Graphique 2 : SARR arithmétique vs CAGR par axe avec étiquettes ---
+st.subheader("3. Graphique comparatif SARR arithmétique vs CAGR par axe (avec étiquettes)")
+axe_comp = st.selectbox("Choisir l'axe à comparer", ["Agence", "Mois", "SKU"], index=0)
+df_comp = tableau_sarr_axe(axe_comp)
+if axe_comp == "SKU":
+    df_comp = df_comp.head(10)
+
+if not df_comp.empty:
+    fig2, ax2 = plt.subplots(figsize=(12, 4.8))
+    x2 = np.arange(len(df_comp))
+    w2 = 0.36
+    bars_sarr = ax2.bar(
+        x2 - w2 / 2,
+        df_comp["SARR_arith_%"],
+        width=w2,
+        color="#1d4ed8",
+        alpha=0.88,
+        label="SARR arithmétique (%)",
+    )
+    bars_cagr = ax2.bar(
+        x2 + w2 / 2,
+        df_comp["CAGR_%"],
+        width=w2,
+        color="#d97706",
+        alpha=0.85,
+        label="CAGR (%)",
+    )
+
+    if afficher_etiquettes:
+        ajouter_etiquettes_barres(ax2, bars_sarr, fmt="{:+.1f}%", fontsize=7.8, fontweight="bold")
+        ajouter_etiquettes_barres(ax2, bars_cagr, fmt="{:+.1f}%", fontsize=7.8, fontweight="bold")
+
+    ax2.axhline(0, color="black", linewidth=0.9)
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels(df_comp[axe_comp].astype(str), rotation=25, ha="right")
+    ax2.set_ylabel("Taux annuel moyen (%)")
+    ax2.set_title(f"SARR arithmétique vs CAGR par {axe_comp} (2022  →  2026, hors 2025)")
+    ax2.legend()
+    ax2.grid(axis="y", linestyle=":", alpha=0.5)
+    plt.tight_layout()
+    st.pyplot(fig2)
+    plt.close(fig2)
 
 # --- Export Excel ---
 buf = io.BytesIO()
@@ -354,6 +467,6 @@ with pd.ExcelWriter(buf, engine="openpyxl") as writer:
 st.download_button(
     label="Télécharger l'analyse SARR (Excel)",
     data=buf.getvalue(),
-    file_name="Analyse_SARR_Sans_2025_Vers_2026.xlsx",
+    file_name="Analyse_SARR_2022_2026_hors_2025.xlsx",
     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 )
