@@ -7,15 +7,11 @@ import pandas as pd
 import streamlit as st
 
 st.set_page_config(
-    page_title="Analyse SARR & Variance des Écarts (2022  →  2026, hors 2025)",
+    page_title="Analyse SARR & Variance des Écarts",
     layout="wide",
 )
 
-st.title("Analyse SARR & Variance des Écarts (2022  →  2026, hors 2025)")
-st.caption(
-    "Période 2022  →  2026 avec exclusion de 2025 : passage direct de 2024 à 2026 "
-    "après 2022  →  2023 et 2023  →  2024."
-)
+st.title("Analyse SARR & Variance des Écarts")
 
 
 def detecter_annee_colonne(col_name: str):
@@ -30,7 +26,7 @@ def detecter_annee_colonne(col_name: str):
     return None
 
 
-@st.cache_data(show_spinner="Lecture des onglets Excel...")
+@st.cache_data(show_spinner="Lecture des onglets...")
 def lister_onglets(file_bytes: bytes) -> list[str]:
     xls = pd.ExcelFile(io.BytesIO(file_bytes))
     return xls.sheet_names
@@ -41,7 +37,7 @@ def charger_feuille(file_bytes: bytes, sheet_name: str) -> pd.DataFrame:
     return pd.read_excel(io.BytesIO(file_bytes), sheet_name=sheet_name)
 
 
-@st.cache_data(show_spinner="Préparation des séries annuelles...")
+@st.cache_data(show_spinner="Calcul des écarts et taux...")
 def extraire_agregat_annuel(df_raw: pd.DataFrame) -> pd.DataFrame:
     cols = list(df_raw.columns)
     col_agence = next((c for c in cols if "agence" in str(c).lower()), None)
@@ -100,18 +96,18 @@ def extraire_agregat_annuel(df_raw: pd.DataFrame) -> pd.DataFrame:
     return agg.sort_values(["Agence", "Mois", "SKU", "Annee"]).reset_index(drop=True)
 
 
-def construire_transitions_directes(agg_df: pd.DataFrame) -> pd.DataFrame:
-    """Calcule les écarts et taux sur les années retenues (ex: 2024 passe directement à 2026)."""
+def construire_transitions_consecutives(agg_df: pd.DataFrame) -> pd.DataFrame:
+    """Compare chaque couple d'années consécutives (N - 1 -> N)."""
     if agg_df.empty:
         return pd.DataFrame()
     d = agg_df.sort_values(["Agence", "Mois", "SKU", "Annee"]).copy()
     d["Annee_Prec"] = d.groupby(["Agence", "Mois", "SKU"])["Annee"].shift(1)
     d["Ventes_Prec"] = d.groupby(["Agence", "Mois", "SKU"])["Ventes"].shift(1)
-    consec = d.dropna(subset=["Annee_Prec", "Ventes_Prec"]).copy()
+    consec = d[(d["Annee"] - d["Annee_Prec"]) == 1].copy()
     if consec.empty:
         return pd.DataFrame()
     consec["Annee_Prec"] = consec["Annee_Prec"].astype(int)
-    consec["Transition"] = consec["Annee_Prec"].astype(str) + " -> " + consec["Annee"].astype(str)
+    consec["Transition"] = consec["Annee_Prec"].astype(str) + " → " + consec["Annee"].astype(str)
     consec["Ecart"] = consec["Ventes"] - consec["Ventes_Prec"]
     consec["Taux_annuel"] = np.where(
         consec["Ventes_Prec"] > 0,
@@ -122,10 +118,8 @@ def construire_transitions_directes(agg_df: pd.DataFrame) -> pd.DataFrame:
 
 
 def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
-    """Calcule SARR arithmétique, SARR pondéré, CAGR (sur nb d'étapes retenues) et volatilité."""
     s = serie_annuelle.dropna().sort_index()
-    n_etapes = len(s) - 1
-    if n_etapes < 1:
+    if len(s) < 2:
         return {
             "SARR_arith_%": np.nan,
             "SARR_pond_%": np.nan,
@@ -138,9 +132,10 @@ def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
     base_sum = s.iloc[:-1].sum()
     ecart_sum = (s.iloc[1:].values - s.iloc[:-1].values).sum()
     sarr_pond = (ecart_sum / base_sum * 100.0) if base_sum != 0 else np.nan
+    n_ans = int(s.index[-1] - s.index[0])
     cagr = (
-        ((s.iloc[-1] / s.iloc[0]) ** (1.0 / n_etapes) - 1.0) * 100.0
-        if (s.iloc[0] > 0 and s.iloc[-1] >= 0)
+        ((s.iloc[-1] / s.iloc[0]) ** (1.0 / n_ans) - 1.0) * 100.0
+        if (n_ans > 0 and s.iloc[0] > 0 and s.iloc[-1] >= 0)
         else np.nan
     )
     vol_taux = taux.std(ddof=1) * 100.0 if len(taux) > 1 else 0.0
@@ -153,8 +148,7 @@ def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
     }
 
 
-def ajouter_etiquettes_barres(ax, bars, fmt="{:+.1f}%", fontsize=8.5, fontweight="bold"):
-    """Ajoute une étiquette de valeur au-dessus ou en dessous de chaque barre."""
+def ajouter_etiquettes_barres(ax, bars, fmt="{:+.1f}%", fontsize=8.5):
     for bar in bars:
         h = bar.get_height()
         if np.isnan(h):
@@ -169,7 +163,7 @@ def ajouter_etiquettes_barres(ax, bars, fmt="{:+.1f}%", fontsize=8.5, fontweight
                 ha="center",
                 va="bottom",
                 fontsize=fontsize,
-                fontweight=fontweight,
+                fontweight="bold",
             )
         else:
             ax.annotate(
@@ -180,15 +174,14 @@ def ajouter_etiquettes_barres(ax, bars, fmt="{:+.1f}%", fontsize=8.5, fontweight
                 ha="center",
                 va="top",
                 fontsize=fontsize,
-                fontweight=fontweight,
+                fontweight="bold",
             )
 
 
-def ajouter_etiquette_ligne_horizontale(ax, y_val, label_prefix, color, x_rel=0.98):
-    """Ajoute une étiquette de valeur directement sur une ligne horizontale."""
+def ajouter_etiquette_ligne(ax, y_val, label_prefix, color, x_rel=0.98):
     if pd.isna(y_val):
         return
-    ax.axhline(y_val, color=color, linestyle="--", linewidth=1.6, alpha=0.9)
+    ax.axhline(y_val, color=color, linestyle="--", linewidth=1.5, alpha=0.9)
     xlim = ax.get_xlim()
     x_pos = xlim[0] + (xlim[1] - xlim[0]) * x_rel
     ax.text(
@@ -204,8 +197,7 @@ def ajouter_etiquette_ligne_horizontale(ax, y_val, label_prefix, color, x_rel=0.
     )
 
 
-# --- Chargement ---
-uploaded_file = st.file_uploader("Charge ton fichier Excel (.xlsx ou .xls)", type=["xlsx", "xls"])
+uploaded_file = st.file_uploader("Fichier Excel (.xlsx ou .xls)", type=["xlsx", "xls"])
 
 file_bytes = None
 if uploaded_file is not None:
@@ -218,82 +210,71 @@ else:
             break
 
 if file_bytes is None:
-    st.info("Importe un fichier Excel (.xlsx ou .xls) pour lancer l'analyse.")
+    st.info("Charger un fichier Excel (.xlsx ou .xls).")
     st.stop()
 
 sheets = lister_onglets(file_bytes)
 default_idx = sheets.index("Export") if "Export" in sheets else 0
-sheet_name = st.selectbox("Onglet à analyser", sheets, index=default_idx)
+sheet_name = st.selectbox("Onglet", sheets, index=default_idx)
 df_raw = charger_feuille(file_bytes, sheet_name)
 
 agg_raw = extraire_agregat_annuel(df_raw)
-if agg_raw.empty:
-    st.error("Impossible d'extraire la série annuelle sur cet onglet.")
+consec_raw = construire_transitions_consecutives(agg_raw)
+
+if consec_raw.empty:
+    st.error("Aucune transition d'années consécutives détectée.")
     st.stop()
 
-# --- Filtres ---
 st.sidebar.header("Filtres")
-exclure_2025 = st.sidebar.checkbox("Exclure 2025 (2022  →  2026, hors 2025)", value=True)
-afficher_etiquettes = st.sidebar.checkbox("Afficher les étiquettes sur les graphiques", value=True)
-
-agg_sans_2025 = agg_raw[agg_raw["Annee"] != 2025].copy() if exclure_2025 else agg_raw.copy()
-consec_base = construire_transitions_directes(agg_sans_2025)
-
-if consec_base.empty:
-    st.warning("Pas assez d'années disponibles après filtrage pour calculer les transitions.")
-    st.stop()
-
-transitions_dispo = sorted(consec_base["Transition"].unique())
+transitions_dispo = sorted(consec_raw["Transition"].unique())
 transitions_sel = st.sidebar.multiselect(
-    "Transitions retenues",
+    "Années consécutives",
     transitions_dispo,
     default=transitions_dispo,
 )
 agences_sel = st.sidebar.multiselect(
     "Agences",
-    sorted(consec_base["Agence"].unique()),
-    default=sorted(consec_base["Agence"].unique()),
+    sorted(consec_raw["Agence"].unique()),
+    default=sorted(consec_raw["Agence"].unique()),
 )
 mois_sel = st.sidebar.multiselect(
     "Mois",
-    sorted(consec_base["Mois"].unique()),
-    default=sorted(consec_base["Mois"].unique()),
+    sorted(consec_raw["Mois"].unique()),
+    default=sorted(consec_raw["Mois"].unique()),
 )
+afficher_etiquettes = st.sidebar.checkbox("Étiquettes sur les graphiques", value=True)
 
-f_agg = agg_sans_2025[
-    agg_sans_2025["Agence"].isin(agences_sel) & agg_sans_2025["Mois"].isin(mois_sel)
+annees_actives = set()
+for tr in transitions_sel:
+    parts = [p.strip() for p in tr.split("→")]
+    if len(parts) == 2:
+        annees_actives.update([int(parts[0]), int(parts[1])])
+
+f_agg = agg_raw[
+    agg_raw["Annee"].isin(annees_actives)
+    & agg_raw["Agence"].isin(agences_sel)
+    & agg_raw["Mois"].isin(mois_sel)
 ].copy()
-f_consec = consec_base[
-    consec_base["Transition"].isin(transitions_sel)
-    & consec_base["Agence"].isin(agences_sel)
-    & consec_base["Mois"].isin(mois_sel)
+
+f_consec = consec_raw[
+    consec_raw["Transition"].isin(transitions_sel)
+    & consec_raw["Agence"].isin(agences_sel)
+    & consec_raw["Mois"].isin(mois_sel)
 ].copy()
 
 if f_consec.empty:
-    st.warning("Aucune donnée ne correspond aux filtres sélectionnés.")
+    st.warning("Aucune donnée pour ces filtres.")
     st.stop()
 
-# --- KPI globaux SARR vs CAGR & Variance ---
 serie_glob = f_agg.groupby("Annee")["Ventes"].sum().sort_index()
 met_glob = calculer_sarr_cagr(serie_glob)
 var_ecart_glob = f_consec["Ecart"].var(ddof=1) if len(f_consec) > 1 else 0.0
 
 k1, k2, k3, k4 = st.columns(4)
-k1.metric("SARR arithmétique (remplace CAGR)", f"{met_glob['SARR_arith_%']:+.2f}%" if pd.notna(met_glob["SARR_arith_%"]) else "N/A")
-k2.metric("SARR pondéré (volumes)", f"{met_glob['SARR_pond_%']:+.2f}%" if pd.notna(met_glob["SARR_pond_%"]) else "N/A")
-k3.metric("CAGR (repère lissé)", f"{met_glob['CAGR_%']:+.2f}%" if pd.notna(met_glob["CAGR_%"]) else "N/A")
+k1.metric("SARR arithmétique", f"{met_glob['SARR_arith_%']:+.2f}%" if pd.notna(met_glob["SARR_arith_%"]) else "N/A")
+k2.metric("SARR pondéré", f"{met_glob['SARR_pond_%']:+.2f}%" if pd.notna(met_glob["SARR_pond_%"]) else "N/A")
+k3.metric("CAGR", f"{met_glob['CAGR_%']:+.2f}%" if pd.notna(met_glob["CAGR_%"]) else "N/A")
 k4.metric("Variance des écarts (σ²)", f"{var_ecart_glob:,.2f}")
-
-st.caption(
-    f"Années prises en compte : **{', '.join(str(a) for a in serie_glob.index)}** | "
-    f"SARR arithmétique = **{met_glob['SARR_arith_%']:+.2f}%** | "
-    f"SARR pondéré = **{met_glob['SARR_pond_%']:+.2f}%** | "
-    f"CAGR = **{met_glob['CAGR_%']:+.2f}%** | "
-    f"Volatilité des taux = **{met_glob['Volatilite_taux_%']:.2f}%**."
-)
-
-# --- Tableaux SARR & Variance par Agence / Mois / SKU / Transition ---
-st.subheader("1. SARR (substitution du CAGR) et Variance des écarts par axe")
 
 
 def tableau_sarr_axe(axe: str) -> pd.DataFrame:
@@ -302,34 +283,26 @@ def tableau_sarr_axe(axe: str) -> pd.DataFrame:
         s_yr = grp_a.groupby("Annee")["Ventes"].sum()
         m = calculer_sarr_cagr(s_yr)
         grp_c = f_consec[f_consec[axe] == val]
-        ecart_sum = grp_c["Ecart"].sum()
-        var_ec = grp_c["Ecart"].var(ddof=1) if len(grp_c) > 1 else 0.0
-        std_ec = grp_c["Ecart"].std(ddof=1) if len(grp_c) > 1 else 0.0
         lignes.append({
             axe: val,
-            "Ecart_cumule_HL": ecart_sum,
-            "Variance_ecart": var_ec,
-            "Ecart_type_ecart": std_ec,
+            "Ecart_cumule": grp_c["Ecart"].sum(),
+            "Variance_ecart": grp_c["Ecart"].var(ddof=1) if len(grp_c) > 1 else 0.0,
+            "Ecart_type": grp_c["Ecart"].std(ddof=1) if len(grp_c) > 1 else 0.0,
             "SARR_arith_%": m["SARR_arith_%"],
             "SARR_pond_%": m["SARR_pond_%"],
             "CAGR_%": m["CAGR_%"],
             "Ecart_SARR_CAGR_pts": m["Ecart_SARR_CAGR_pts"],
             "Volatilite_taux_%": m["Volatilite_taux_%"],
-            "Interprétation concrète": (
-                "Écart marqué entre SARR et CAGR : trajectoire non linéaire sur la période."
-                if pd.notna(m["Ecart_SARR_CAGR_pts"]) and abs(m["Ecart_SARR_CAGR_pts"]) >= 3.0
-                else "Évolution régulière entre SARR et CAGR."
-            ),
         })
     return pd.DataFrame(lignes).sort_values("Variance_ecart", ascending=False)
 
 
-tab_ag, tab_mo, tab_sk, tab_tr = st.tabs(["Par Agence", "Par Mois", "Par SKU", "Par Transition"])
+tab_tr, tab_ag, tab_mo, tab_sk = st.tabs(["Années consécutives", "Agence", "Mois", "SKU"])
 
 fmt_sarr = {
-    "Ecart_cumule_HL": "{:+,.2f}",
+    "Ecart_cumule": "{:+,.2f}",
     "Variance_ecart": "{:,.2f}",
-    "Ecart_type_ecart": "{:,.2f}",
+    "Ecart_type": "{:,.2f}",
     "SARR_arith_%": "{:+.2f}%",
     "SARR_pond_%": "{:+.2f}%",
     "CAGR_%": "{:+.2f}%",
@@ -337,20 +310,8 @@ fmt_sarr = {
     "Volatilite_taux_%": "{:.2f}%",
 }
 
-with tab_ag:
-    df_sarr_ag = tableau_sarr_axe("Agence")
-    st.dataframe(df_sarr_ag.style.format(fmt_sarr), use_container_width=True)
-
-with tab_mo:
-    df_sarr_mo = tableau_sarr_axe("Mois")
-    st.dataframe(df_sarr_mo.style.format(fmt_sarr), use_container_width=True)
-
-with tab_sk:
-    df_sarr_sk = tableau_sarr_axe("SKU")
-    st.dataframe(df_sarr_sk.style.format(fmt_sarr), use_container_width=True)
-
 with tab_tr:
-    df_sarr_tr = (
+    df_tr = (
         f_consec.groupby("Transition", as_index=False)
         .agg(
             Nb_lignes=("Ecart", "count"),
@@ -362,7 +323,7 @@ with tab_tr:
         )
     )
     st.dataframe(
-        df_sarr_tr.style.format({
+        df_tr.style.format({
             "Nb_lignes": "{:,.0f}",
             "Ecart_cumule": "{:+,.2f}",
             "Ecart_moyen": "{:+,.2f}",
@@ -373,18 +334,35 @@ with tab_tr:
         use_container_width=True,
     )
 
-# --- Graphique 1 : Taux par transition, SARR et CAGR avec étiquettes ---
-st.subheader("2. Graphiques avec étiquettes — Taux par transition, SARR et CAGR")
-taux_glob = serie_glob.pct_change().dropna()
-if not taux_glob.empty:
-    fig, ax = plt.subplots(figsize=(11, 4.8))
-    labels_t = [f"{int(serie_glob.index[i])} -> {int(serie_glob.index[i+1])}" for i in range(len(serie_glob) - 1)]
-    vals_t = taux_glob.values * 100.0
-    cols_t = ["#2f855a" if v >= 0 else "#c53030" for v in vals_t]
-    bars = ax.bar(labels_t, vals_t, color=cols_t, alpha=0.88, width=0.45, label="Taux par transition (%)")
+with tab_ag:
+    df_ag = tableau_sarr_axe("Agence")
+    st.dataframe(df_ag.style.format(fmt_sarr), use_container_width=True)
 
-    # Marge verticale pour éviter toute collision entre étiquettes et repères
-    all_y = list(vals_t) + [
+with tab_mo:
+    df_mo = tableau_sarr_axe("Mois")
+    st.dataframe(df_mo.style.format(fmt_sarr), use_container_width=True)
+
+with tab_sk:
+    df_sk = tableau_sarr_axe("SKU")
+    st.dataframe(df_sk.style.format(fmt_sarr), use_container_width=True)
+
+tr_glob = (
+    f_consec.groupby("Transition", as_index=False)
+    .agg(Ventes_Prec=("Ventes_Prec", "sum"), Ventes=("Ventes", "sum"))
+    .sort_values("Transition")
+)
+tr_glob["Taux_%"] = np.where(
+    tr_glob["Ventes_Prec"] > 0,
+    (tr_glob["Ventes"] - tr_glob["Ventes_Prec"]) / tr_glob["Ventes_Prec"] * 100.0,
+    np.nan,
+)
+
+if not tr_glob.empty:
+    fig, ax = plt.subplots(figsize=(11, 4.6))
+    cols_t = ["#2f855a" if v >= 0 else "#c53030" for v in tr_glob["Taux_%"].fillna(0)]
+    bars = ax.bar(tr_glob["Transition"], tr_glob["Taux_%"], color=cols_t, alpha=0.88, width=0.45)
+
+    all_y = list(tr_glob["Taux_%"].dropna()) + [
         v for v in [met_glob["SARR_arith_%"], met_glob["SARR_pond_%"], met_glob["CAGR_%"], 0.0] if pd.notna(v)
     ]
     y_min, y_max = min(all_y), max(all_y)
@@ -392,81 +370,64 @@ if not taux_glob.empty:
     ax.set_ylim(y_min - pad, y_max + pad)
 
     if afficher_etiquettes:
-        ajouter_etiquettes_barres(ax, bars, fmt="{:+.2f}%", fontsize=9, fontweight="bold")
-        ajouter_etiquette_ligne_horizontale(ax, met_glob["SARR_arith_%"], "SARR arith", "#1d4ed8", x_rel=0.98)
-        ajouter_etiquette_ligne_horizontale(ax, met_glob["SARR_pond_%"], "SARR pond", "#0d9488", x_rel=0.98)
-        ajouter_etiquette_ligne_horizontale(ax, met_glob["CAGR_%"], "CAGR", "#d97706", x_rel=0.98)
+        ajouter_etiquettes_barres(ax, bars, fmt="{:+.2f}%", fontsize=9)
+        ajouter_etiquette_ligne(ax, met_glob["SARR_arith_%"], "SARR arith", "#1d4ed8")
+        ajouter_etiquette_ligne(ax, met_glob["SARR_pond_%"], "SARR pond", "#0d9488")
+        ajouter_etiquette_ligne(ax, met_glob["CAGR_%"], "CAGR", "#d97706")
     else:
         if pd.notna(met_glob["SARR_arith_%"]):
-            ax.axhline(met_glob["SARR_arith_%"], color="#1d4ed8", linestyle="-", linewidth=2, label=f"SARR arithmétique ({met_glob['SARR_arith_%']:+.2f}%)")
+            ax.axhline(met_glob["SARR_arith_%"], color="#1d4ed8", linestyle="-", linewidth=2, label=f"SARR arith ({met_glob['SARR_arith_%']:+.2f}%)")
         if pd.notna(met_glob["SARR_pond_%"]):
-            ax.axhline(met_glob["SARR_pond_%"], color="#0d9488", linestyle="-.", linewidth=1.8, label=f"SARR pondéré ({met_glob['SARR_pond_%']:+.2f}%)")
+            ax.axhline(met_glob["SARR_pond_%"], color="#0d9488", linestyle="-.", linewidth=1.8, label=f"SARR pond ({met_glob['SARR_pond_%']:+.2f}%)")
         if pd.notna(met_glob["CAGR_%"]):
             ax.axhline(met_glob["CAGR_%"], color="#d97706", linestyle="--", linewidth=2, label=f"CAGR ({met_glob['CAGR_%']:+.2f}%)")
+        ax.legend(loc="upper left", fontsize=8.5)
 
     ax.axhline(0, color="black", linewidth=0.9)
     ax.set_ylabel("Variation (%)")
-    ax.set_title("Évolution par transition (2022  →  2026, hors 2025) : Taux vs SARR et CAGR")
-    ax.legend(loc="upper left", fontsize=8.5)
+    ax.set_title("Transitions consécutives vs SARR et CAGR")
     ax.grid(axis="y", linestyle=":", alpha=0.5)
     plt.tight_layout()
     st.pyplot(fig)
     plt.close(fig)
 
-# --- Graphique 2 : SARR arithmétique vs CAGR par axe avec étiquettes ---
-st.subheader("3. Graphique comparatif SARR arithmétique vs CAGR par axe (avec étiquettes)")
-axe_comp = st.selectbox("Choisir l'axe à comparer", ["Agence", "Mois", "SKU"], index=0)
+axe_comp = st.selectbox("Axe comparatif", ["Agence", "Mois", "SKU"], index=0)
 df_comp = tableau_sarr_axe(axe_comp)
 if axe_comp == "SKU":
     df_comp = df_comp.head(10)
 
 if not df_comp.empty:
-    fig2, ax2 = plt.subplots(figsize=(12, 4.8))
+    fig2, ax2 = plt.subplots(figsize=(12, 4.6))
     x2 = np.arange(len(df_comp))
     w2 = 0.36
-    bars_sarr = ax2.bar(
-        x2 - w2 / 2,
-        df_comp["SARR_arith_%"],
-        width=w2,
-        color="#1d4ed8",
-        alpha=0.88,
-        label="SARR arithmétique (%)",
-    )
-    bars_cagr = ax2.bar(
-        x2 + w2 / 2,
-        df_comp["CAGR_%"],
-        width=w2,
-        color="#d97706",
-        alpha=0.85,
-        label="CAGR (%)",
-    )
+    bars_sarr = ax2.bar(x2 - w2 / 2, df_comp["SARR_arith_%"], width=w2, color="#1d4ed8", alpha=0.88, label="SARR arithmétique (%)")
+    bars_cagr = ax2.bar(x2 + w2 / 2, df_comp["CAGR_%"], width=w2, color="#d97706", alpha=0.85, label="CAGR (%)")
 
     if afficher_etiquettes:
-        ajouter_etiquettes_barres(ax2, bars_sarr, fmt="{:+.1f}%", fontsize=7.8, fontweight="bold")
-        ajouter_etiquettes_barres(ax2, bars_cagr, fmt="{:+.1f}%", fontsize=7.8, fontweight="bold")
+        ajouter_etiquettes_barres(ax2, bars_sarr, fmt="{:+.1f}%", fontsize=7.8)
+        ajouter_etiquettes_barres(ax2, bars_cagr, fmt="{:+.1f}%", fontsize=7.8)
 
     ax2.axhline(0, color="black", linewidth=0.9)
     ax2.set_xticks(x2)
     ax2.set_xticklabels(df_comp[axe_comp].astype(str), rotation=25, ha="right")
     ax2.set_ylabel("Taux annuel moyen (%)")
-    ax2.set_title(f"SARR arithmétique vs CAGR par {axe_comp} (2022  →  2026, hors 2025)")
+    ax2.set_title(f"SARR vs CAGR — {axe_comp}")
     ax2.legend()
     ax2.grid(axis="y", linestyle=":", alpha=0.5)
     plt.tight_layout()
     st.pyplot(fig2)
     plt.close(fig2)
 
-# --- Export Excel ---
 buf = io.BytesIO()
 with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-    df_sarr_ag.to_excel(writer, sheet_name="SARR_Par_Agence", index=False)
-    df_sarr_mo.to_excel(writer, sheet_name="SARR_Par_Mois", index=False)
-    df_sarr_sk.to_excel(writer, sheet_name="SARR_Par_SKU", index=False)
-    df_sarr_tr.to_excel(writer, sheet_name="Par_Transition", index=False)
+    df_tr.to_excel(writer, sheet_name="Transitions", index=False)
+    df_ag.to_excel(writer, sheet_name="Agence", index=False)
+    df_mo.to_excel(writer, sheet_name="Mois", index=False)
+    df_sk.to_excel(writer, sheet_name="SKU", index=False)
 
 st.download_button(
-    label="Télécharger l'analyse SARR (Excel)",
+    label="Export Excel",
     data=buf.getvalue(),
-    file_name="Analyse_SARR_2022_2026_hors_2025.xlsx",
+    file_name="Analyse_SARR_Variance_Ecarts.xlsx",
     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 )
