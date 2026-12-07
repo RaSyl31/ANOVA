@@ -3,22 +3,46 @@ import pandas as pd
 from scipy import stats
 import statsmodels.formula.api as smf
 from statsmodels.stats.anova import anova_lm
-import openpyxl
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-from openpyxl.utils import get_column_letter
-from openpyxl.chart import BarChart, Reference
+import streamlit as st
 
-# 1. Chargement et préparation des données
-df = pd.read_excel("Anova_data.xlsx", sheet_name="Export")
-df["Date"] = pd.to_datetime(df["Jour"], errors="coerce")
-daily = df[df["Date"].notna() & df["nom agence"].notna() & df["Article"].notna()].copy()
+st.set_page_config(page_title="Outil Multi-ANOVA S&OP", layout="wide")
+st.title("Outil Multi-ANOVA — Prévision vs Réalisé")
+
+# 1. Chargement du fichier (upload utilisateur ou fichier local optionnel)
+uploaded_file = st.file_uploader(
+    "Charge ton fichier Excel (.xlsx)",
+    type=["xlsx", "xls"],
+)
+
+source_file = uploaded_file
+if source_file is None:
+    # Optionnel : utilise un fichier local s'il est présent dans le dossier
+    import os
+    if os.path.exists("Anova_data.xlsx"):
+        source_file = "Anova_data.xlsx"
+
+if source_file is None:
+    st.info("Importe un fichier Excel ci-dessus pour lancer l'analyse.")
+    st.stop()
+
+# 2. Choix de l'onglet
+xls = pd.ExcelFile(source_file)
+sheet_name = st.selectbox("Onglet à analyser", xls.sheet_names, index=0)
+df_raw = pd.read_excel(source_file, sheet_name=sheet_name)
+
+# 3. Nettoyage et préparation des colonnes
+df_raw["Date"] = pd.to_datetime(df_raw["Jour"], errors="coerce")
+daily = df_raw[
+    df_raw["Date"].notna()
+    & df_raw["nom agence"].notna()
+    & df_raw["Article"].notna()
+].copy()
 
 daily["Agence"] = daily["nom agence"].astype(str).str.strip()
 daily["SKU"] = daily["Article"].astype(str).str.strip()
 daily["Mois"] = daily["Date"].dt.to_period("M").astype(str)
 daily["Realise"] = pd.to_numeric(daily["Vtes A hecto"], errors="coerce").fillna(0.0)
 daily["Prevision"] = pd.to_numeric(daily["PV sem"], errors="coerce").fillna(0.0)
-# Écart = Réalisé - Prévision (positif = dépassement de prévision)
 daily["Ecart"] = daily["Realise"] - daily["Prevision"]
 
 def extract_famille(sku: str) -> str:
@@ -44,9 +68,33 @@ def extract_format(sku: str) -> str:
 daily["Famille"] = daily["SKU"].apply(extract_famille)
 daily["Format"] = daily["SKU"].apply(extract_format)
 
-# 2. ANOVA à 1 facteur
-grand_mean = daily["Ecart"].mean()
-ss_tot = ((daily["Ecart"] - grand_mean) ** 2).sum()
+# Filtres interactifs dans la barre latérale
+st.sidebar.header("Filtres")
+agences_sel = st.sidebar.multiselect(
+    "Agences", sorted(daily["Agence"].unique()), default=sorted(daily["Agence"].unique())
+)
+mois_sel = st.sidebar.multiselect(
+    "Mois", sorted(daily["Mois"].unique()), default=sorted(daily["Mois"].unique())
+)
+
+filtered = daily[
+    daily["Agence"].isin(agences_sel) & daily["Mois"].isin(mois_sel)
+].copy()
+
+if filtered.empty:
+    st.warning("Aucune donnée avec les filtres sélectionnés.")
+    st.stop()
+
+# 4. KPI globaux
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Réalisé total (HL)", f"{filtered['Realise'].sum():,.2f}")
+c2.metric("Prévision totale (HL)", f"{filtered['Prevision'].sum():,.2f}")
+c3.metric("Écart total (HL)", f"{filtered['Ecart'].sum():+,.2f}")
+c4.metric("Écart-type / Variance", f"{filtered['Ecart'].std(ddof=1):,.2f} / {filtered['Ecart'].var(ddof=1):,.2f}")
+
+# 5. ANOVA à 1 facteur
+grand_mean = filtered["Ecart"].mean()
+ss_tot = ((filtered["Ecart"] - grand_mean) ** 2).sum()
 
 def one_way_anova(df_in: pd.DataFrame, col: str) -> dict:
     groups = [g["Ecart"].values for _, g in df_in.groupby(col) if len(g) > 1]
@@ -59,69 +107,51 @@ def one_way_anova(df_in: pd.DataFrame, col: str) -> dict:
     ms_wit = ss_wit / df_wit
     return {
         "Facteur": col,
-        "Modalites": df_in[col].nunique(),
+        "Modalités": df_in[col].nunique(),
         "SC_Inter": ss_bet,
-        "ddl_Inter": df_bet,
         "CM_Inter": ms_bet,
         "SC_Intra": ss_wit,
-        "ddl_Intra": df_wit,
         "CM_Intra": ms_wit,
         "F": f_val,
         "p_value": p_val,
-        "Eta_carre": ss_bet / ss_tot,
+        "Eta_carre": ss_bet / ss_tot if ss_tot else 0.0,
     }
 
-anova_1w = pd.DataFrame([
-    one_way_anova(daily, "Agence"),
-    one_way_anova(daily, "SKU"),
-    one_way_anova(daily, "Mois"),
-    one_way_anova(daily, "Famille"),
-    one_way_anova(daily, "Format"),
-])
+st.subheader("ANOVA à 1 facteur (Écart = Réalisé - Prévision)")
+facteurs_dispo = [f for f in ["Agence", "SKU", "Mois", "Famille", "Format"] if filtered[f].nunique() > 1]
+anova_1w_df = pd.DataFrame([one_way_anova(filtered, f) for f in facteurs_dispo])
+st.dataframe(anova_1w_df, use_container_width=True)
 
-# 3. ANOVA à 2 facteurs (Type II)
-def two_way_anova(formula: str) -> pd.DataFrame:
-    model = smf.ols(formula, data=daily).fit()
-    tbl = anova_lm(model, typ=2).reset_index().rename(columns={"index": "Source"})
-    tbl["Eta_carre"] = tbl["sum_sq"] / ss_tot
-    tbl["Part_Variance_%"] = tbl["Eta_carre"] * 100
-    return tbl
+# 6. ANOVA à 2 facteurs (sur sélection pour garder un temps de calcul rapide)
+st.subheader("ANOVA à 2 facteurs (Type II)")
+modele_2w = st.selectbox(
+    "Choisir le croisement",
+    ["Agence + Mois", "Agence + Format", "Famille + Mois"],
+)
+formula_map = {
+    "Agence + Mois": "Ecart ~ C(Agence) + C(Mois) + C(Agence):C(Mois)",
+    "Agence + Format": "Ecart ~ C(Agence) + C(Format) + C(Agence):C(Format)",
+    "Famille + Mois": "Ecart ~ C(Famille) + C(Mois) + C(Famille):C(Mois)",
+}
+model = smf.ols(formula_map[modele_2w], data=filtered).fit()
+tbl_2w = anova_lm(model, typ=2).reset_index().rename(columns={"index": "Source"})
+tbl_2w["Eta_carre"] = tbl_2w["sum_sq"] / ss_tot if ss_tot else 0.0
+st.dataframe(tbl_2w, use_container_width=True)
 
-anova_ag_sku = two_way_anova("Ecart ~ C(Agence) + C(SKU) + C(Agence):C(SKU)")
-anova_ag_mois = two_way_anova("Ecart ~ C(Agence) + C(Mois) + C(Agence):C(Mois)")
-anova_sku_mois = two_way_anova("Ecart ~ C(SKU) + C(Mois) + C(SKU):C(Mois)")
-
-# 4. Statistiques descriptives par dimension
-def summarize_by(col: str) -> pd.DataFrame:
-    out = (
-        daily.groupby(col, as_index=False)
-        .agg(
-            n_obs=("Ecart", "count"),
-            Realise_HL=("Realise", "sum"),
-            Prevision_HL=("Prevision", "sum"),
-            Ecart_HL=("Ecart", "sum"),
-            Ecart_moyen=("Ecart", "mean"),
-            Ecart_type=("Ecart", lambda s: s.std(ddof=1)),
-            Variance=("Ecart", lambda s: s.var(ddof=1)),
-        )
+# 7. Détail Écart-type et Variance par dimension
+st.subheader("Détail Réalisé, Prévision, Écart-type et Variance")
+dim_detail = st.selectbox("Dimension détaillée", ["SKU", "Agence", "Mois", "Famille", "Format"])
+detail_df = (
+    filtered.groupby(dim_detail, as_index=False)
+    .agg(
+        n_obs=("Ecart", "count"),
+        Realise_HL=("Realise", "sum"),
+        Prevision_HL=("Prevision", "sum"),
+        Ecart_HL=("Ecart", "sum"),
+        Ecart_moyen=("Ecart", "mean"),
+        Ecart_type=("Ecart", lambda s: s.std(ddof=1)),
+        Variance=("Ecart", lambda s: s.var(ddof=1)),
     )
-    out["Ecart_pct"] = np.where(
-        out["Prevision_HL"] != 0,
-        out["Ecart_HL"] / out["Prevision_HL"] * 100,
-        np.nan,
-    )
-    return out.sort_values("Mois" if col == "Mois" else "Realise_HL", ascending=(col == "Mois"))
-
-# 5. Export multi-onglets
-with pd.ExcelWriter("Outil_Multi_ANOVA_SOP.xlsx", engine="openpyxl") as writer:
-    anova_1w.to_excel(writer, sheet_name="ANOVA_1_Facteur", index=False)
-    anova_ag_sku.to_excel(writer, sheet_name="ANOVA_Agence_SKU", index=False)
-    anova_ag_mois.to_excel(writer, sheet_name="ANOVA_Agence_Mois", index=False)
-    anova_sku_mois.to_excel(writer, sheet_name="ANOVA_SKU_Mois", index=False)
-    summarize_by("Agence").to_excel(writer, sheet_name="Par_Agence", index=False)
-    summarize_by("SKU").to_excel(writer, sheet_name="Par_SKU", index=False)
-    summarize_by("Mois").to_excel(writer, sheet_name="Par_Mois", index=False)
-    summarize_by("Famille").to_excel(writer, sheet_name="Par_Famille", index=False)
-    summarize_by("Format").to_excel(writer, sheet_name="Par_Format", index=False)
-
-print("Export terminé : Outil_Multi_ANOVA_SOP.xlsx")
+    .sort_values("Realise_HL", ascending=False)
+)
+st.dataframe(detail_df, use_container_width=True)
