@@ -96,14 +96,14 @@ def extraire_agregat_annuel(df_raw: pd.DataFrame) -> pd.DataFrame:
     return agg.sort_values(["Agence", "Mois", "SKU", "Annee"]).reset_index(drop=True)
 
 
-def construire_transitions_consecutives(agg_df: pd.DataFrame) -> pd.DataFrame:
-    """Compare chaque couple d'années consécutives (N - 1 -> N)."""
+def construire_transitions_directes(agg_df: pd.DataFrame) -> pd.DataFrame:
+    """Compare chaque année retenue à la précédente dans la série filtrée (ex: 2024 → 2026)."""
     if agg_df.empty:
         return pd.DataFrame()
     d = agg_df.sort_values(["Agence", "Mois", "SKU", "Annee"]).copy()
     d["Annee_Prec"] = d.groupby(["Agence", "Mois", "SKU"])["Annee"].shift(1)
     d["Ventes_Prec"] = d.groupby(["Agence", "Mois", "SKU"])["Ventes"].shift(1)
-    consec = d[(d["Annee"] - d["Annee_Prec"]) == 1].copy()
+    consec = d.dropna(subset=["Annee_Prec", "Ventes_Prec"]).copy()
     if consec.empty:
         return pd.DataFrame()
     consec["Annee_Prec"] = consec["Annee_Prec"].astype(int)
@@ -119,7 +119,8 @@ def construire_transitions_consecutives(agg_df: pd.DataFrame) -> pd.DataFrame:
 
 def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
     s = serie_annuelle.dropna().sort_index()
-    if len(s) < 2:
+    n_etapes = len(s) - 1
+    if n_etapes < 1:
         return {
             "SARR_arith_%": np.nan,
             "SARR_pond_%": np.nan,
@@ -132,10 +133,9 @@ def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
     base_sum = s.iloc[:-1].sum()
     ecart_sum = (s.iloc[1:].values - s.iloc[:-1].values).sum()
     sarr_pond = (ecart_sum / base_sum * 100.0) if base_sum != 0 else np.nan
-    n_ans = int(s.index[-1] - s.index[0])
     cagr = (
-        ((s.iloc[-1] / s.iloc[0]) ** (1.0 / n_ans) - 1.0) * 100.0
-        if (n_ans > 0 and s.iloc[0] > 0 and s.iloc[-1] >= 0)
+        ((s.iloc[-1] / s.iloc[0]) ** (1.0 / n_etapes) - 1.0) * 100.0
+        if (s.iloc[0] > 0 and s.iloc[-1] >= 0)
         else np.nan
     )
     vol_taux = taux.std(ddof=1) * 100.0 if len(taux) > 1 else 0.0
@@ -219,28 +219,34 @@ sheet_name = st.selectbox("Onglet", sheets, index=default_idx)
 df_raw = charger_feuille(file_bytes, sheet_name)
 
 agg_raw = extraire_agregat_annuel(df_raw)
-consec_raw = construire_transitions_consecutives(agg_raw)
-
-if consec_raw.empty:
-    st.error("Aucune transition d'années consécutives détectée.")
+if agg_raw.empty:
+    st.error("Aucune donnée annuelle détectée.")
     st.stop()
 
 st.sidebar.header("Filtres")
-transitions_dispo = sorted(consec_raw["Transition"].unique())
+exclure_2025 = st.sidebar.checkbox("Exclure 2025 (2024 → 2026)", value=True)
+agg_base = agg_raw[agg_raw["Annee"] != 2025].copy() if exclure_2025 else agg_raw.copy()
+consec_base = construire_transitions_directes(agg_base)
+
+if consec_base.empty:
+    st.error("Aucune transition détectée.")
+    st.stop()
+
+transitions_dispo = sorted(consec_base["Transition"].unique())
 transitions_sel = st.sidebar.multiselect(
-    "Années consécutives",
+    "Transitions",
     transitions_dispo,
     default=transitions_dispo,
 )
 agences_sel = st.sidebar.multiselect(
     "Agences",
-    sorted(consec_raw["Agence"].unique()),
-    default=sorted(consec_raw["Agence"].unique()),
+    sorted(consec_base["Agence"].unique()),
+    default=sorted(consec_base["Agence"].unique()),
 )
 mois_sel = st.sidebar.multiselect(
     "Mois",
-    sorted(consec_raw["Mois"].unique()),
-    default=sorted(consec_raw["Mois"].unique()),
+    sorted(consec_base["Mois"].unique()),
+    default=sorted(consec_base["Mois"].unique()),
 )
 afficher_etiquettes = st.sidebar.checkbox("Étiquettes sur les graphiques", value=True)
 
@@ -250,16 +256,16 @@ for tr in transitions_sel:
     if len(parts) == 2:
         annees_actives.update([int(parts[0]), int(parts[1])])
 
-f_agg = agg_raw[
-    agg_raw["Annee"].isin(annees_actives)
-    & agg_raw["Agence"].isin(agences_sel)
-    & agg_raw["Mois"].isin(mois_sel)
+f_agg = agg_base[
+    agg_base["Annee"].isin(annees_actives)
+    & agg_base["Agence"].isin(agences_sel)
+    & agg_base["Mois"].isin(mois_sel)
 ].copy()
 
-f_consec = consec_raw[
-    consec_raw["Transition"].isin(transitions_sel)
-    & consec_raw["Agence"].isin(agences_sel)
-    & consec_raw["Mois"].isin(mois_sel)
+f_consec = consec_base[
+    consec_base["Transition"].isin(transitions_sel)
+    & consec_base["Agence"].isin(agences_sel)
+    & consec_base["Mois"].isin(mois_sel)
 ].copy()
 
 if f_consec.empty:
@@ -297,7 +303,7 @@ def tableau_sarr_axe(axe: str) -> pd.DataFrame:
     return pd.DataFrame(lignes).sort_values("Variance_ecart", ascending=False)
 
 
-tab_tr, tab_ag, tab_mo, tab_sk = st.tabs(["Années consécutives", "Agence", "Mois", "SKU"])
+tab_tr, tab_ag, tab_mo, tab_sk = st.tabs(["Transitions", "Agence", "Mois", "SKU"])
 
 fmt_sarr = {
     "Ecart_cumule": "{:+,.2f}",
@@ -349,8 +355,9 @@ with tab_sk:
 tr_glob = (
     f_consec.groupby("Transition", as_index=False)
     .agg(Ventes_Prec=("Ventes_Prec", "sum"), Ventes=("Ventes", "sum"))
-    .sort_values("Transition")
 )
+tr_glob["ordre"] = tr_glob["Transition"].apply(lambda x: int(x.split("→")[1].strip()))
+tr_glob = tr_glob.sort_values("ordre")
 tr_glob["Taux_%"] = np.where(
     tr_glob["Ventes_Prec"] > 0,
     (tr_glob["Ventes"] - tr_glob["Ventes_Prec"]) / tr_glob["Ventes_Prec"] * 100.0,
@@ -385,7 +392,7 @@ if not tr_glob.empty:
 
     ax.axhline(0, color="black", linewidth=0.9)
     ax.set_ylabel("Variation (%)")
-    ax.set_title("Transitions consécutives vs SARR et CAGR")
+    ax.set_title("Transitions vs SARR et CAGR")
     ax.grid(axis="y", linestyle=":", alpha=0.5)
     plt.tight_layout()
     st.pyplot(fig)
