@@ -54,6 +54,24 @@ st.markdown(
             margin: 0.9rem 0 0.65rem 0;
             letter-spacing: 0.01em;
         }
+        .filter-group-title {
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: #1E3A8A;
+            margin-top: 0.55rem;
+            margin-bottom: 0.15rem;
+            display: flex;
+            justify-content: space-between;
+        }
+        .filter-summary {
+            background-color: #EFF6FF;
+            border: 1px solid #BFDBFE;
+            color: #1E3A8A;
+            border-radius: 6px;
+            padding: 0.5rem 0.7rem;
+            font-size: 0.8rem;
+            margin-bottom: 0.65rem;
+        }
         h1 {
             color: #0F172A !important;
             font-weight: 700 !important;
@@ -81,8 +99,39 @@ st.markdown(
             font-weight: 700 !important;
         }
         section[data-testid="stSidebar"] {
-            background-color: #F1F5F9;
+            background-color: #F8FAFC;
             border-right: 1px solid #CBD5E1;
+        }
+        /* Badges des multiselects en bleu pro */
+        section[data-testid="stSidebar"] span[data-baseweb="tag"] {
+            background-color: #EFF6FF !important;
+            color: #1E3A8A !important;
+            border: 1px solid #93C5FD !important;
+            border-radius: 5px !important;
+            font-weight: 600 !important;
+            font-size: 0.78rem !important;
+        }
+        section[data-testid="stSidebar"] span[data-baseweb="tag"] span[role="button"] {
+            color: #1E3A8A !important;
+        }
+        section[data-testid="stSidebar"] div[data-baseweb="select"] > div {
+            background-color: #FFFFFF !important;
+            border-color: #CBD5E1 !important;
+            border-radius: 6px !important;
+        }
+        section[data-testid="stSidebar"] .stButton button {
+            padding: 0.12rem 0.45rem !important;
+            font-size: 0.73rem !important;
+            line-height: 1.2 !important;
+            border-radius: 4px !important;
+            background-color: #FFFFFF !important;
+            color: #1E3A8A !important;
+            border: 1px solid #CBD5E1 !important;
+            font-weight: 600 !important;
+        }
+        section[data-testid="stSidebar"] .stButton button:hover {
+            background-color: #EFF6FF !important;
+            border-color: #2563EB !important;
         }
         .stTabs [data-baseweb="tab"] {
             background-color: #EFF6FF;
@@ -152,6 +201,10 @@ def rang_mois(val_mois: str) -> int:
         "12": 12, "dec": 12, "déc": 12, "decembre": 12, "décembre": 12, "december": 12,
     }
     return mapping.get(m, 99)
+
+
+def trier_mois(mois_iterable) -> list[str]:
+    return sorted(set(mois_iterable), key=lambda m: (rang_mois(m), str(m).lower()))
 
 
 @st.cache_data(show_spinner="Lecture des onglets...")
@@ -268,11 +321,9 @@ def calculer_toutes_previsions_dec_2026(agg_df: pd.DataFrame):
     mois_dec_list = [m for m in agg_df["Mois"].unique() if est_decembre(m)]
     mois_dec = mois_dec_list[0] if mois_dec_list else "décembre"
 
-    # 1. Global
     glob_2026 = d2026.groupby("Mois", as_index=False)["Ventes"].sum()
     res_global = calculer_prev_dec_2026_depuis_serie_mensuelle(glob_2026, mois_dec)
 
-    # 2. Par SKU et Agence
     lignes_detail = []
     for (ag, sku), grp in d2026.groupby(["Agence", "SKU"]):
         grp_m = grp.groupby("Mois", as_index=False)["Ventes"].sum()
@@ -438,6 +489,20 @@ def ajouter_etiquette_ligne(ax, y_val, label_prefix, color, x_rel=0.985):
     )
 
 
+def entete_filtre_avec_actions(titre: str, count_sel: int, count_tot: int, key_prefix: str, all_values: list):
+    st.markdown(
+        f'<div class="filter-group-title"><span>{titre}</span><span>{count_sel}/{count_tot}</span></div>',
+        unsafe_allow_html=True,
+    )
+    b1, b2, _ = st.columns([1.0, 1.0, 2.2])
+    if b1.button("Tout", key=f"{key_prefix}_all"):
+        st.session_state[f"{key_prefix}_ms"] = list(all_values)
+        st.rerun()
+    if b2.button("Aucun", key=f"{key_prefix}_none"):
+        st.session_state[f"{key_prefix}_ms"] = []
+        st.rerun()
+
+
 # --- Chargement ---
 uploaded_file = st.file_uploader("Fichier Excel (.xlsx ou .xls)", type=["xlsx", "xls"])
 
@@ -468,43 +533,133 @@ if agg_raw.empty:
 agg_base = agg_raw[agg_raw["Annee"] != 2025].copy()
 res_global_dec, df_prev_detail = calculer_toutes_previsions_dec_2026(agg_base)
 
-# --- Barre latérale ---
+# --- Barre latérale : Filtres améliorés ---
 st.sidebar.header("Filtres")
-appliquer_pred_dec_2026 = st.sidebar.checkbox("Appliquer Prév Déc 2026 (M × Coef Déc)", value=True)
-afficher_etiquettes = st.sidebar.checkbox("Étiquettes sur les graphiques", value=True)
+
+if st.sidebar.button("Réinitialiser tous les filtres", key="reset_all_filters", use_container_width=True):
+    for k in ["tr_ms", "ag_ms", "mo_ms", "sk_ms", "sku_search_txt"]:
+        if k in st.session_state:
+            del st.session_state[k]
+    st.session_state["pred_dec_2026_chk"] = True
+    st.session_state["etiquettes_chk"] = True
+    st.rerun()
+
+appliquer_pred_dec_2026 = st.sidebar.checkbox(
+    "Appliquer Prév Déc 2026 (M × Coef Déc)",
+    value=True,
+    key="pred_dec_2026_chk",
+)
+afficher_etiquettes = st.sidebar.checkbox(
+    "Étiquettes sur les graphiques",
+    value=True,
+    key="etiquettes_chk",
+)
 
 agg_calcule = (
     appliquer_dec_pred_et_sur_agregat(agg_base, df_prev_detail)
     if appliquer_pred_dec_2026
     else agg_base.copy()
 )
-consec_base = construire_transitions_directes(agg_calcule)
-
-if consec_base.empty:
+consec_ref = construire_transitions_directes(agg_calcule)
+if consec_ref.empty:
     st.error("Aucune transition détectée.")
     st.stop()
 
-transitions_dispo = [t for t in TRANSITIONS_AUTORISEES if t in consec_base["Transition"].unique()]
+transitions_dispo = [t for t in TRANSITIONS_AUTORISEES if t in consec_ref["Transition"].unique()]
+agences_dispo = sorted(consec_ref["Agence"].unique())
+mois_dispo = trier_mois(consec_ref["Mois"].unique())
+
+if "tr_ms" not in st.session_state:
+    st.session_state["tr_ms"] = list(transitions_dispo)
+if "ag_ms" not in st.session_state:
+    st.session_state["ag_ms"] = list(agences_dispo)
+if "mo_ms" not in st.session_state:
+    st.session_state["mo_ms"] = list(mois_dispo)
+
+# 1. Transitions
+entete_filtre_avec_actions(
+    "Transitions",
+    len([x for x in st.session_state["tr_ms"] if x in transitions_dispo]),
+    len(transitions_dispo),
+    "tr",
+    transitions_dispo,
+)
 transitions_sel = st.sidebar.multiselect(
     "Transitions",
     transitions_dispo,
-    default=transitions_dispo,
+    key="tr_ms",
+    label_visibility="collapsed",
+)
+
+# 2. Agences
+entete_filtre_avec_actions(
+    "Agences",
+    len([x for x in st.session_state["ag_ms"] if x in agences_dispo]),
+    len(agences_dispo),
+    "ag",
+    agences_dispo,
 )
 agences_sel = st.sidebar.multiselect(
     "Agences",
-    sorted(consec_base["Agence"].unique()),
-    default=sorted(consec_base["Agence"].unique()),
+    agences_dispo,
+    key="ag_ms",
+    label_visibility="collapsed",
+)
+
+# 3. Mois (tri chronologique Janv -> Déc)
+entete_filtre_avec_actions(
+    "Mois",
+    len([x for x in st.session_state["mo_ms"] if x in mois_dispo]),
+    len(mois_dispo),
+    "mo",
+    mois_dispo,
 )
 mois_sel = st.sidebar.multiselect(
     "Mois",
-    sorted(consec_base["Mois"].unique()),
-    default=sorted(consec_base["Mois"].unique()),
+    mois_dispo,
+    key="mo_ms",
+    label_visibility="collapsed",
 )
-skus_dispo = sorted(consec_base["SKU"].unique())
+
+# 4. SKU (filtrage en cascade selon Agences + recherche texte)
+agences_pour_sku = agences_sel if agences_sel else agences_dispo
+skus_cascade = sorted(consec_ref[consec_ref["Agence"].isin(agences_pour_sku)]["SKU"].unique())
+recherche_sku = st.sidebar.text_input(
+    "Rechercher un SKU",
+    placeholder="Ex. Beaufort, Booster...",
+    key="sku_search_txt",
+)
+skus_filtres_texte = (
+    [s for s in skus_cascade if recherche_sku.strip().lower() in s.lower()]
+    if recherche_sku.strip()
+    else skus_cascade
+)
+default_skus = skus_filtres_texte[:15] if len(skus_filtres_texte) > 15 else skus_filtres_texte
+
+if "sk_ms" not in st.session_state:
+    st.session_state["sk_ms"] = list(default_skus)
+else:
+    valid_existing = [s for s in st.session_state["sk_ms"] if s in skus_filtres_texte]
+    st.session_state["sk_ms"] = valid_existing if valid_existing or not recherche_sku.strip() else list(default_skus)
+
+entete_filtre_avec_actions(
+    "SKU",
+    len(st.session_state["sk_ms"]),
+    len(skus_filtres_texte),
+    "sk",
+    skus_filtres_texte,
+)
 skus_sel = st.sidebar.multiselect(
     "SKU",
-    skus_dispo,
-    default=skus_dispo[:15] if len(skus_dispo) > 15 else skus_dispo,
+    skus_filtres_texte,
+    key="sk_ms",
+    label_visibility="collapsed",
+)
+
+st.sidebar.markdown(
+    f'<div class="filter-summary"><b>Périmètre actif :</b> {len(agences_sel)} agence(s) · '
+    f'{len(skus_sel)} SKU · {len(mois_sel)} mois · {len(transitions_sel)} transition(s)</div>',
+    unsafe_allow_html=True,
 )
 
 annees_actives = set()
@@ -520,15 +675,15 @@ f_agg = agg_calcule[
     & agg_calcule["SKU"].isin(skus_sel)
 ].copy()
 
-f_consec = consec_base[
-    consec_base["Transition"].isin(transitions_sel)
-    & consec_base["Agence"].isin(agences_sel)
-    & consec_base["Mois"].isin(mois_sel)
-    & consec_base["SKU"].isin(skus_sel)
+f_consec = consec_ref[
+    consec_ref["Transition"].isin(transitions_sel)
+    & consec_ref["Agence"].isin(agences_sel)
+    & consec_ref["Mois"].isin(mois_sel)
+    & consec_ref["SKU"].isin(skus_sel)
 ].copy()
 
 if f_consec.empty:
-    st.warning("Aucune donnée pour ces filtres.")
+    st.warning("Aucune donnée pour ces filtres. Cliquez sur « Tout » ou « Réinitialiser tous les filtres ».")
     st.stop()
 
 # --- KPI globaux ---
@@ -599,7 +754,6 @@ with tab_sku_mo_ag:
     skus_ag = sorted(f_consec[f_consec["Agence"] == ag_focus]["SKU"].unique())
     sku_focus = c_sku.selectbox("SKU", skus_ag, key="focus_sku")
 
-    # Calcul détaillé M, Coef_m, Coef_Dec et Prev_Dec pour (Agence, SKU)
     d2026_focus = agg_base[
         (agg_base["Agence"] == ag_focus)
         & (agg_base["SKU"] == sku_focus)
@@ -626,7 +780,8 @@ with tab_sku_mo_ag:
     df_detail["ordre_tr"] = df_detail["Transition"].apply(
         lambda x: TRANSITIONS_AUTORISEES.index(x) if x in TRANSITIONS_AUTORISEES else 999
     )
-    df_detail = df_detail.sort_values(["Mois", "ordre_tr"])
+    df_detail["ordre_m"] = df_detail["Mois"].apply(rang_mois)
+    df_detail = df_detail.sort_values(["ordre_m", "ordre_tr"])
 
     st.dataframe(
         df_detail[["Agence", "SKU", "Mois", "Transition", "Ventes_Prec", "Ventes", "Ecart", "Taux_annuel"]]
@@ -642,6 +797,8 @@ with tab_sku_mo_ag:
     )
 
     piv_ecart = df_detail.pivot(index="Mois", columns="Transition", values="Ecart").fillna(0.0)
+    piv_ecart = piv_ecart.reindex(trier_mois(piv_ecart.index))
+
     piv_ventes = (
         f_agg[(f_agg["Agence"] == ag_focus) & (f_agg["SKU"] == sku_focus)]
         .groupby(["Mois", "Annee"], as_index=False)["Ventes"]
@@ -649,6 +806,7 @@ with tab_sku_mo_ag:
         .pivot(index="Mois", columns="Annee", values="Ventes")
         .fillna(0.0)
     )
+    piv_ventes = piv_ventes.reindex(trier_mois(piv_ventes.index))
 
     palette_annees = [NAVY_TEXT, BANNER_BLUE, CORAL_ORANGE, EMERALD]
     palette_tr = {
