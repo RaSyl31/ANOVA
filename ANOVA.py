@@ -102,7 +102,6 @@ st.markdown(
             background-color: #F8FAFC;
             border-right: 1px solid #CBD5E1;
         }
-        /* Badges des multiselects en bleu pro */
         section[data-testid="stSidebar"] span[data-baseweb="tag"] {
             background-color: #EFF6FF !important;
             color: #1E3A8A !important;
@@ -341,7 +340,7 @@ def calculer_toutes_previsions_dec_2026(agg_df: pd.DataFrame):
     return res_global, df_prev_detail
 
 
-def appliquer_dec_predit_sur_agregat(agg_df: pd.DataFrame, df_prev_detail: pd.DataFrame) -> pd.DataFrame:
+def appliquer_dec_pred_sur_agregat(agg_df: pd.DataFrame, df_prev_detail: pd.DataFrame) -> pd.DataFrame:
     if agg_df.empty or df_prev_detail.empty:
         return agg_df.copy()
 
@@ -556,7 +555,7 @@ afficher_etiquettes = st.sidebar.checkbox(
 )
 
 agg_calcule = (
-    appliquer_dec_pred_et_sur_agregat(agg_base, df_prev_detail)
+    appliquer_dec_pred_sur_agregat(agg_base, df_prev_detail)
     if appliquer_pred_dec_2026
     else agg_base.copy()
 )
@@ -576,7 +575,6 @@ if "ag_ms" not in st.session_state:
 if "mo_ms" not in st.session_state:
     st.session_state["mo_ms"] = list(mois_dispo)
 
-# 1. Transitions
 entete_filtre_avec_actions(
     "Transitions",
     len([x for x in st.session_state["tr_ms"] if x in transitions_dispo]),
@@ -591,7 +589,6 @@ transitions_sel = st.sidebar.multiselect(
     label_visibility="collapsed",
 )
 
-# 2. Agences
 entete_filtre_avec_actions(
     "Agences",
     len([x for x in st.session_state["ag_ms"] if x in agences_dispo]),
@@ -606,7 +603,6 @@ agences_sel = st.sidebar.multiselect(
     label_visibility="collapsed",
 )
 
-# 3. Mois (tri chronologique Janv -> Déc)
 entete_filtre_avec_actions(
     "Mois",
     len([x for x in st.session_state["mo_ms"] if x in mois_dispo]),
@@ -621,7 +617,6 @@ mois_sel = st.sidebar.multiselect(
     label_visibility="collapsed",
 )
 
-# 4. SKU (filtrage en cascade selon Agences + recherche texte)
 agences_pour_sku = agences_sel if agences_sel else agences_dispo
 skus_cascade = sorted(consec_ref[consec_ref["Agence"].isin(agences_pour_sku)]["SKU"].unique())
 recherche_sku = st.sidebar.text_input(
@@ -728,13 +723,14 @@ def tableau_sarr_axe(axe: str) -> pd.DataFrame:
 
 
 # --- Onglets ---
-tab_sku_mo_ag, tab_tr, tab_ag, tab_mo, tab_sk, tab_mod_var = st.tabs([
+tab_sku_mo_ag, tab_tr, tab_ag, tab_mo, tab_sk, tab_mod_var, tab_formules = st.tabs([
     "SKU × Mois × Agence",
     "Transitions",
     "Agence",
     "Mois",
     "SKU",
     "Modélisation variance",
+    "Formules & Méthodes",
 ])
 
 fmt_sarr = {
@@ -974,6 +970,36 @@ with tab_mod_var:
         m2.metric("Variance modélisée", f"{y_pred.var(ddof=1):,.2f}")
         m3.metric("Variance résiduelle", f"{residus.var(ddof=1):,.2f}")
         m4.metric("R² additif", f"{r2_additif:.2f}%" if pd.notna(r2_additif) else "N/A")
+
+with tab_formules:
+    st.subheader("1. Transitions, Écarts et Taux annuels")
+    st.markdown("* L'année `2025` est exclue et seules les transitions `2022 → 2023`, `2023 → 2024` et `2024 → 2026` sont conservées.")
+    st.markdown("* Les valeurs sont lues directement depuis le fichier Excel sans conversion en milliers.")
+    st.latex(r"\text{Écart} = \text{Ventes}_{\text{arrivée}} - \text{Ventes}_{\text{départ}}")
+    st.latex(r"\text{Taux\_annuel\_\%} = \frac{\text{Ventes}_{\text{arrivée}} - \text{Ventes}_{\text{départ}}}{\text{Ventes}_{\text{départ}}} \times 100")
+
+    st.subheader("2. SARR et CAGR")
+    st.markdown("* **SARR arithmétique** : moyenne simple des taux de variation $g_t$ d'une étape retenue à l'autre sur la série agrégée.")
+    st.latex(r"\text{SARR}_{\text{arith}} = \frac{1}{K}\sum_{t=1}^{K} g_t \times 100, \quad g_t = \frac{V_t - V_{t-1}}{V_{t-1}}")
+    st.markdown("* **SARR pondéré** : ratio de la somme des écarts sur la somme des bases précédentes.")
+    st.latex(r"\text{SARR}_{\text{pond}} = \frac{\sum_{t=1}^{K} (V_t - V_{t-1})}{\sum_{t=1}^{K} V_{t-1}} \times 100")
+    st.markdown("* **CAGR** : taux annuel moyen composé entre la première et la dernière valeur retenue sur $n = \text{len}(s) - 1$ étapes.")
+    st.latex(r"\text{CAGR} = \left[\left(\frac{V_{\text{fin}}}{V_{\text{début}}}\right)^{\frac{1}{n}} - 1\right] \times 100")
+
+    st.subheader("3. Variance et Modélisation de la variance")
+    st.markdown("* **Variance des écarts ($\sigma^2$)** : variance échantillonnale (`ddof=1`) des écarts.")
+    st.latex(r"\sigma^2 = \frac{1}{N - 1}\sum_{i=1}^{N} (\text{Écart}_i - \overline{\text{Écart}})^2")
+    st.markdown("* **Part de variance expliquée ($\eta^2$)** : ratio entre la somme des carrés inter-groupes et la somme des carrés totale.")
+    st.latex(r"\eta^2 = \frac{SS_{\text{inter}}}{SS_{\text{total}}}, \quad SS_{\text{inter}} = \sum_{j} n_j (\bar{y}_j - \bar{y})^2, \quad SS_{\text{total}} = \sum_{i=1}^{N} (y_i - \bar{y})^2")
+    st.markdown("* **Modèle additif** : décomposition de l'écart selon les effets moyens d'Agence, Mois, SKU et Transition.")
+    st.latex(r"\widehat{\text{Écart}}_{a,m,s,\tau} = \mu + \alpha_a + \gamma_m + \beta_s + \delta_\tau, \quad R^2_{\text{additif}} = \left(1 - \frac{\sum \varepsilon_i^2}{SS_{\text{total}}}\right) \times 100")
+
+    st.subheader("4. Prévision de Décembre 2026 (Global, SKU et Agence)")
+    st.markdown("* $M$ est la moyenne des réalisés de **janvier à novembre 2026** sur le périmètre considéré (global ou par couple `Agence × SKU`).")
+    st.latex(r"M = \frac{1}{11}\sum_{m=\text{Janv}}^{\text{Nov}} \text{Réal}_{m,\,2026}")
+    st.markdown("* Chaque mois de janvier à novembre reçoit un coefficient $\text{Coef}_m$, puis le coefficient de décembre est déduit par complément à $12$.")
+    st.latex(r"\text{Coef}_m = \frac{\text{Réal}_{m,\,2026}}{M}, \quad \text{Coef}_{\text{Déc}} = 12 - \sum_{m=\text{Janv}}^{\text{Nov}} \text{Coef}_m")
+    st.latex(r"\text{Prév}_{\text{Déc}} = M \times \text{Coef}_{\text{Déc}}")
 
 # --- Graphiques globaux ---
 st.markdown('<div class="section-banner">Comparaisons Graphiques</div>', unsafe_allow_html=True)
