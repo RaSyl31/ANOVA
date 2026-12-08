@@ -446,6 +446,41 @@ def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
     }
 
 
+def estimer_evolutions_futures(taux_series: pd.Series, s_annuelle: pd.Series, amortissement_vol: float = 0.35) -> dict:
+    """
+    Estime les taux d'évolution annuels (%) à retenir pour les années à venir :
+    - Taux central : combinaison SARR arithmétique, SARR pondéré et CAGR (avec repli vers la médiane si volatilité élevée)
+    - Taux prudent : central - amortissement_vol * écart-type des taux
+    - Taux haut : central + amortissement_vol * écart-type des taux
+    """
+    met = calculer_sarr_cagr(s_annuelle)
+    t_clean = taux_series.replace([np.inf, -np.inf], np.nan).dropna() * 100.0
+
+    candidats = [x for x in [met["SARR_arith_%"], met["SARR_pond_%"], met["CAGR_%"]] if pd.notna(x)]
+    if not candidats and len(t_clean) > 0:
+        candidats = [float(t_clean.mean())]
+
+    taux_base = float(np.mean(candidats)) if candidats else 0.0
+    vol_pct = float(t_clean.std(ddof=1)) if len(t_clean) > 1 else 0.0
+
+    # Modération légère si volatilité très élevée pour éviter l'explosion sur les années à venir
+    facteur_stabilite = 1.0 / (1.0 + max(vol_pct, 0.0) / 100.0)
+    taux_central = taux_base * facteur_stabilite
+    marge = amortissement_vol * vol_pct
+    taux_prudent = taux_central - marge
+    taux_haut = taux_central + marge
+
+    return {
+        "Taux_prudent_%": taux_prudent,
+        "Taux_central_%": taux_central,
+        "Taux_haut_%": taux_haut,
+        "Volatilite_%": vol_pct,
+        "SARR_arith_%": met["SARR_arith_%"],
+        "SARR_pond_%": met["SARR_pond_%"],
+        "CAGR_%": met["CAGR_%"],
+    }
+
+
 def style_axe_pro(ax, title: str, ylabel: str = "", grid_axis: str = "y"):
     ax.set_title(title, fontsize=10.5, fontweight="bold", color=NAVY_TEXT, loc="left", pad=9)
     if ylabel:
@@ -734,7 +769,7 @@ tab_sku_mo_ag, tab_tr, tab_ag, tab_mo, tab_sk, tab_mod_var, tab_formules, tab_co
     "SKU",
     "Modélisation variance",
     "Formules & Méthodes",
-    "Conclusion : SKU × Mois × Agence",
+    "Conclusion : Prévisions & Évolutions",
 ])
 
 fmt_sarr = {
@@ -969,122 +1004,139 @@ with tab_formules:
     st.markdown("* **Modèle additif** : décomposition de l'écart selon les effets moyens d'Agence, Mois, SKU et Transition.")
     st.latex(r"\widehat{\text{Écart}}_{a,m,s,\tau} = \mu + \alpha_a + \gamma_m + \beta_s + \delta_\tau, \quad R^2_{\text{additif}} = \left(1 - \frac{\sum \varepsilon_i^2}{SS_{\text{total}}}\right) \times 100")
 
-with tab_conclusion:
-    st.markdown('<div class="section-banner">Conclusion — Évolution de chaque SKU par mois et par agence</div>', unsafe_allow_html=True)
+    st.subheader("4. Estimation des évolutions pour les années à venir")
+    st.markdown("* Synthèse du **SARR arithmétique**, du **SARR pondéré** et du **CAGR**, modulée par un facteur de stabilité lié à la volatilité historique $\sigma_g$ afin d'éviter une dérive excessive sur plusieurs années.")
+    st.latex(r"g_{\text{base}} = \text{Moyenne}(\text{SARR}_{\text{arith}}, \text{SARR}_{\text{pond}}, \text{CAGR}), \quad g_{\text{central}} = \frac{g_{\text{base}}}{1 + \max(\sigma_g, 0)/100}")
+    st.latex(r"g_{\text{prudent}} = g_{\text{central}} - 0.35\,\sigma_g, \quad g_{\text{haut}} = g_{\text{central}} + 0.35\,\sigma_g")
 
-    c_concl_ag, c_concl_sk = st.columns(2)
+with tab_conclusion:
+    st.markdown('<div class="section-banner">Conclusion — Évolutions à retenir pour les prévisions des années à venir (SKU × Mois × Agence)</div>', unsafe_allow_html=True)
+
+    c_concl_ag, c_concl_sk, c_concl_sc = st.columns([1.2, 1.4, 1.0])
     ag_concl = c_concl_ag.selectbox("Agence", sorted(f_consec["Agence"].unique()), key="concl_ag")
     skus_concl_dispo = sorted(f_consec[f_consec["Agence"] == ag_concl]["SKU"].unique())
     sku_concl = c_concl_sk.selectbox("SKU", skus_concl_dispo, key="concl_sku")
+    scenario_choix = c_concl_sc.selectbox(
+        "Hypothèse retenue",
+        ["Taux_central_%", "Taux_prudent_%", "Taux_haut_%"],
+        format_func=lambda x: {
+            "Taux_central_%": "Cible / Centrale",
+            "Taux_prudent_%": "Prudente (-0,35 σ)",
+            "Taux_haut_%": "Haute (+0,35 σ)",
+        }[x],
+        key="concl_sc",
+    )
 
     sub_agg_c = f_agg[(f_agg["Agence"] == ag_concl) & (f_agg["SKU"] == sku_concl)].copy()
     sub_tr_c = f_consec[(f_consec["Agence"] == ag_concl) & (f_consec["SKU"] == sku_concl)].copy()
-    sub_tr_c["ordre_m"] = sub_tr_c["Mois"].apply(rang_mois)
-    sub_tr_c["ordre_tr"] = sub_tr_c["Transition"].apply(
-        lambda x: TRANSITIONS_AUTORISEES.index(x) if x in TRANSITIONS_AUTORISEES else 999
-    )
-    sub_tr_c = sub_tr_c.sort_values(["ordre_m", "ordre_tr"])
 
-    ecart_cum_c = float(sub_tr_c["Ecart"].sum()) if not sub_tr_c.empty else 0.0
-    var_c = float(sub_tr_c["Ecart"].var(ddof=1)) if len(sub_tr_c) > 1 else 0.0
-    taux_moy_c = float(np.nanmean(sub_tr_c["Taux_annuel"]) * 100.0) if not sub_tr_c.empty else np.nan
-
-    mois_hausse = (
-        sub_tr_c.groupby("Mois", as_index=False)["Ecart"].sum().sort_values("Ecart", ascending=False)
-        if not sub_tr_c.empty
-        else pd.DataFrame()
-    )
-    top_mois = mois_hausse.iloc[0]["Mois"] if not mois_hausse.empty else "N/A"
-    top_ecart_m = float(mois_hausse.iloc[0]["Ecart"]) if not mois_hausse.empty else 0.0
-    pire_mois = mois_hausse.iloc[-1]["Mois"] if not mois_hausse.empty else "N/A"
-    pire_ecart_m = float(mois_hausse.iloc[-1]["Ecart"]) if not mois_hausse.empty else 0.0
+    s_ann_couple = sub_agg_c.groupby("Annee")["Ventes"].sum().sort_index()
+    est_couple = estimer_evolutions_futures(sub_tr_c["Taux_annuel"], s_ann_couple)
 
     st.markdown(
         f'<div class="conclusion-box">'
-        f'<b>Synthèse pour {sku_concl} — Agence {ag_concl} :</b> '
-        f'Écart cumulé de <b>{ecart_cum_c:+,.2f}</b>, taux moyen de '
-        f'<b>{f"{taux_moy_c:+.2f}%" if pd.notna(taux_moy_c) else "N/A"}</b> et variance des écarts de <b>{var_c:,.2f}</b>. '
-        f'Mois le plus porteur : <b>{top_mois}</b> ({top_ecart_m:+,.2f}) · '
-        f'Mois le plus en retrait : <b>{pire_mois}</b> ({pire_ecart_m:+,.2f}).'
+        f'<b>Évolutions annuelles estimées à retenir pour {sku_concl} — {ag_concl} :</b> '
+        f'Prudente : <b>{est_couple["Taux_prudent_%"]:+.2f}%/an</b> · '
+        f'Cible (centrale) : <b>{est_couple["Taux_central_%"]:+.2f}%/an</b> · '
+        f'Haute : <b>{est_couple["Taux_haut_%"]:+.2f}%/an</b> '
+        f'(volatilité historique des taux : <b>{est_couple["Volatilite_%"]:.2f}%</b>).'
         f'</div>',
         unsafe_allow_html=True,
     )
 
-    piv_mois_ann = (
-        sub_agg_c.groupby(["Mois", "Annee"], as_index=False)["Ventes"]
-        .sum()
-        .pivot(index="Mois", columns="Annee", values="Ventes")
-        .fillna(0.0)
-    )
-    piv_mois_ann = piv_mois_ann.reindex(trier_mois(piv_mois_ann.index))
+    # Estimation mensuelle (SKU x Mois x Agence) pour les années à venir
+    lignes_mois_futur = []
+    mois_ordonnes = trier_mois(sub_agg_c["Mois"].unique())
+    for m_nom in mois_ordonnes:
+        g_agg_m = sub_agg_c[sub_agg_c["Mois"] == m_nom].groupby("Annee")["Ventes"].sum().sort_index()
+        g_tr_m = sub_tr_c[sub_tr_c["Mois"] == m_nom]
+        est_m = estimer_evolutions_futures(g_tr_m["Taux_annuel"], g_agg_m)
 
-    piv_mois_ecart = (
-        sub_tr_c.pivot(index="Mois", columns="Transition", values="Ecart")
-        .fillna(0.0)
-    )
-    piv_mois_ecart = piv_mois_ecart.reindex(trier_mois(piv_mois_ecart.index))
+        base_2026 = float(g_agg_m.loc[2026]) if 2026 in g_agg_m.index else (float(g_agg_m.iloc[-1]) if len(g_agg_m) > 0 else 0.0)
+        t_retenu = est_m[scenario_choix] / 100.0
 
-    tab_synthese_mois = piv_mois_ann.join(piv_mois_ecart, how="outer").fillna(0.0)
-    tab_synthese_mois.index.name = "Mois"
-    st.dataframe(
-        tab_synthese_mois.reset_index().style.format({
-            col: "{:,.2f}" for col in tab_synthese_mois.columns
-        }),
-        use_container_width=True,
-    )
+        p_2027 = base_2026 * (1.0 + t_retenu)
+        p_2028 = p_2027 * (1.0 + t_retenu)
+        p_2029 = p_2028 * (1.0 + t_retenu)
 
-    if not piv_mois_ann.empty:
-        fig_c, ax_c = plt.subplots(figsize=(11.5, 4.5))
-        mois_lbls = piv_mois_ann.index.astype(str).tolist()
-        palette_c = [NAVY_TEXT, BANNER_BLUE, CORAL_ORANGE, EMERALD]
-        for idx_a, col_a in enumerate(sorted(piv_mois_ann.columns)):
-            c_col = palette_c[idx_a % len(palette_c)]
-            ax_c.plot(
-                mois_lbls,
-                piv_mois_ann[col_a],
-                marker="o",
-                linewidth=2.3,
-                markersize=6,
-                color=c_col,
-                label=str(col_a),
-            )
-            if afficher_etiquettes:
-                for idx_m, val_m in enumerate(piv_mois_ann[col_a]):
-                    ax_c.annotate(
-                        f"{val_m:,.2f}",
-                        xy=(idx_m, val_m),
-                        xytext=(0, 6),
-                        textcoords="offset points",
-                        ha="center",
-                        va="bottom",
-                        fontsize=7.5,
-                        fontweight="bold",
-                        color=c_col,
-                    )
-        style_axe_pro(ax_c, f"Évolution mensuelle de {sku_concl} — {ag_concl}", ylabel="Valeur")
-        ax_c.tick_params(axis="x", rotation=25)
-        ax_c.legend(title="Année", frameon=True, facecolor=PANEL_BG, edgecolor="#CBD5E1", fontsize=8.5)
-        plt.tight_layout()
-        st.pyplot(fig_c)
-        plt.close(fig_c)
+        lignes_mois_futur.append({
+            "Mois": m_nom,
+            "Base_2026": base_2026,
+            "Evol_Prudente_%": est_m["Taux_prudent_%"],
+            "Evol_Cible_%": est_m["Taux_central_%"],
+            "Evol_Haute_%": est_m["Taux_haut_%"],
+            "Prév_2027": p_2027,
+            "Prév_2028": p_2028,
+            "Prév_2029": p_2029,
+        })
 
-    st.subheader("Vue d'ensemble des couples Agence × SKU sur le périmètre filtré")
-    resume_all = (
-        f_consec.groupby(["Agence", "SKU"], as_index=False)
-        .agg(
-            Nb_observations=("Ecart", "count"),
-            Ecart_cumule=("Ecart", "sum"),
-            Variance_ecart=("Ecart", lambda s: s.var(ddof=1) if len(s) > 1 else 0.0),
-            Taux_moyen_pct=("Taux_annuel", lambda s: np.nanmean(s) * 100.0),
+    df_mois_futur = pd.DataFrame(lignes_mois_futur)
+    if not df_mois_futur.empty:
+        st.subheader("Évolutions estimées & projections mensuelles (2027–2029)")
+        st.dataframe(
+            df_mois_futur.style.format({
+                "Base_2026": "{:,.2f}",
+                "Evol_Prudente_%": "{:+.2f}%",
+                "Evol_Cible_%": "{:+.2f}%",
+                "Evol_Haute_%": "{:+.2f}%",
+                "Prév_2027": "{:,.2f}",
+                "Prév_2028": "{:,.2f}",
+                "Prév_2029": "{:,.2f}",
+            }),
+            use_container_width=True,
         )
-        .sort_values("Ecart_cumule", ascending=False)
-    )
+
+        fig_f, ax_f = plt.subplots(figsize=(11.5, 4.4))
+        x_f = np.arange(len(df_mois_futur))
+        w_f = 0.25
+        b27 = ax_f.bar(x_f - w_f, df_mois_futur["Prév_2027"], width=w_f, color=SKY_BLUE, label="Prév 2027")
+        b28 = ax_f.bar(x_f, df_mois_futur["Prév_2028"], width=w_f, color=BANNER_BLUE, label="Prév 2028")
+        b29 = ax_f.bar(x_f + w_f, df_mois_futur["Prév_2029"], width=w_f, color=INDIGO_DARK, label="Prév 2029")
+        if afficher_etiquettes:
+            ajouter_etiquettes_barres(ax_f, b27, fmt="{:,.1f}", fontsize=6.8, color=NAVY_TEXT)
+            ajouter_etiquettes_barres(ax_f, b28, fmt="{:,.1f}", fontsize=6.8, color=NAVY_TEXT)
+            ajouter_etiquettes_barres(ax_f, b29, fmt="{:,.1f}", fontsize=6.8, color=NAVY_TEXT)
+        style_axe_pro(ax_f, f"Projections mensuelles estimées — {sku_concl} ({ag_concl})", ylabel="Valeur projetée")
+        ax_f.set_xticks(x_f)
+        ax_f.set_xticklabels(df_mois_futur["Mois"].astype(str), rotation=25, ha="right")
+        ax_f.legend(frameon=True, facecolor=PANEL_BG, edgecolor="#CBD5E1", fontsize=8.5)
+        plt.tight_layout()
+        st.pyplot(fig_f)
+        plt.close(fig_f)
+
+    # Synthèse globale de tous les couples Agence x SKU filtrés
+    st.subheader("Barème des évolutions à retenir par Agence × SKU (périmètre filtré)")
+    lignes_bareme = []
+    for (ag_k, sk_k), grp_c in f_consec.groupby(["Agence", "SKU"]):
+        grp_a = f_agg[(f_agg["Agence"] == ag_k) & (f_agg["SKU"] == sk_k)].groupby("Annee")["Ventes"].sum().sort_index()
+        est_k = estimer_evolutions_futures(grp_c["Taux_annuel"], grp_a)
+        b26 = float(grp_a.loc[2026]) if 2026 in grp_a.index else (float(grp_a.iloc[-1]) if len(grp_a) > 0 else 0.0)
+        t_k = est_k[scenario_choix] / 100.0
+        p27_k = b26 * (1.0 + t_k)
+        p28_k = p27_k * (1.0 + t_k)
+        p29_k = p28_k * (1.0 + t_k)
+        lignes_bareme.append({
+            "Agence": ag_k,
+            "SKU": sk_k,
+            "Evol_Prudente_%": est_k["Taux_prudent_%"],
+            "Evol_Cible_%": est_k["Taux_central_%"],
+            "Evol_Haute_%": est_k["Taux_haut_%"],
+            "Volatilite_%": est_k["Volatilite_%"],
+            "Total_2027": p27_k,
+            "Total_2028": p28_k,
+            "Total_2029": p29_k,
+        })
+
+    df_bareme = pd.DataFrame(lignes_bareme).sort_values("Evol_Cible_%", ascending=False)
     st.dataframe(
-        resume_all.style.format({
-            "Nb_observations": "{:,.0f}",
-            "Ecart_cumule": "{:+,.2f}",
-            "Variance_ecart": "{:,.2f}",
-            "Taux_moyen_pct": "{:+.2f}%",
+        df_bareme.style.format({
+            "Evol_Prudente_%": "{:+.2f}%",
+            "Evol_Cible_%": "{:+.2f}%",
+            "Evol_Haute_%": "{:+.2f}%",
+            "Volatilite_%": "{:.2f}%",
+            "Total_2027": "{:,.2f}",
+            "Total_2028": "{:,.2f}",
+            "Total_2029": "{:,.2f}",
         }),
         use_container_width=True,
     )
