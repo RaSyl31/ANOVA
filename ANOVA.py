@@ -443,18 +443,76 @@ with tab1:
         height=460,
     )
 
+    col_q1, col_q2, col_q3 = st.columns(3)
+    min_vol_quad = col_q1.number_input("Volume min. affiché (hl)", min_value=0, max_value=5000, value=200, step=50)
+    x_zoom_lim = col_q2.slider("Borne max. axe X (±%)", min_value=25, max_value=200, value=75, step=5)
+    y_zoom_lim = col_q3.slider("Borne max. axe Y (Taux rupture %)", min_value=10, max_value=100, value=30, step=5)
+
+    df_quad = df_view[
+        (df_view["Vtes A hecto"] >= min_vol_quad) & df_view["Ecart_PV_%"].notna()
+    ].copy()
+    x_min_val = float(max(-x_zoom_lim, df_quad["Ecart_PV_%"].quantile(0.01) - 5)) if not df_quad.empty else -x_zoom_lim
+    x_max_val = float(min(x_zoom_lim, df_quad["Ecart_PV_%"].quantile(0.99) + 5)) if not df_quad.empty else x_zoom_lim
+
+    color_map_sop = {
+        "ALIGNÉ : Reconduire SARR": "#1D4ED8",
+        "CRITIQUE OFFRE : Sécuriser capacité/stock + Rehausser PV": "#0284C7",
+        "SOUS-PRÉVISION : Rehausser PV 2027": "#059669",
+        "SUR-PRÉVISION : Raboter PV 2027": "#DC2626",
+        "TENSION MODÉRÉE : Réintégrer ruptures": "#D97706",
+        "INACTIF (Purger 2027)": "#64748B",
+    }
+
     fig_quad = px.scatter(
-        df_view[df_view["Vtes A hecto"] > 50],
+        df_quad,
         x="Ecart_PV_%",
         y="Tx_Rupture_%",
         size="Vtes A hecto",
+        size_max=34,
         color="Action_SOP",
-        hover_data=["nom agence", "Article", "Ajustement_2027_hl"],
+        color_discrete_map=color_map_sop,
+        opacity=0.82,
+        hover_data={
+            "nom agence": True,
+            "Article": True,
+            "Vtes A hecto": ":.0f",
+            "Ecart_PV_%": ":+.1f",
+            "Tx_Rupture_%": ":.1f",
+            "Ajustement_2027_hl": ":+.0f",
+        },
         title="Matrice de diagnostic : Écart Prévision (%) vs Taux de Rupture (%)",
         labels={"Ecart_PV_%": "Écart Réalisé vs Prévision (%)", "Tx_Rupture_%": "Taux de Rupture (%)"},
     )
-    fig_quad.add_vline(x=0, line_dash="dash", line_color="gray")
-    fig_quad.add_hline(y=5.0, line_dash="dash", line_color="red")
+    fig_quad.update_traces(marker=dict(line=dict(width=1.2, color="#FFFFFF")))
+    fig_quad.add_vline(x=0, line_dash="dash", line_color="#475569", line_width=1.5)
+    fig_quad.add_hline(y=5.0, line_dash="dash", line_color="#DC2626", line_width=1.8)
+    fig_quad.add_hrect(y0=5.0, y1=y_zoom_lim, fillcolor="rgba(220, 38, 38, 0.05)", line_width=0)
+    fig_quad.update_layout(
+        height=540,
+        margin=dict(t=70, b=60, l=65, r=30),
+        xaxis=dict(
+            range=[x_min_val, x_max_val],
+            zeroline=False,
+            ticksuffix="%",
+            showgrid=True,
+            gridcolor="rgba(148, 163, 184, 0.25)",
+        ),
+        yaxis=dict(
+            range=[-1.5, y_zoom_lim],
+            zeroline=False,
+            ticksuffix="%",
+            showgrid=True,
+            gridcolor="rgba(148, 163, 184, 0.25)",
+        ),
+        legend=dict(
+            title="Décision S&OP",
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0,
+        ),
+    )
     st.plotly_chart(fig_quad, use_container_width=True)
 
 with tab2:
