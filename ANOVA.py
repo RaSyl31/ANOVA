@@ -13,7 +13,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Palette inspirée du tableau de bord (bleu bandeau/série, orange, vert, rouge, indigo)
+# Palette inspirée du tableau de bord
 BANNER_BLUE = "#2563EB"
 SKY_BLUE = "#60A5FA"
 CORAL_ORANGE = "#F59E0B"
@@ -135,6 +135,25 @@ def est_decembre(val_mois: str) -> bool:
     return m in {"12", "dec", "déc", "décembre", "decembre", "december"}
 
 
+def rang_mois(val_mois: str) -> int:
+    m = str(val_mois).strip().lower()
+    mapping = {
+        "1": 1, "01": 1, "jan": 1, "janv": 1, "janvier": 1, "january": 1,
+        "2": 2, "02": 2, "fev": 2, "fév": 2, "fevr": 2, "févr": 2, "fevrier": 2, "février": 2, "february": 2,
+        "3": 3, "03": 3, "mar": 3, "mars": 3, "march": 3,
+        "4": 4, "04": 4, "avr": 4, "avril": 4, "april": 4,
+        "5": 5, "05": 5, "mai": 5, "may": 5,
+        "6": 6, "06": 6, "jun": 6, "juin": 6, "june": 6,
+        "7": 7, "07": 7, "jul": 7, "juil": 7, "juillet": 7, "july": 7,
+        "8": 8, "08": 8, "aou": 8, "aoû": 8, "aout": 8, "août": 8, "august": 8,
+        "9": 9, "09": 9, "sep": 9, "sept": 9, "septembre": 9, "september": 9,
+        "10": 10, "oct": 10, "octobre": 10, "october": 10,
+        "11": 11, "nov": 11, "novembre": 11, "november": 11,
+        "12": 12, "dec": 12, "déc": 12, "decembre": 12, "décembre": 12, "december": 12,
+    }
+    return mapping.get(m, 99)
+
+
 @st.cache_data(show_spinner="Lecture des onglets...")
 def lister_onglets(file_bytes: bytes) -> list[str]:
     xls = pd.ExcelFile(io.BytesIO(file_bytes))
@@ -205,6 +224,105 @@ def extraire_agregat_annuel(df_raw: pd.DataFrame) -> pd.DataFrame:
     return agg.sort_values(["Agence", "Mois", "SKU", "Annee"]).reset_index(drop=True)
 
 
+def calculer_prev_dec_2026_depuis_serie_mensuelle(df_2026_mois: pd.DataFrame, mois_ref_dec: str = "décembre") -> dict:
+    """
+    Calcule :
+    - M = moyenne 2026 des réalisés (janv -> nov)
+    - Coef_m = Réal_m / M pour chaque mois janv -> nov
+    - Coef_Dec = 12 - somme(Coef janv -> nov)
+    - Prev_Dec = M * Coef_Dec
+    """
+    jan_nov = df_2026_mois[~df_2026_mois["Mois"].apply(est_decembre)].copy()
+    jan_nov["rang"] = jan_nov["Mois"].apply(rang_mois)
+    jan_nov = jan_nov.sort_values("rang")
+
+    M = float(jan_nov["Ventes"].mean()) if len(jan_nov) > 0 else 0.0
+    if M != 0 and len(jan_nov) > 0:
+        jan_nov["Coef"] = jan_nov["Ventes"] / M
+    else:
+        jan_nov["Coef"] = 0.0
+
+    somme_coef_jan_nov = float(jan_nov["Coef"].sum())
+    coef_dec = 12.0 - somme_coef_jan_nov
+    prev_dec = M * coef_dec
+
+    mois_dec_list = [m for m in df_2026_mois["Mois"].unique() if est_decembre(m)]
+    mois_dec = mois_dec_list[0] if mois_dec_list else mois_ref_dec
+
+    return {
+        "mois_dec": mois_dec,
+        "M": M,
+        "somme_coef_jan_nov": somme_coef_jan_nov,
+        "coef_dec": coef_dec,
+        "prev_dec": prev_dec,
+        "table_coefs": jan_nov[["Mois", "Ventes", "Coef"]].copy(),
+    }
+
+
+@st.cache_data(show_spinner="Calcul des prévisions Décembre 2026 (global, SKU et agence)...")
+def calculer_toutes_previsions_dec_2026(agg_df: pd.DataFrame):
+    d2026 = agg_df[agg_df["Annee"] == 2026].copy()
+    if d2026.empty:
+        return {}, pd.DataFrame()
+
+    mois_dec_list = [m for m in agg_df["Mois"].unique() if est_decembre(m)]
+    mois_dec = mois_dec_list[0] if mois_dec_list else "décembre"
+
+    # 1. Global
+    glob_2026 = d2026.groupby("Mois", as_index=False)["Ventes"].sum()
+    res_global = calculer_prev_dec_2026_depuis_serie_mensuelle(glob_2026, mois_dec)
+
+    # 2. Par SKU et Agence
+    lignes_detail = []
+    for (ag, sku), grp in d2026.groupby(["Agence", "SKU"]):
+        grp_m = grp.groupby("Mois", as_index=False)["Ventes"].sum()
+        res = calculer_prev_dec_2026_depuis_serie_mensuelle(grp_m, mois_dec)
+        lignes_detail.append({
+            "Agence": ag,
+            "SKU": sku,
+            "M_moy_jan_nov_2026": res["M"],
+            "Somme_coef_jan_nov": res["somme_coef_jan_nov"],
+            "Coef_Dec": res["coef_dec"],
+            "Prev_Dec_2026": res["prev_dec"],
+        })
+
+    df_prev_detail = pd.DataFrame(lignes_detail)
+    return res_global, df_prev_detail
+
+
+def appliquer_dec_predit_sur_agregat(agg_df: pd.DataFrame, df_prev_detail: pd.DataFrame) -> pd.DataFrame:
+    if agg_df.empty or df_prev_detail.empty:
+        return agg_df.copy()
+
+    mois_dec_list = [m for m in agg_df["Mois"].unique() if est_decembre(m)]
+    if not mois_dec_list:
+        return agg_df.copy()
+    m_dec = mois_dec_list[0]
+
+    out = agg_df.copy()
+    prev_map = df_prev_detail.set_index(["Agence", "SKU"])["Prev_Dec_2026"].to_dict()
+
+    for (ag, sku), val_prev in prev_map.items():
+        mask = (out["Agence"] == ag) & (out["SKU"] == sku) & (out["Annee"] == 2026) & (out["Mois"] == m_dec)
+        if mask.any():
+            out.loc[mask, "Ventes"] = val_prev
+        else:
+            out = pd.concat(
+                [
+                    out,
+                    pd.DataFrame([{
+                        "Agence": ag,
+                        "Mois": m_dec,
+                        "SKU": sku,
+                        "Annee": 2026,
+                        "Ventes": val_prev,
+                    }]),
+                ],
+                ignore_index=True,
+            )
+    return out.sort_values(["Agence", "Mois", "SKU", "Annee"]).reset_index(drop=True)
+
+
 def construire_transitions_directes(agg_df: pd.DataFrame) -> pd.DataFrame:
     if agg_df.empty:
         return pd.DataFrame()
@@ -256,51 +374,6 @@ def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
         "CAGR_%": cagr,
         "Ecart_SARR_CAGR_pts": (sarr_arith - cagr) if (pd.notna(sarr_arith) and pd.notna(cagr)) else np.nan,
         "Volatilite_taux_%": vol_taux,
-    }
-
-
-def predire_dec_2026_sarr_saison(df_agg_scope: pd.DataFrame, sarr_pct: float):
-    """Prédit décembre 2026 par SARR + coefficient saisonnier de décembre."""
-    if df_agg_scope.empty or pd.isna(sarr_pct):
-        return None
-
-    mois_vals = df_agg_scope["Mois"].unique()
-    mois_dec = [m for m in mois_vals if est_decembre(m)]
-    if not mois_dec:
-        return None
-    m_dec = mois_dec[0]
-
-    hist = df_agg_scope[df_agg_scope["Annee"] < 2026].groupby(["Annee", "Mois"], as_index=False)["Ventes"].sum()
-    piv_h = hist.pivot(index="Annee", columns="Mois", values="Ventes").fillna(0.0)
-    if m_dec not in piv_h.columns or piv_h.empty:
-        return None
-
-    tot_h = piv_h.sum(axis=1)
-    dec_h = piv_h[m_dec]
-    valid_years = tot_h[(tot_h > 0) & (dec_h > 0)].index
-    if len(valid_years) == 0:
-        return None
-
-    coeff_saison_dec = float((dec_h.loc[valid_years] / tot_h.loc[valid_years]).mean())
-
-    df_2026 = df_agg_scope[df_agg_scope["Annee"] == 2026].groupby("Mois", as_index=False)["Ventes"].sum()
-    ventes_2026_hors_dec = float(df_2026[df_2026["Mois"] != m_dec]["Ventes"].sum())
-
-    part_hors_dec = max(1.0 - coeff_saison_dec, 1e-6)
-    base_2026_est = ventes_2026_hors_dec / part_hors_dec if ventes_2026_hors_dec > 0 else 0.0
-
-    derniere_an_hist = int(valid_years.max())
-    proj_depuis_hist = float(tot_h.loc[derniere_an_hist]) * (1.0 + sarr_pct / 100.0)
-
-    total_2026_pred = base_2026_est if base_2026_est > 0 else proj_depuis_hist
-    pred_dec_2026 = total_2026_pred * coeff_saison_dec
-
-    return {
-        "mois_dec": m_dec,
-        "coeff_saison_dec": coeff_saison_dec,
-        "ventes_2026_hors_dec": ventes_2026_hors_dec,
-        "total_2026_pred": total_2026_pred,
-        "pred_dec_2026": pred_dec_2026,
     }
 
 
@@ -393,14 +466,24 @@ if agg_raw.empty:
     st.stop()
 
 agg_base = agg_raw[agg_raw["Annee"] != 2025].copy()
-consec_base = construire_transitions_directes(agg_base)
+res_global_dec, df_prev_detail = calculer_toutes_previsions_dec_2026(agg_base)
+
+# --- Barre latérale ---
+st.sidebar.header("Filtres")
+appliquer_pred_dec_2026 = st.sidebar.checkbox("Appliquer Prév Déc 2026 (M × Coef Déc)", value=True)
+afficher_etiquettes = st.sidebar.checkbox("Étiquettes sur les graphiques", value=True)
+
+agg_calcule = (
+    appliquer_dec_pred_et_sur_agregat(agg_base, df_prev_detail)
+    if appliquer_pred_dec_2026
+    else agg_base.copy()
+)
+consec_base = construire_transitions_directes(agg_calcule)
 
 if consec_base.empty:
     st.error("Aucune transition détectée.")
     st.stop()
 
-# --- Barre latérale ---
-st.sidebar.header("Filtres")
 transitions_dispo = [t for t in TRANSITIONS_AUTORISEES if t in consec_base["Transition"].unique()]
 transitions_sel = st.sidebar.multiselect(
     "Transitions",
@@ -423,8 +506,6 @@ skus_sel = st.sidebar.multiselect(
     skus_dispo,
     default=skus_dispo[:15] if len(skus_dispo) > 15 else skus_dispo,
 )
-afficher_etiquettes = st.sidebar.checkbox("Étiquettes sur les graphiques", value=True)
-appliquer_pred_dec_2026 = st.sidebar.checkbox("Prédire Déc 2026 (SARR + saisonnalité)", value=True)
 
 annees_actives = set()
 for tr in transitions_sel:
@@ -432,11 +513,11 @@ for tr in transitions_sel:
     if len(parts) == 2:
         annees_actives.update([int(parts[0]), int(parts[1])])
 
-f_agg = agg_base[
-    agg_base["Annee"].isin(annees_actives)
-    & agg_base["Agence"].isin(agences_sel)
-    & agg_base["Mois"].isin(mois_sel)
-    & agg_base["SKU"].isin(skus_sel)
+f_agg = agg_calcule[
+    agg_calcule["Annee"].isin(annees_actives)
+    & agg_calcule["Agence"].isin(agences_sel)
+    & agg_calcule["Mois"].isin(mois_sel)
+    & agg_calcule["SKU"].isin(skus_sel)
 ].copy()
 
 f_consec = consec_base[
@@ -451,7 +532,7 @@ if f_consec.empty:
     st.stop()
 
 # --- KPI globaux ---
-st.markdown('<div class="section-banner">Synthèse SARR & Variance</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-banner">Synthèse SARR, Variance & Prévision Décembre 2026</div>', unsafe_allow_html=True)
 
 serie_glob = f_agg.groupby("Annee")["Ventes"].sum().sort_index()
 met_glob = calculer_sarr_cagr(serie_glob)
@@ -462,6 +543,13 @@ k1.metric("SARR arithmétique", f"{met_glob['SARR_arith_%']:+.2f}%" if pd.notna(
 k2.metric("SARR pondéré", f"{met_glob['SARR_pond_%']:+.2f}%" if pd.notna(met_glob["SARR_pond_%"]) else "N/A")
 k3.metric("CAGR", f"{met_glob['CAGR_%']:+.2f}%" if pd.notna(met_glob["CAGR_%"]) else "N/A")
 k4.metric("Variance des écarts (σ²)", f"{var_ecart_glob:,.2f}")
+
+if res_global_dec:
+    g_m1, g_m2, g_m3, g_m4 = st.columns(4)
+    g_m1.metric("Global M (Moy. Janv–Nov 2026)", f"{res_global_dec['M']:,.2f}")
+    g_m2.metric("Global Somme Coef (Janv–Nov)", f"{res_global_dec['somme_coef_jan_nov']:,.4f}")
+    g_m3.metric("Global Coef Déc (12 − ΣCoef)", f"{res_global_dec['coef_dec']:,.4f}")
+    g_m4.metric("Global Prév Déc 2026 (M × Coef Déc)", f"{res_global_dec['prev_dec']:,.2f}")
 
 
 def tableau_sarr_axe(axe: str) -> pd.DataFrame:
@@ -511,53 +599,30 @@ with tab_sku_mo_ag:
     skus_ag = sorted(f_consec[f_consec["Agence"] == ag_focus]["SKU"].unique())
     sku_focus = c_sku.selectbox("SKU", skus_ag, key="focus_sku")
 
-    scope_all_years = agg_base[(agg_base["Agence"] == ag_focus) & (agg_base["SKU"] == sku_focus)].copy()
-    met_focus = calculer_sarr_cagr(
-        f_agg[(f_agg["Agence"] == ag_focus) & (f_agg["SKU"] == sku_focus)].groupby("Annee")["Ventes"].sum()
-    )
-    res_pred_dec = predire_dec_2026_sarr_saison(scope_all_years, met_focus["SARR_arith_%"])
+    # Calcul détaillé M, Coef_m, Coef_Dec et Prev_Dec pour (Agence, SKU)
+    d2026_focus = agg_base[
+        (agg_base["Agence"] == ag_focus)
+        & (agg_base["SKU"] == sku_focus)
+        & (agg_base["Annee"] == 2026)
+    ].groupby("Mois", as_index=False)["Ventes"].sum()
+    res_focus = calculer_prev_dec_2026_depuis_serie_mensuelle(d2026_focus)
 
-    agg_focus_visu = f_agg[(f_agg["Agence"] == ag_focus) & (f_agg["SKU"] == sku_focus)].copy()
-    dec_predit_appliqué = False
+    fc1, fc2, fc3, fc4 = st.columns(4)
+    fc1.metric("M (Moy. Janv–Nov 2026)", f"{res_focus['M']:,.2f}")
+    fc2.metric("Somme Coef (Janv–Nov)", f"{res_focus['somme_coef_jan_nov']:,.4f}")
+    fc3.metric("Coef Déc (12 − ΣCoef)", f"{res_focus['coef_dec']:,.4f}")
+    fc4.metric("Prév Déc 2026 (M × Coef Déc)", f"{res_focus['prev_dec']:,.2f}")
 
-    if appliquer_pred_dec_2026 and res_pred_dec is not None:
-        m_dec_label = res_pred_dec["mois_dec"]
-        val_dec_pred = res_pred_dec["pred_dec_2026"]
-
-        p1, p2, p3 = st.columns(3)
-        p1.metric("Coeff. saisonnalité Déc", f"{res_pred_dec['coeff_saison_dec'] * 100:.2f}%")
-        p2.metric("Total 2026 estimé", f"{res_pred_dec['total_2026_pred']:,.2f}")
-        p3.metric("Prévision Déc 2026 (SARR + saison)", f"{val_dec_pred:,.2f}")
-
-        mask_2026_dec = (agg_focus_visu["Annee"] == 2026) & (agg_focus_visu["Mois"] == m_dec_label)
-        if mask_2026_dec.any():
-            agg_focus_visu.loc[mask_2026_dec, "Ventes"] = val_dec_pred
-        else:
-            agg_focus_visu = pd.concat(
-                [
-                    agg_focus_visu,
-                    pd.DataFrame([{
-                        "Agence": ag_focus,
-                        "Mois": m_dec_label,
-                        "SKU": sku_focus,
-                        "Annee": 2026,
-                        "Ventes": val_dec_pred,
-                    }]),
-                ],
-                ignore_index=True,
+    if not res_focus["table_coefs"].empty:
+        with st.expander("Détail des coefficients saisonniers 2026 (Coef_m = Réal_m / M)"):
+            st.dataframe(
+                res_focus["table_coefs"].style.format({"Ventes": "{:,.2f}", "Coef": "{:,.4f}"}),
+                use_container_width=True,
             )
-        dec_predit_appliqué = True
 
-    consec_focus_visu = construire_transitions_directes(agg_focus_visu)
-    if consec_focus_visu.empty:
-        consec_focus_visu = f_consec[(f_consec["Agence"] == ag_focus) & (f_consec["SKU"] == sku_focus)].copy()
-    else:
-        consec_focus_visu = consec_focus_visu[
-            consec_focus_visu["Transition"].isin(transitions_sel)
-            & consec_focus_visu["Mois"].isin(mois_sel)
-        ].copy()
-
-    df_detail = consec_focus_visu.copy()
+    df_detail = f_consec[
+        (f_consec["Agence"] == ag_focus) & (f_consec["SKU"] == sku_focus)
+    ].copy()
     df_detail["ordre_tr"] = df_detail["Transition"].apply(
         lambda x: TRANSITIONS_AUTORISEES.index(x) if x in TRANSITIONS_AUTORISEES else 999
     )
@@ -578,7 +643,8 @@ with tab_sku_mo_ag:
 
     piv_ecart = df_detail.pivot(index="Mois", columns="Transition", values="Ecart").fillna(0.0)
     piv_ventes = (
-        agg_focus_visu.groupby(["Mois", "Annee"], as_index=False)["Ventes"]
+        f_agg[(f_agg["Agence"] == ag_focus) & (f_agg["SKU"] == sku_focus)]
+        .groupby(["Mois", "Annee"], as_index=False)["Ventes"]
         .sum()
         .pivot(index="Mois", columns="Annee", values="Ventes")
         .fillna(0.0)
@@ -610,7 +676,7 @@ with tab_sku_mo_ag:
                 if afficher_etiquettes:
                     for idx_m, val_m in enumerate(piv_ventes[col]):
                         is_pred_pt = (
-                            dec_predit_appliqué
+                            appliquer_pred_dec_2026
                             and int(col) == 2026
                             and est_decembre(mois_labels_v[idx_m])
                         )
@@ -832,6 +898,8 @@ with pd.ExcelWriter(buf, engine="openpyxl") as writer:
     df_ag.to_excel(writer, sheet_name="Agence", index=False)
     df_mo.to_excel(writer, sheet_name="Mois", index=False)
     df_sk.to_excel(writer, sheet_name="SKU", index=False)
+    if not df_prev_detail.empty:
+        df_prev_detail.to_excel(writer, sheet_name="Prev_Dec_2026_SKU_Agence", index=False)
 
 st.download_button(
     label="Export Excel",
