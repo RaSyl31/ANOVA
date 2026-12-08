@@ -209,8 +209,12 @@ st.markdown(
         }
 
         [data-testid="stMetricDelta"],
-        [data-testid="stMetricDelta"] * {
-            color: var(--accent-mint) !important;
+        [data-testid="stMetricDelta"] > div,
+        [data-testid="stMetricDelta"] span,
+        [data-testid="stMetricDelta"] svg {
+            background-color: rgba(110, 231, 183, 0.16) !important;
+            color: #6EE7B7 !important;
+            fill: #6EE7B7 !important;
         }
 
         .stTabs [data-baseweb="tab-list"] {
@@ -240,16 +244,63 @@ st.markdown(
             border-color: var(--border-accent) !important;
         }
 
+        /* Tableaux : fond sombre, police claire, en-tête plus sombre en gras, grilles en vert fluo (#39FF14) */
         [data-testid="stDataFrame"],
-        [data-testid="stDataFrame"] * {
-            color: var(--text-light);
+        [data-testid="stDataFrame"] > div,
+        [data-testid="stDataFrame"] [data-testid="stTable"],
+        [data-testid="stDataFrame"] .dvn-scroller,
+        [data-testid="stDataFrame"] .glideDataEditor,
+        [data-testid="stDataFrame"] .gdg-waker {
+            background-color: #061D1E !important;
+            color: #FFFFFF !important;
+            border: 1.5px solid #39FF14 !important;
+            border-radius: 14px !important;
+            overflow: hidden !important;
         }
 
-        [data-testid="stDataFrame"] {
-            background-color: #072222 !important;
-            border: 1px solid var(--border-subtle);
-            border-radius: 14px;
-            overflow: hidden;
+        [data-testid="stDataFrame"] th,
+        [data-testid="stDataFrame"] [role="columnheader"],
+        [data-testid="stDataFrame"] .gdg-header,
+        [data-testid="stDataFrame"] .gdg-header-cell {
+            background-color: #020E0F !important;
+            color: #FFFFFF !important;
+            font-weight: 700 !important;
+            border-color: #39FF14 !important;
+            border-right: 1px solid #39FF14 !important;
+            border-bottom: 1.5px solid #39FF14 !important;
+        }
+
+        [data-testid="stDataFrame"] td,
+        [data-testid="stDataFrame"] [role="gridcell"],
+        [data-testid="stDataFrame"] .gdg-cell {
+            background-color: #082425 !important;
+            color: #FFFFFF !important;
+            border-color: #39FF14 !important;
+            border-right: 1px solid rgba(57, 255, 20, 0.75) !important;
+            border-bottom: 1px solid rgba(57, 255, 20, 0.75) !important;
+        }
+
+        [data-testid="stDataFrame"] tr:nth-child(even) td,
+        [data-testid="stDataFrame"] [role="row"]:nth-child(even) [role="gridcell"] {
+            background-color: #0B2D2E !important;
+            color: #FFFFFF !important;
+        }
+
+        [data-testid="stDataFrame"] *,
+        [data-testid="stDataFrame"] span,
+        [data-testid="stDataFrame"] div {
+            border-color: #39FF14 !important;
+        }
+
+        [data-testid="stDataFrame"] th *,
+        [data-testid="stDataFrame"] [role="columnheader"] * {
+            color: #FFFFFF !important;
+            font-weight: 700 !important;
+        }
+
+        [data-testid="stDataFrame"] td *,
+        [data-testid="stDataFrame"] [role="gridcell"] * {
+            color: #FFFFFF !important;
         }
 
         .stAlert,
@@ -1006,3 +1057,33 @@ with tab3:
         file_name="Plan_Ajustement_SARR_2027_SKU_Agence.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
+st.markdown(
+    """
+    <script>
+    (function() {
+        const applyNeonGridTheme = () => {
+            document.querySelectorAll('[data-testid="stDataFrame"]').forEach((frame) => {
+                frame.style.backgroundColor = '#061D1E';
+                frame.style.border = '1.5px solid #39FF14';
+                frame.querySelectorAll('th, [role="columnheader"]').forEach((h) => {
+                    h.style.backgroundColor = '#020E0F';
+                    h.style.color = '#FFFFFF';
+                    h.style.fontWeight = '700';
+                    h.style.borderColor = '#39FF14';
+                });
+                frame.querySelectorAll('td, [role="gridcell"]').forEach((c, idx) => {
+                    c.style.backgroundColor = (idx % 2 === 0) ? '#082425' : '#0B2D2E';
+                    c.style.color = '#FFFFFF';
+                    c.style.borderColor = '#39FF14';
+                });
+            });
+        };
+        applyNeonGridTheme();
+        const obs = new MutationObserver(applyNeonGridTheme);
+        obs.observe(document.body, { childList: true, subtree: true });
+    })();
+    </script>
+    """,
+    unsafe_allow_html=True,
+)
