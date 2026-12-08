@@ -99,6 +99,48 @@ st.markdown(
             margin-top: 0.75rem;
             margin-bottom: 0.5rem;
         }
+        .apercu-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.88rem;
+            background: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-radius: 8px;
+            overflow: hidden;
+            margin-bottom: 1rem;
+        }
+        .apercu-table th {
+            background: #F8FAFC;
+            color: #334155;
+            font-weight: 600;
+            text-align: left;
+            padding: 0.55rem 0.75rem;
+            border-bottom: 1px solid #E2E8F0;
+        }
+        .apercu-table td {
+            padding: 0.5rem 0.75rem;
+            border-bottom: 1px solid #F1F5F9;
+            color: #0F172A;
+        }
+        .apercu-table tr:last-child td {
+            border-bottom: none;
+        }
+        .sig-up {
+            color: #2E8B6E;
+            font-size: 1rem;
+            font-weight: 700;
+        }
+        .sig-flat {
+            color: #D9A426;
+            font-size: 1.05rem;
+            font-weight: 700;
+            letter-spacing: -1px;
+        }
+        .sig-down {
+            color: #D9381E;
+            font-size: 1rem;
+            font-weight: 700;
+        }
         h1 {
             color: #0F172A !important;
             font-weight: 700 !important;
@@ -447,18 +489,51 @@ def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
     }
 
 
-def apercu_evolution_sens(ecart_cumule: float, taux_moy_pct: float, seuil_pct: float = 3.0) -> str:
+def apercu_sens_etat(ecart_cumule: float, taux_moy_pct: float, seuil_pct: float = 3.0) -> str:
+    """Retourne 'up', 'flat' ou 'down'."""
     if pd.notna(taux_moy_pct):
         if taux_moy_pct > seuil_pct:
-            return "Haut (Hausse)"
+            return "up"
         if taux_moy_pct < -seuil_pct:
-            return "Bas (Baisse)"
-        return "Stable"
+            return "down"
+        return "flat"
     if ecart_cumule > 0:
-        return "Haut (Hausse)"
+        return "up"
     if ecart_cumule < 0:
-        return "Bas (Baisse)"
-    return "Stable"
+        return "down"
+    return "flat"
+
+
+def symbole_html(etat: str) -> str:
+    if etat == "up":
+        return '<span class="sig-up">▲</span>'
+    if etat == "down":
+        return '<span class="sig-down">▼</span>'
+    return '<span class="sig-flat">▬</span>'
+
+
+def afficher_tableau_apercu(df_rows: list[dict], colonnes_gauche: list[str], formats_gauche: dict):
+    if not df_rows:
+        return
+    headers = colonnes_gauche + ["Apercu_evol"]
+    th_html = "".join(f"<th>{c}</th>" for c in headers)
+    tr_html = []
+    for row in df_rows:
+        tds = []
+        for c in colonnes_gauche:
+            val = row.get(c)
+            if c in formats_gauche and pd.notna(val):
+                txt = formats_gauche[c].format(val)
+            else:
+                txt = str(val)
+            tds.append(f"<td>{txt}</td>")
+        tds.append(f"<td>{symbole_html(row['_etat'])}</td>")
+        tr_html.append(f"<tr>{''.join(tds)}</tr>")
+
+    st.markdown(
+        f'<table class="apercu-table"><thead><tr>{th_html}</tr></thead><tbody>{"".join(tr_html)}</tbody></table>',
+        unsafe_allow_html=True,
+    )
 
 
 def style_axe_pro(ax, title: str, ylabel: str = "", grid_axis: str = "y"):
@@ -988,17 +1063,17 @@ with tab_formules:
     st.latex(r"\widehat{\text{Écart}}_{a,m,s,\tau} = \mu + \alpha_a + \gamma_m + \beta_s + \delta_\tau, \quad R^2_{\text{additif}} = \left(1 - \frac{\sum \varepsilon_i^2}{SS_{\text{total}}}\right) \times 100")
 
 with tab_conclusion:
-    st.markdown('<div class="section-banner">Conclusion — Variance globale & Aperçu de l\'évolution (Haut / Bas)</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-banner">Conclusion — Variance globale & Aperçu de l\'évolution</div>', unsafe_allow_html=True)
 
     ecart_type_glob = float(f_consec["Ecart"].std(ddof=1)) if len(f_consec) > 1 else 0.0
     taux_moy_glob = float(np.nanmean(f_consec["Taux_annuel"]) * 100.0) if not f_consec.empty else np.nan
-    sens_glob = apercu_evolution_sens(float(f_consec["Ecart"].sum()), taux_moy_glob)
+    etat_glob = apercu_sens_etat(float(f_consec["Ecart"].sum()), taux_moy_glob)
 
     st.markdown(
         f'<div class="conclusion-box">'
         f'<b>Variance globale des écarts :</b> <b>{var_ecart_glob:,.2f}</b> '
         f'(écart-type : <b>{ecart_type_glob:,.2f}</b>) · '
-        f'<b>Aperçu global :</b> <b>{sens_glob}</b>'
+        f'<b>Aperçu global :</b> {symbole_html(etat_glob)}'
         f'</div>',
         unsafe_allow_html=True,
     )
@@ -1025,21 +1100,20 @@ with tab_conclusion:
             "Ecart_cumule": ec_cum,
             "Variance_ecart": var_m,
             "Evol_moy_%": tx_m,
-            "Apercu_evol": apercu_evolution_sens(ec_cum, tx_m),
+            "_etat": apercu_sens_etat(ec_cum, tx_m),
         })
 
-    df_mois_apercu = pd.DataFrame(lignes_mois_apercu)
-    if not df_mois_apercu.empty:
-        st.dataframe(
-            df_mois_apercu.style.format({
-                "Ecart_cumule": "{:+,.2f}",
-                "Variance_ecart": "{:,.2f}",
-                "Evol_moy_%": "{:+.2f}%",
-            }),
-            use_container_width=True,
-        )
+    afficher_tableau_apercu(
+        lignes_mois_apercu,
+        ["Mois", "Ecart_cumule", "Variance_ecart", "Evol_moy_%"],
+        {
+            "Ecart_cumule": "{:+,.2f}",
+            "Variance_ecart": "{:,.2f}",
+            "Evol_moy_%": "{:+.2f}%",
+        },
+    )
 
-    st.subheader("Vue d'ensemble par Agence × SKU (Variance globale & Aperçu Haut / Bas)")
+    st.subheader("Vue d'ensemble par Agence × SKU (Variance globale & Aperçu)")
     lignes_vue = []
     for (ag_k, sk_k), grp_c in sub_tr_c.groupby(["Agence", "SKU"]):
         ec_k = float(grp_c["Ecart"].sum())
@@ -1051,17 +1125,18 @@ with tab_conclusion:
             "Ecart_cumule": ec_k,
             "Variance_globale": var_k,
             "Evol_moy_%": tx_k,
-            "Apercu_evol": apercu_evolution_sens(ec_k, tx_k),
+            "_etat": apercu_sens_etat(ec_k, tx_k),
         })
 
-    df_vue = pd.DataFrame(lignes_vue).sort_values("Variance_globale", ascending=False)
-    st.dataframe(
-        df_vue.style.format({
+    lignes_vue.sort(key=lambda r: r["Variance_globale"], reverse=True)
+    afficher_tableau_apercu(
+        lignes_vue,
+        ["Agence", "SKU", "Ecart_cumule", "Variance_globale", "Evol_moy_%"],
+        {
             "Ecart_cumule": "{:+,.2f}",
             "Variance_globale": "{:,.2f}",
             "Evol_moy_%": "{:+.2f}%",
-        }),
-        use_container_width=True,
+        },
     )
 
 # --- Graphiques globaux ---
