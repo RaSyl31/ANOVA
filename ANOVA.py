@@ -11,6 +11,165 @@ st.set_page_config(
     page_title="S&OP Boissons — Analyse SARR SKU × Agence",
     page_icon="📊",
     layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+st.markdown(
+    """
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
+        :root {
+            --bg-obsidian: #051F20;
+            --bg-surface: #0B2B26;
+            --bg-elevated: #123A34;
+            --border-subtle: rgba(142, 182, 155, 0.22);
+            --border-accent: rgba(163, 230, 53, 0.45);
+            --text-primary: #F4F7F5;
+            --text-secondary: #A8BEB4;
+            --accent-mint: #6EE7B7;
+            --accent-lime: #BEF264;
+            --accent-teal: #14B8A6;
+        }
+
+        .stApp {
+            background: radial-gradient(circle at 82% 14%, rgba(20, 184, 166, 0.14) 0%, rgba(5, 31, 32, 0.0) 42%),
+                        radial-gradient(circle at 12% 88%, rgba(190, 242, 100, 0.06) 0%, rgba(5, 31, 32, 0.0) 45%),
+                        linear-gradient(180deg, #04191A 0%, #051F20 52%, #072627 100%);
+            color: var(--text-primary);
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        [data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #072425 0%, #041819 100%);
+            border-right: 1px solid var(--border-subtle);
+        }
+
+        [data-testid="stSidebar"] h1,
+        [data-testid="stSidebar"] h2,
+        [data-testid="stSidebar"] h3,
+        [data-testid="stSidebar"] label {
+            color: var(--text-primary) !important;
+        }
+
+        .sop-hero {
+            background: linear-gradient(125deg, rgba(11, 43, 38, 0.92) 0%, rgba(5, 31, 32, 0.88) 65%, rgba(20, 184, 166, 0.14) 100%);
+            border: 1px solid var(--border-subtle);
+            border-radius: 20px;
+            padding: 1.6rem 2rem;
+            margin-bottom: 1.25rem;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+        }
+
+        .sop-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--accent-mint);
+            background: rgba(110, 231, 183, 0.10);
+            border: 1px solid rgba(110, 231, 183, 0.28);
+            padding: 0.3rem 0.75rem;
+            border-radius: 999px;
+            margin-bottom: 0.7rem;
+        }
+
+        .sop-hero-title {
+            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-size: 2.35rem;
+            font-weight: 700;
+            line-height: 1.08;
+            color: #FFFFFF;
+            margin: 0 0 0.45rem 0;
+            letter-spacing: -0.01em;
+        }
+
+        .sop-hero-title em {
+            font-style: italic;
+            color: var(--accent-mint);
+            font-weight: 600;
+        }
+
+        .sop-hero-sub {
+            color: var(--text-secondary);
+            font-size: 0.95rem;
+            line-height: 1.5;
+            margin: 0;
+            max-width: 78ch;
+        }
+
+        [data-testid="stMetric"] {
+            background: linear-gradient(160deg, rgba(13, 49, 44, 0.85) 0%, rgba(7, 30, 31, 0.92) 100%);
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            padding: 0.95rem 1.1rem;
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
+        }
+
+        [data-testid="stMetricLabel"] {
+            color: var(--text-secondary) !important;
+            font-size: 0.78rem !important;
+            font-weight: 600 !important;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+
+        [data-testid="stMetricValue"] {
+            color: #FFFFFF !important;
+            font-weight: 700 !important;
+            font-size: 1.45rem !important;
+        }
+
+        .stTabs [data-baseweb="tab-list"] {
+            gap: 0.5rem;
+            background-color: rgba(7, 30, 31, 0.7);
+            padding: 0.35rem;
+            border-radius: 14px;
+            border: 1px solid var(--border-subtle);
+            margin-bottom: 1rem;
+        }
+
+        .stTabs [data-baseweb="tab"] {
+            border-radius: 10px;
+            padding: 0.55rem 1.1rem;
+            color: var(--text-secondary);
+            font-weight: 600;
+        }
+
+        .stTabs [aria-selected="true"] {
+            background: linear-gradient(135deg, rgba(190, 242, 100, 0.18), rgba(110, 231, 183, 0.16)) !important;
+            color: #FFFFFF !important;
+            border: 1px solid var(--border-accent) !important;
+        }
+
+        [data-testid="stDataFrame"] {
+            border: 1px solid var(--border-subtle);
+            border-radius: 14px;
+            overflow: hidden;
+        }
+
+        .stDownloadButton > button {
+            background: linear-gradient(135deg, #BEF264 0%, #86EFAC 100%) !important;
+            color: #051F20 !important;
+            font-weight: 700 !important;
+            border: none !important;
+            border-radius: 999px !important;
+            padding: 0.6rem 1.4rem !important;
+            box-shadow: 0 10px 24px rgba(190, 242, 100, 0.22);
+        }
+
+        .stDownloadButton > button:hover {
+            filter: brightness(1.05);
+            transform: translateY(-1px);
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 MOIS_LBL = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"]
@@ -323,10 +482,18 @@ def tag_sop_action(row: pd.Series) -> str:
 # 2. INTERFACE STREAMLIT
 # ==============================================================================
 
-st.title("📊 Cockpit S&OP Boissons — Analyse SARR Granulaire (SKU × Agence)")
-st.caption(
-    "Méthodologie SARR (Seasonally Adjusted Run Rate) en volume (hl) • "
-    "Comparaison des coefficients saisonniers Historique (2023–2024) vs 2026 (Réalisé Jan–Nov + Prév Déc)"
+st.markdown(
+    """
+    <div class="sop-hero">
+        <div class="sop-eyebrow">● S&amp;OP Intelligence • Moteur SARR Granulaire (SKU × Agence)</div>
+        <h1 class="sop-hero-title">Pilotez vos volumes 2027. <em>Gardez le contrôle.</em></h1>
+        <p class="sop-hero-sub">
+            Méthodologie SARR (Seasonally Adjusted Run Rate) en hectolitres (hl) —
+            comparaison des coefficients saisonniers Historique (2023–2024) vs 2026 (Réalisé Jan–Nov + Prév Déc).
+        </p>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
 with st.sidebar:
@@ -455,12 +622,12 @@ with tab1:
     x_max_val = float(min(x_zoom_lim, df_quad["Ecart_PV_%"].quantile(0.99) + 5)) if not df_quad.empty else x_zoom_lim
 
     color_map_sop = {
-        "ALIGNÉ : Reconduire SARR": "#1D4ED8",
-        "CRITIQUE OFFRE : Sécuriser capacité/stock + Rehausser PV": "#0284C7",
-        "SOUS-PRÉVISION : Rehausser PV 2027": "#059669",
-        "SUR-PRÉVISION : Raboter PV 2027": "#DC2626",
-        "TENSION MODÉRÉE : Réintégrer ruptures": "#D97706",
-        "INACTIF (Purger 2027)": "#64748B",
+        "ALIGNÉ : Reconduire SARR": "#6EE7B7",
+        "CRITIQUE OFFRE : Sécuriser capacité/stock + Rehausser PV": "#38BDF8",
+        "SOUS-PRÉVISION : Rehausser PV 2027": "#BEF264",
+        "SUR-PRÉVISION : Raboter PV 2027": "#FB7185",
+        "TENSION MODÉRÉE : Réintégrer ruptures": "#FBBF24",
+        "INACTIF (Purger 2027)": "#94A3B8",
     }
 
     fig_quad = px.scatter(
@@ -471,7 +638,7 @@ with tab1:
         size_max=34,
         color="Action_SOP",
         color_discrete_map=color_map_sop,
-        opacity=0.82,
+        opacity=0.88,
         hover_data={
             "nom agence": True,
             "Article": True,
@@ -483,35 +650,42 @@ with tab1:
         title="Matrice de diagnostic : Écart Prévision (%) vs Taux de Rupture (%)",
         labels={"Ecart_PV_%": "Écart Réalisé vs Prévision (%)", "Tx_Rupture_%": "Taux de Rupture (%)"},
     )
-    fig_quad.update_traces(marker=dict(line=dict(width=1.2, color="#FFFFFF")))
-    fig_quad.add_vline(x=0, line_dash="dash", line_color="#475569", line_width=1.5)
-    fig_quad.add_hline(y=5.0, line_dash="dash", line_color="#DC2626", line_width=1.8)
-    fig_quad.add_hrect(y0=5.0, y1=y_zoom_lim, fillcolor="rgba(220, 38, 38, 0.05)", line_width=0)
+    fig_quad.update_traces(marker=dict(line=dict(width=1.2, color="#051F20")))
+    fig_quad.add_vline(x=0, line_dash="dash", line_color="rgba(168, 190, 180, 0.55)", line_width=1.5)
+    fig_quad.add_hline(y=5.0, line_dash="dash", line_color="#FB7185", line_width=1.8)
+    fig_quad.add_hrect(y0=5.0, y1=y_zoom_lim, fillcolor="rgba(251, 113, 133, 0.08)", line_width=0)
     fig_quad.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="rgba(11, 43, 38, 0.55)",
+        plot_bgcolor="rgba(5, 31, 32, 0.72)",
+        font=dict(family="Plus Jakarta Sans, sans-serif", color="#F4F7F5"),
         height=640,
-        margin=dict(t=55, b=175, l=65, r=30),
+        margin=dict(t=60, b=180, l=65, r=30),
         xaxis=dict(
             range=[x_min_val, x_max_val],
             zeroline=False,
             ticksuffix="%",
             showgrid=True,
-            gridcolor="rgba(148, 163, 184, 0.25)",
+            gridcolor="rgba(142, 182, 155, 0.14)",
         ),
         yaxis=dict(
             range=[-1.5, y_zoom_lim],
             zeroline=False,
             ticksuffix="%",
             showgrid=True,
-            gridcolor="rgba(148, 163, 184, 0.25)",
+            gridcolor="rgba(142, 182, 155, 0.14)",
         ),
         legend=dict(
-            title=dict(text="Décision S&OP :"),
+            title=dict(text="Décision S&OP :", font=dict(color="#6EE7B7")),
             orientation="v",
             yanchor="top",
             y=-0.14,
             xanchor="left",
             x=0.0,
             tracegroupgap=4,
+            bgcolor="rgba(5, 31, 32, 0.65)",
+            bordercolor="rgba(142, 182, 155, 0.2)",
+            borderwidth=1,
         ),
     )
     st.plotly_chart(fig_quad, use_container_width=True)
@@ -545,7 +719,7 @@ with tab2:
                 x=w_merged["w_num"],
                 y=w_merged["Vtes A hecto"],
                 name="Réalisé (hl)",
-                line=dict(color="#0284C7", width=2.5),
+                line=dict(color="#6EE7B7", width=2.8),
             )
         )
         fig_w.add_trace(
@@ -553,7 +727,7 @@ with tab2:
                 x=w_merged["w_num"],
                 y=w_merged["PV sem"],
                 name="Prévision (hl)",
-                line=dict(color="#475569", dash="dot"),
+                line=dict(color="#BEF264", width=2.0, dash="dot"),
             )
         )
         fig_w.add_trace(
@@ -561,13 +735,18 @@ with tab2:
                 x=w_merged["w_num"],
                 y=w_merged["Rup Hl"],
                 name="Ruptures (hl)",
-                marker_color="rgba(220, 38, 38, 0.45)",
+                marker_color="rgba(251, 113, 133, 0.55)",
             )
         )
         fig_w.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="rgba(11, 43, 38, 0.55)",
+            plot_bgcolor="rgba(5, 31, 32, 0.72)",
+            font=dict(family="Plus Jakarta Sans, sans-serif", color="#F4F7F5"),
             title=f"Trajectoire hebdomadaire 2026 — {sku_sel} @ {ag_sel}",
-            xaxis_title="Semaine",
-            yaxis_title="Volume (hl)",
+            xaxis=dict(title="Semaine", showgrid=True, gridcolor="rgba(142, 182, 155, 0.14)"),
+            yaxis=dict(title="Volume (hl)", showgrid=True, gridcolor="rgba(142, 182, 155, 0.14)"),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
         st.plotly_chart(fig_w, use_container_width=True)
 
@@ -585,9 +764,10 @@ with tab2:
                 x=MOIS_LBL,
                 y=coeffs_hist,
                 name=f"Coef {hist_label} (Historique)",
-                marker_color="#0284C7",
+                marker_color="#2DD4BF",
                 text=[f"{v:.2f}" for v in coeffs_hist],
                 textposition="outside",
+                textfont=dict(color="#F4F7F5"),
                 cliponaxis=False,
             )
         )
@@ -596,14 +776,19 @@ with tab2:
                 x=MOIS_LBL,
                 y=coeffs_2026,
                 name="Coef 2026 (Réalisé Jan–Nov + Prév Déc)",
-                marker_color="#F59E0B",
+                marker_color="#BEF264",
                 text=[f"{v:.2f}" for v in coeffs_2026],
                 textposition="outside",
+                textfont=dict(color="#F4F7F5"),
                 cliponaxis=False,
             )
         )
-        fig_c.add_hline(y=1.0, line_dash="dash", line_color="gray")
+        fig_c.add_hline(y=1.0, line_dash="dash", line_color="rgba(168, 190, 180, 0.55)")
         fig_c.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="rgba(11, 43, 38, 0.55)",
+            plot_bgcolor="rgba(5, 31, 32, 0.72)",
+            font=dict(family="Plus Jakarta Sans, sans-serif", color="#F4F7F5"),
             barmode="group",
             bargap=0.22,
             bargroupgap=0.08,
@@ -617,7 +802,7 @@ with tab2:
                 dtick=y_dtick,
                 tickformat=".1f",
                 showgrid=True,
-                gridcolor="rgba(148, 163, 184, 0.25)",
+                gridcolor="rgba(142, 182, 155, 0.14)",
             ),
             legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1),
         )
