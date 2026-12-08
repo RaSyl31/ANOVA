@@ -55,6 +55,16 @@ st.markdown(
             letter-spacing: 0.01em;
             box-shadow: 0 2px 6px rgba(37, 99, 235, 0.16);
         }
+        .conclusion-box {
+            background-color: #EFF6FF;
+            border: 1px solid #BFDBFE;
+            border-left: 5px solid #1D4ED8;
+            border-radius: 8px;
+            padding: 0.85rem 1.05rem;
+            margin: 0.6rem 0 0.9rem 0;
+            color: #0F172A;
+            font-size: 0.9rem;
+        }
         .filter-group-header {
             display: flex;
             align-items: center;
@@ -161,16 +171,17 @@ st.markdown(
             border-radius: 10px;
             border: 1px solid #E2E8F0;
             margin-bottom: 0.65rem;
+            flex-wrap: wrap;
         }
         .stTabs [data-baseweb="tab"] {
             height: 2.35rem;
             background-color: #FFFFFF;
             border: 1px solid #CBD5E1;
             border-radius: 7px;
-            padding: 0 16px;
+            padding: 0 15px;
             color: #334155;
             font-weight: 600;
-            font-size: 0.86rem;
+            font-size: 0.85rem;
             box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
             transition: all 0.16s ease;
         }
@@ -335,14 +346,6 @@ def _calc_dec_depuis_serie(df_2026_mois: pd.DataFrame) -> float:
 
 @st.cache_data(show_spinner=False)
 def injecter_dec_2026_pour_ecarts(agg_df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Calcule décembre 2026 (global et par SKU x agence) :
-    M = moyenne 2026 des réalisés (janv -> nov)
-    Coef_m = Réal_m / M
-    Coef_Dec = 12 - somme(Coef janv -> nov)
-    Val_Dec = M * Coef_Dec
-    Injecte la valeur directement dans la série 2026 pour le calcul des écarts.
-    """
     if agg_df.empty:
         return agg_df.copy()
 
@@ -723,7 +726,7 @@ def tableau_sarr_axe(axe: str) -> pd.DataFrame:
 
 
 # --- Onglets ---
-tab_sku_mo_ag, tab_tr, tab_ag, tab_mo, tab_sk, tab_mod_var, tab_formules = st.tabs([
+tab_sku_mo_ag, tab_tr, tab_ag, tab_mo, tab_sk, tab_mod_var, tab_formules, tab_conclusion = st.tabs([
     "SKU × Mois × Agence",
     "Transitions",
     "Agence",
@@ -731,6 +734,7 @@ tab_sku_mo_ag, tab_tr, tab_ag, tab_mo, tab_sk, tab_mod_var, tab_formules = st.ta
     "SKU",
     "Modélisation variance",
     "Formules & Méthodes",
+    "Conclusion : SKU × Mois × Agence",
 ])
 
 fmt_sarr = {
@@ -964,6 +968,126 @@ with tab_formules:
     st.latex(r"\eta^2 = \frac{SS_{\text{inter}}}{SS_{\text{total}}}, \quad SS_{\text{inter}} = \sum_{j} n_j (\bar{y}_j - \bar{y})^2, \quad SS_{\text{total}} = \sum_{i=1}^{N} (y_i - \bar{y})^2")
     st.markdown("* **Modèle additif** : décomposition de l'écart selon les effets moyens d'Agence, Mois, SKU et Transition.")
     st.latex(r"\widehat{\text{Écart}}_{a,m,s,\tau} = \mu + \alpha_a + \gamma_m + \beta_s + \delta_\tau, \quad R^2_{\text{additif}} = \left(1 - \frac{\sum \varepsilon_i^2}{SS_{\text{total}}}\right) \times 100")
+
+with tab_conclusion:
+    st.markdown('<div class="section-banner">Conclusion — Évolution de chaque SKU par mois et par agence</div>', unsafe_allow_html=True)
+
+    c_concl_ag, c_concl_sk = st.columns(2)
+    ag_concl = c_concl_ag.selectbox("Agence", sorted(f_consec["Agence"].unique()), key="concl_ag")
+    skus_concl_dispo = sorted(f_consec[f_consec["Agence"] == ag_concl]["SKU"].unique())
+    sku_concl = c_concl_sk.selectbox("SKU", skus_concl_dispo, key="concl_sku")
+
+    sub_agg_c = f_agg[(f_agg["Agence"] == ag_concl) & (f_agg["SKU"] == sku_concl)].copy()
+    sub_tr_c = f_consec[(f_consec["Agence"] == ag_concl) & (f_consec["SKU"] == sku_concl)].copy()
+    sub_tr_c["ordre_m"] = sub_tr_c["Mois"].apply(rang_mois)
+    sub_tr_c["ordre_tr"] = sub_tr_c["Transition"].apply(
+        lambda x: TRANSITIONS_AUTORISEES.index(x) if x in TRANSITIONS_AUTORISEES else 999
+    )
+    sub_tr_c = sub_tr_c.sort_values(["ordre_m", "ordre_tr"])
+
+    ecart_cum_c = float(sub_tr_c["Ecart"].sum()) if not sub_tr_c.empty else 0.0
+    var_c = float(sub_tr_c["Ecart"].var(ddof=1)) if len(sub_tr_c) > 1 else 0.0
+    taux_moy_c = float(np.nanmean(sub_tr_c["Taux_annuel"]) * 100.0) if not sub_tr_c.empty else np.nan
+
+    mois_hausse = (
+        sub_tr_c.groupby("Mois", as_index=False)["Ecart"].sum().sort_values("Ecart", ascending=False)
+        if not sub_tr_c.empty
+        else pd.DataFrame()
+    )
+    top_mois = mois_hausse.iloc[0]["Mois"] if not mois_hausse.empty else "N/A"
+    top_ecart_m = float(mois_hausse.iloc[0]["Ecart"]) if not mois_hausse.empty else 0.0
+    pire_mois = mois_hausse.iloc[-1]["Mois"] if not mois_hausse.empty else "N/A"
+    pire_ecart_m = float(mois_hausse.iloc[-1]["Ecart"]) if not mois_hausse.empty else 0.0
+
+    st.markdown(
+        f'<div class="conclusion-box">'
+        f'<b>Synthèse pour {sku_concl} — Agence {ag_concl} :</b> '
+        f'Écart cumulé de <b>{ecart_cum_c:+,.2f}</b>, taux moyen de '
+        f'<b>{f"{taux_moy_c:+.2f}%" if pd.notna(taux_moy_c) else "N/A"}</b> et variance des écarts de <b>{var_c:,.2f}</b>. '
+        f'Mois le plus porteur : <b>{top_mois}</b> ({top_ecart_m:+,.2f}) · '
+        f'Mois le plus en retrait : <b>{pire_mois}</b> ({pire_ecart_m:+,.2f}).'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+    piv_mois_ann = (
+        sub_agg_c.groupby(["Mois", "Annee"], as_index=False)["Ventes"]
+        .sum()
+        .pivot(index="Mois", columns="Annee", values="Ventes")
+        .fillna(0.0)
+    )
+    piv_mois_ann = piv_mois_ann.reindex(trier_mois(piv_mois_ann.index))
+
+    piv_mois_ecart = (
+        sub_tr_c.pivot(index="Mois", columns="Transition", values="Ecart")
+        .fillna(0.0)
+    )
+    piv_mois_ecart = piv_mois_ecart.reindex(trier_mois(piv_mois_ecart.index))
+
+    tab_synthese_mois = piv_mois_ann.join(piv_mois_ecart, how="outer").fillna(0.0)
+    tab_synthese_mois.index.name = "Mois"
+    st.dataframe(
+        tab_synthese_mois.reset_index().style.format({
+            col: "{:,.2f}" for col in tab_synthese_mois.columns
+        }),
+        use_container_width=True,
+    )
+
+    if not piv_mois_ann.empty:
+        fig_c, ax_c = plt.subplots(figsize=(11.5, 4.5))
+        mois_lbls = piv_mois_ann.index.astype(str).tolist()
+        palette_c = [NAVY_TEXT, BANNER_BLUE, CORAL_ORANGE, EMERALD]
+        for idx_a, col_a in enumerate(sorted(piv_mois_ann.columns)):
+            c_col = palette_c[idx_a % len(palette_c)]
+            ax_c.plot(
+                mois_lbls,
+                piv_mois_ann[col_a],
+                marker="o",
+                linewidth=2.3,
+                markersize=6,
+                color=c_col,
+                label=str(col_a),
+            )
+            if afficher_etiquettes:
+                for idx_m, val_m in enumerate(piv_mois_ann[col_a]):
+                    ax_c.annotate(
+                        f"{val_m:,.2f}",
+                        xy=(idx_m, val_m),
+                        xytext=(0, 6),
+                        textcoords="offset points",
+                        ha="center",
+                        va="bottom",
+                        fontsize=7.5,
+                        fontweight="bold",
+                        color=c_col,
+                    )
+        style_axe_pro(ax_c, f"Évolution mensuelle de {sku_concl} — {ag_concl}", ylabel="Valeur")
+        ax_c.tick_params(axis="x", rotation=25)
+        ax_c.legend(title="Année", frameon=True, facecolor=PANEL_BG, edgecolor="#CBD5E1", fontsize=8.5)
+        plt.tight_layout()
+        st.pyplot(fig_c)
+        plt.close(fig_c)
+
+    st.subheader("Vue d'ensemble des couples Agence × SKU sur le périmètre filtré")
+    resume_all = (
+        f_consec.groupby(["Agence", "SKU"], as_index=False)
+        .agg(
+            Nb_observations=("Ecart", "count"),
+            Ecart_cumule=("Ecart", "sum"),
+            Variance_ecart=("Ecart", lambda s: s.var(ddof=1) if len(s) > 1 else 0.0),
+            Taux_moyen_pct=("Taux_annuel", lambda s: np.nanmean(s) * 100.0),
+        )
+        .sort_values("Ecart_cumule", ascending=False)
+    )
+    st.dataframe(
+        resume_all.style.format({
+            "Nb_observations": "{:,.0f}",
+            "Ecart_cumule": "{:+,.2f}",
+            "Variance_ecart": "{:,.2f}",
+            "Taux_moyen_pct": "{:+.2f}%",
+        }),
+        use_container_width=True,
+    )
 
 # --- Graphiques globaux ---
 st.markdown('<div class="section-banner">Comparaisons Graphiques</div>', unsafe_allow_html=True)
