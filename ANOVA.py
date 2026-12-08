@@ -27,7 +27,8 @@ st.markdown(
             --border-accent: rgba(190, 242, 100, 0.50);
             --text-light: #FFFFFF;
             --text-soft: #E6F2EC;
-            --text-muted: #B8D0C4;
+            --text-dark: #062120;
+            --text-dark-muted: #173A37;
             --accent-mint: #6EE7B7;
             --accent-lime: #BEF264;
             --accent-teal: #14B8A6;
@@ -66,15 +67,49 @@ st.markdown(
             color: var(--text-light) !important;
         }
 
+        /* Zones claires : toujours une police foncée (#062120) */
+        [data-testid="stFileUploaderDropzone"],
+        [data-testid="stFileUploaderDropzone"] *,
+        [data-testid="stFileUploaderDropzone"] button,
+        [data-baseweb="popover"] *,
+        [role="listbox"] *,
+        [role="option"] *,
+        ul[data-testid="stSelectboxVirtualDropdown"] *,
+        .stDateInput input,
+        .stTimeInput input {
+            color: var(--text-dark) !important;
+        }
+
         [data-testid="stFileUploaderDropzone"] {
-            background-color: rgba(11, 43, 38, 0.75) !important;
-            border: 1px dashed rgba(110, 231, 183, 0.42) !important;
+            background-color: #EAF4EE !important;
+            border: 1.5px dashed #147A68 !important;
             border-radius: 14px !important;
         }
 
-        [data-testid="stFileUploaderDropzone"] *,
+        [data-testid="stFileUploaderDropzone"] small,
+        [data-testid="stFileUploaderDropzone"] span {
+            color: var(--text-dark-muted) !important;
+        }
+
         [data-testid="stFileUploaderDropzone"] button {
-            color: var(--text-light) !important;
+            background-color: #092927 !important;
+            color: #FFFFFF !important;
+            border: 1px solid #092927 !important;
+        }
+
+        [data-baseweb="popover"],
+        [data-baseweb="popover"] > div,
+        [role="listbox"],
+        ul[data-testid="stSelectboxVirtualDropdown"] {
+            background-color: #F2F8F4 !important;
+            color: var(--text-dark) !important;
+            border-color: #9BB8AA !important;
+        }
+
+        [role="option"]:hover,
+        [role="option"][aria-selected="true"] {
+            background-color: #CFEAD9 !important;
+            color: var(--text-dark) !important;
         }
 
         [data-baseweb="select"] > div,
@@ -224,6 +259,9 @@ st.markdown(
             border-color: var(--border-subtle) !important;
         }
 
+        /* Boutons / badges clairs : police foncée (#051F20) */
+        button[kind="primary"],
+        button[kind="primary"] *,
         .stDownloadButton > button,
         .stDownloadButton > button * {
             color: #051F20 !important;
@@ -560,11 +598,10 @@ def tag_sop_action(row: pd.Series) -> str:
 st.markdown(
     """
     <div class="sop-hero">
-        <div class="sop-eyebrow">● S&amp;OP Intelligence • Moteur SARR Granulaire (SKU × Agence)</div>
-        <h1 class="sop-hero-title">Pilotez vos volumes 2027. <em>Gardez le contrôle.</em></h1>
+        <div class="sop-eyebrow">● OUtil S&amp;OP</div>
+        <h1 class="sop-hero-title">Pilotage des volumes.</h1>
         <p class="sop-hero-sub">
-            Méthodologie SARR (Seasonally Adjusted Run Rate) en hectolitres (hl) —
-            comparaison des coefficients saisonniers Historique (2023–2024) vs 2026 (Réalisé Jan–Nov + Prév Déc).
+            Méthodologie SARR (Seasonally Adjusted Run Rate)
         </p>
     </div>
     """,
@@ -685,10 +722,11 @@ with tab1:
         height=460,
     )
 
-    col_q1, col_q2, col_q3 = st.columns(3)
+    col_q1, col_q2, col_q3, col_q4 = st.columns(4)
     min_vol_quad = col_q1.number_input("Volume min. affiché (hl)", min_value=0, max_value=5000, value=200, step=50)
     x_zoom_lim = col_q2.slider("Borne max. axe X (±%)", min_value=25, max_value=200, value=75, step=5)
     y_zoom_lim = col_q3.slider("Borne max. axe Y (Taux rupture %)", min_value=10, max_value=100, value=30, step=5)
+    y_min_delim = col_q4.slider("Délimitation basse axe Y (%)", min_value=-50, max_value=0, value=-2, step=1)
 
     df_quad = df_view[
         (df_view["Vtes A hecto"] >= min_vol_quad) & df_view["Ecart_PV_%"].notna()
@@ -728,7 +766,18 @@ with tab1:
     fig_quad.update_traces(marker=dict(line=dict(width=1.2, color="#051F20")))
     fig_quad.add_vline(x=0, line_dash="dash", line_color="rgba(168, 190, 180, 0.55)", line_width=1.5)
     fig_quad.add_hline(y=5.0, line_dash="dash", line_color="#FB7185", line_width=1.8)
+    fig_quad.add_hline(
+        y=float(y_min_delim),
+        line_dash="dash",
+        line_color="#EF4444",
+        line_width=1.8,
+        annotation_text=f"Seuil bas ({y_min_delim}%)",
+        annotation_position="bottom right",
+        annotation_font=dict(color="#FCA5A5", size=11),
+    )
     fig_quad.add_hrect(y0=5.0, y1=y_zoom_lim, fillcolor="rgba(251, 113, 133, 0.08)", line_width=0)
+    if y_min_delim < 0:
+        fig_quad.add_hrect(y0=float(y_min_delim), y1=0.0, fillcolor="rgba(239, 68, 68, 0.06)", line_width=0)
     fig_quad.update_layout(
         template="plotly_dark",
         paper_bgcolor="rgba(11, 43, 38, 0.55)",
@@ -744,7 +793,7 @@ with tab1:
             gridcolor="rgba(142, 182, 155, 0.14)",
         ),
         yaxis=dict(
-            range=[-1.5, y_zoom_lim],
+            range=[float(y_min_delim) - 0.5, y_zoom_lim],
             zeroline=False,
             ticksuffix="%",
             showgrid=True,
