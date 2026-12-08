@@ -244,63 +244,61 @@ st.markdown(
             border-color: var(--border-accent) !important;
         }
 
-        /* Tableaux : fond sombre, police claire, en-tête plus sombre en gras, grilles en vert fluo (#39FF14) */
-        [data-testid="stDataFrame"],
-        [data-testid="stDataFrame"] > div,
-        [data-testid="stDataFrame"] [data-testid="stTable"],
-        [data-testid="stDataFrame"] .dvn-scroller,
-        [data-testid="stDataFrame"] .glideDataEditor,
-        [data-testid="stDataFrame"] .gdg-waker {
-            background-color: #061D1E !important;
-            color: #FFFFFF !important;
-            border: 1.5px solid #39FF14 !important;
-            border-radius: 14px !important;
-            overflow: hidden !important;
+        /* Tableaux S&OP : fond sombre, police claire, en-tête plus sombre en gras, grilles en vert fluo (#39FF14) */
+        .sop-table-wrap {
+            max-height: 460px;
+            overflow: auto;
+            border: 1.5px solid #39FF14;
+            border-radius: 12px;
+            background-color: #082425;
+            margin-bottom: 1rem;
         }
 
-        [data-testid="stDataFrame"] th,
-        [data-testid="stDataFrame"] [role="columnheader"],
-        [data-testid="stDataFrame"] .gdg-header,
-        [data-testid="stDataFrame"] .gdg-header-cell {
-            background-color: #020E0F !important;
+        table.sop-grid-table {
+            width: 100%;
+            border-collapse: collapse;
+            background-color: #082425;
+            color: #FFFFFF;
+            font-size: 0.85rem;
+        }
+
+        table.sop-grid-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            background-color: #020C0D !important;
             color: #FFFFFF !important;
             font-weight: 700 !important;
-            border-color: #39FF14 !important;
-            border-right: 1px solid #39FF14 !important;
-            border-bottom: 1.5px solid #39FF14 !important;
+            text-align: left;
+            padding: 0.65rem 0.75rem;
+            border: 1px solid #39FF14 !important;
+            border-bottom: 2px solid #39FF14 !important;
+            white-space: nowrap;
         }
 
-        [data-testid="stDataFrame"] td,
-        [data-testid="stDataFrame"] [role="gridcell"],
-        [data-testid="stDataFrame"] .gdg-cell {
+        table.sop-grid-table tbody td {
             background-color: #082425 !important;
             color: #FFFFFF !important;
-            border-color: #39FF14 !important;
-            border-right: 1px solid rgba(57, 255, 20, 0.75) !important;
-            border-bottom: 1px solid rgba(57, 255, 20, 0.75) !important;
+            padding: 0.52rem 0.75rem;
+            border: 1px solid #39FF14 !important;
+            white-space: nowrap;
         }
 
-        [data-testid="stDataFrame"] tr:nth-child(even) td,
-        [data-testid="stDataFrame"] [role="row"]:nth-child(even) [role="gridcell"] {
-            background-color: #0B2D2E !important;
+        table.sop-grid-table tbody tr:nth-child(even) td {
+            background-color: #0C2E30 !important;
             color: #FFFFFF !important;
         }
 
-        [data-testid="stDataFrame"] *,
-        [data-testid="stDataFrame"] span,
-        [data-testid="stDataFrame"] div {
-            border-color: #39FF14 !important;
+        table.sop-grid-table tbody tr:hover td {
+            background-color: #133F42 !important;
         }
 
-        [data-testid="stDataFrame"] th *,
-        [data-testid="stDataFrame"] [role="columnheader"] * {
-            color: #FFFFFF !important;
-            font-weight: 700 !important;
-        }
-
-        [data-testid="stDataFrame"] td *,
-        [data-testid="stDataFrame"] [role="gridcell"] * {
-            color: #FFFFFF !important;
+        /* Conserver aussi st.dataframe / st.table lisible si utilisé ailleurs */
+        [data-testid="stDataFrame"],
+        [data-testid="stTable"] {
+            border: 1.5px solid #39FF14 !important;
+            border-radius: 12px !important;
+            background-color: #082425 !important;
         }
 
         .stAlert,
@@ -670,6 +668,48 @@ def style_plotly_readable(fig: go.Figure) -> go.Figure:
     return fig
 
 
+def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
+    if df_in.empty:
+        st.warning("Aucune ligne à afficher avec les filtres sélectionnés.")
+        return
+    d_disp = df_in.head(max_rows).copy()
+    headers_html = "".join(f"<th>{col}</th>" for col in d_disp.columns)
+    rows_html_list = []
+    for _, r in d_disp.iterrows():
+        cells = []
+        for col in d_disp.columns:
+            val = r[col]
+            if pd.isna(val):
+                txt = "—"
+            elif isinstance(val, (int, np.integer)):
+                txt = f"{int(val):,}".replace(",", " ")
+            elif isinstance(val, (float, np.floating)):
+                if "%" in col:
+                    txt = f"{float(val):+.2f}%" if "Ecart" in col or "Ajustement" in col else f"{float(val):.2f}%"
+                elif "hl" in col.lower() or "pv" in col.lower() or "rup" in col.lower() or "vtes" in col.lower() or "baseline" in col.lower() or "demande" in col.lower():
+                    txt = f"{float(val):,.1f}".replace(",", " ")
+                else:
+                    txt = f"{float(val):.3f}"
+            else:
+                txt = str(val)
+            cells.append(f"<td>{txt}</td>")
+        rows_html_list.append("<tr>" + "".join(cells) + "</tr>")
+    html_tbl = (
+        '<div class="sop-table-wrap">'
+        '<table class="sop-grid-table">'
+        f"<thead><tr>{headers_html}</tr></thead>"
+        f"<tbody>{''.join(rows_html_list)}</tbody>"
+        "</table></div>"
+    )
+    st.markdown(html_tbl, unsafe_allow_html=True)
+    if len(df_in) > max_rows:
+        st.caption(f"Affichage des {max_rows} premières lignes sur {len(df_in)} (export complet disponible dans l'onglet Export).")
+
+
+# ==============================================================================
+# ONGLETS D'ANALYSE
+# ==============================================================================
+
 # ==============================================================================
 # 2. INTERFACE STREAMLIT
 # ==============================================================================
@@ -795,10 +835,9 @@ with tab1:
         "Ecart_PV_hl", "Ecart_PV_%", "Rup Hl", "Tx_Rupture_%",
         "SARR_NC_hl_m", "Baseline_2027_NC_hl", "Ajustement_2027_hl", "Ajustement_2027_%", "Action_SOP"
     ]
-    st.dataframe(
+    render_sop_table(
         df_view[cols_show].sort_values("Ajustement_2027_hl", key=abs, ascending=False),
-        use_container_width=True,
-        height=460,
+        max_rows=500,
     )
 
     col_q1, col_q2, col_q3, col_q4 = st.columns(4)
@@ -1021,7 +1060,7 @@ with tab2:
             "Coef 2026": np.round(coeffs_2026, 3),
             "Écart (2026 - Hist)": np.round(coeffs_2026 - coeffs_hist, 3),
         })
-        st.dataframe(df_coef_comp.set_index("Mois").T, use_container_width=True)
+        render_sop_table(df_coef_comp.set_index("Mois").T.reset_index().rename(columns={"index": "Indicateur"}))
 
 with tab3:
     st.subheader("Consolidation par Format & Export Excel")
@@ -1030,7 +1069,7 @@ with tab3:
         .sum()
         .reset_index()
     )
-    st.dataframe(fmt_tbl, use_container_width=True)
+    render_sop_table(fmt_tbl)
 
     # Table consolidée des coefficients saisonniers (Hist vs 2026) pour export
     all_sku_codes = sorted(set(sku_coeff_hist_map.keys()).union(set(sku_coeff_2026_map.keys())))
@@ -1057,33 +1096,3 @@ with tab3:
         file_name="Plan_Ajustement_SARR_2027_SKU_Agence.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
-
-st.markdown(
-    """
-    <script>
-    (function() {
-        const applyNeonGridTheme = () => {
-            document.querySelectorAll('[data-testid="stDataFrame"]').forEach((frame) => {
-                frame.style.backgroundColor = '#061D1E';
-                frame.style.border = '1.5px solid #39FF14';
-                frame.querySelectorAll('th, [role="columnheader"]').forEach((h) => {
-                    h.style.backgroundColor = '#020E0F';
-                    h.style.color = '#FFFFFF';
-                    h.style.fontWeight = '700';
-                    h.style.borderColor = '#39FF14';
-                });
-                frame.querySelectorAll('td, [role="gridcell"]').forEach((c, idx) => {
-                    c.style.backgroundColor = (idx % 2 === 0) ? '#082425' : '#0B2D2E';
-                    c.style.color = '#FFFFFF';
-                    c.style.borderColor = '#39FF14';
-                });
-            });
-        };
-        applyNeonGridTheme();
-        const obs = new MutationObserver(applyNeonGridTheme);
-        obs.observe(document.body, { childList: true, subtree: true });
-    })();
-    </script>
-    """,
-    unsafe_allow_html=True,
-)
