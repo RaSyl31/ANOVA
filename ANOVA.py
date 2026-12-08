@@ -280,6 +280,37 @@ st.markdown(
             filter: brightness(1.05);
             transform: translateY(-1px);
         }
+
+        /* Sécurité anti-texte sombre sur fond sombre dans les graphiques Plotly, SVG et conteneurs */
+        [data-testid="stPlotlyChart"],
+        [data-testid="stPlotlyChart"] *,
+        .js-plotly-plot,
+        .js-plotly-plot .plotly,
+        .js-plotly-plot .svg-container,
+        .js-plotly-plot text,
+        .gtitle,
+        .xtitle,
+        .ytitle,
+        .legendtext,
+        .xtick text,
+        .ytick text {
+            fill: #FFFFFF !important;
+            color: #FFFFFF !important;
+        }
+
+        /* Conserver le texte foncé uniquement dans les popovers / menus déroulants clairs et boutons clairs */
+        [data-baseweb="popover"],
+        [data-baseweb="popover"] *,
+        [role="listbox"],
+        [role="listbox"] *,
+        [role="option"],
+        [role="option"] *,
+        button[kind="primary"],
+        button[kind="primary"] *,
+        .stDownloadButton > button,
+        .stDownloadButton > button * {
+            fill: currentColor !important;
+        }
     </style>
     """,
     unsafe_allow_html=True,
@@ -591,6 +622,23 @@ def tag_sop_action(row: pd.Series) -> str:
     return "ALIGNÉ : Reconduire SARR"
 
 
+def style_plotly_readable(fig: go.Figure) -> go.Figure:
+    fig.update_layout(
+        title=dict(font=dict(color="#FFFFFF", size=16)),
+        font=dict(family="Plus Jakarta Sans, sans-serif", color="#FFFFFF", size=12),
+        legend=dict(font=dict(color="#FFFFFF", size=12)),
+    )
+    fig.update_xaxes(
+        title_font=dict(color="#FFFFFF", size=12),
+        tickfont=dict(color="#E6F2EC", size=11),
+    )
+    fig.update_yaxes(
+        title_font=dict(color="#FFFFFF", size=12),
+        tickfont=dict(color="#E6F2EC", size=11),
+    )
+    return fig
+
+
 # ==============================================================================
 # 2. INTERFACE STREAMLIT
 # ==============================================================================
@@ -812,6 +860,7 @@ with tab1:
             borderwidth=1,
         ),
     )
+    fig_quad = style_plotly_readable(fig_quad)
     st.plotly_chart(fig_quad, use_container_width=True)
 
 with tab2:
@@ -872,6 +921,7 @@ with tab2:
             yaxis=dict(title="Volume (hl)", showgrid=True, gridcolor="rgba(142, 182, 155, 0.14)"),
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
+        fig_w = style_plotly_readable(fig_w)
         st.plotly_chart(fig_w, use_container_width=True)
 
         # Coefficients saisonniers côte à côte : Historique vs 2026
@@ -930,6 +980,7 @@ with tab2:
             ),
             legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1),
         )
+        fig_c = style_plotly_readable(fig_c)
         st.plotly_chart(fig_c, use_container_width=True)
 
         # Tableau comparatif des coefficients du SKU sélectionné
