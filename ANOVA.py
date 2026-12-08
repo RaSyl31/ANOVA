@@ -536,6 +536,38 @@ def afficher_tableau_apercu(df_rows: list[dict], colonnes_gauche: list[str], for
     )
 
 
+def commenter_ligne_variance(facteur: str, eta_pct: float, p_anova: float, p_levene: float) -> str:
+    sig_moy = pd.notna(p_anova) and p_anova < 0.05
+    sig_disp = pd.notna(p_levene) and p_levene < 0.05
+
+    if eta_pct >= 10.0:
+        poids_txt = f"Levier majeur ({eta_pct:.2f}% de la variance)"
+    elif eta_pct >= 1.5:
+        poids_txt = f"Levier modéré ({eta_pct:.2f}% de la variance)"
+    else:
+        poids_txt = f"Impact marginal sur la moyenne ({eta_pct:.2f}% de la variance)"
+
+    if sig_moy and sig_disp:
+        return (
+            f"{poids_txt} : écarts moyens significativement différents selon {facteur} "
+            f"(p_ANOVA < 0,05) et volatilité très inégale entre modalités (p_Levene < 0,05)."
+        )
+    if sig_moy and not sig_disp:
+        return (
+            f"{poids_txt} : écarts moyens significativement différents selon {facteur} "
+            f"(p_ANOVA < 0,05), avec une dispersion homogène (p_Levene ≥ 0,05)."
+        )
+    if not sig_moy and sig_disp:
+        return (
+            f"{poids_txt} : pas de différence franche de moyenne (p_ANOVA ≥ 0,05), "
+            f"mais volatilité différente selon {facteur} (p_Levene < 0,05)."
+        )
+    return (
+        f"{poids_txt} : ni les moyennes ni la dispersion ne diffèrent significativement "
+        f"selon {facteur} (tests non significatifs)."
+    )
+
+
 def style_axe_pro(ax, title: str, ylabel: str = "", grid_axis: str = "y"):
     ax.set_title(title, fontsize=10.5, fontweight="bold", color=NAVY_TEXT, loc="left", pad=9)
     if ylabel:
@@ -995,17 +1027,19 @@ with tab_mod_var:
         groupes_valides = [g for g in groupes if len(g) > 1]
         ss_inter = sum(len(g) * ((g.mean() - y_all.mean()) ** 2) for g in groupes if len(g) > 0)
         eta_sq = (ss_inter / ss_total) if ss_total > 0 else 0.0
+        eta_pct = eta_sq * 100.0
         f_stat, p_anova = (stats.f_oneway(*groupes_valides) if len(groupes_valides) >= 2 else (np.nan, np.nan))
         w_stat, p_levene = (stats.levene(*groupes_valides, center="median") if len(groupes_valides) >= 2 else (np.nan, np.nan))
 
         lignes_decomp.append({
             "Facteur": facteur,
             "Nb_modalites": f_consec[facteur].nunique(),
-            "Part_variance_eta2_%": eta_sq * 100.0,
+            "Part_variance_eta2_%": eta_pct,
             "F_ANOVA": f_stat,
             "p_ANOVA": p_anova,
             "W_Levene": w_stat,
             "p_Levene": p_levene,
+            "Commentaire": commenter_ligne_variance(facteur, eta_pct, p_anova, p_levene),
         })
 
     df_decomp = pd.DataFrame(lignes_decomp)
