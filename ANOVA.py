@@ -23,21 +23,32 @@ st.markdown(
             --bg-obsidian: #051F20;
             --bg-surface: #0B2B26;
             --bg-elevated: #123A34;
-            --border-subtle: rgba(142, 182, 155, 0.22);
-            --border-accent: rgba(163, 230, 53, 0.45);
-            --text-primary: #F4F7F5;
-            --text-secondary: #A8BEB4;
+            --border-subtle: rgba(142, 182, 155, 0.24);
+            --border-accent: rgba(190, 242, 100, 0.50);
+            --text-light: #FFFFFF;
+            --text-soft: #E6F2EC;
+            --text-muted: #B8D0C4;
             --accent-mint: #6EE7B7;
             --accent-lime: #BEF264;
             --accent-teal: #14B8A6;
         }
 
-        .stApp {
-            background: radial-gradient(circle at 82% 14%, rgba(20, 184, 166, 0.14) 0%, rgba(5, 31, 32, 0.0) 42%),
-                        radial-gradient(circle at 12% 88%, rgba(190, 242, 100, 0.06) 0%, rgba(5, 31, 32, 0.0) 45%),
-                        linear-gradient(180deg, #04191A 0%, #051F20 52%, #072627 100%);
-            color: var(--text-primary);
+        .stApp,
+        .stApp p,
+        .stApp span,
+        .stApp div,
+        .stApp label,
+        .stMarkdown,
+        .stMarkdown p,
+        h1, h2, h3, h4, h5, h6 {
+            color: var(--text-light);
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        .stApp {
+            background: radial-gradient(circle at 82% 14%, rgba(20, 184, 166, 0.15) 0%, rgba(5, 31, 32, 0.0) 42%),
+                        radial-gradient(circle at 12% 88%, rgba(190, 242, 100, 0.07) 0%, rgba(5, 31, 32, 0.0) 45%),
+                        linear-gradient(180deg, #04191A 0%, #051F20 52%, #072627 100%);
         }
 
         [data-testid="stSidebar"] {
@@ -45,22 +56,57 @@ st.markdown(
             border-right: 1px solid var(--border-subtle);
         }
 
+        [data-testid="stSidebar"] *,
         [data-testid="stSidebar"] h1,
         [data-testid="stSidebar"] h2,
         [data-testid="stSidebar"] h3,
-        [data-testid="stSidebar"] label {
-            color: var(--text-primary) !important;
+        [data-testid="stSidebar"] label,
+        [data-testid="stSidebar"] span,
+        [data-testid="stSidebar"] p {
+            color: var(--text-light) !important;
+        }
+
+        [data-testid="stFileUploaderDropzone"] {
+            background-color: rgba(11, 43, 38, 0.75) !important;
+            border: 1px dashed rgba(110, 231, 183, 0.42) !important;
+            border-radius: 14px !important;
+        }
+
+        [data-testid="stFileUploaderDropzone"] *,
+        [data-testid="stFileUploaderDropzone"] button {
+            color: var(--text-light) !important;
+        }
+
+        [data-baseweb="select"] > div,
+        [data-baseweb="input"] > div,
+        .stNumberInput input,
+        .stTextInput input {
+            background-color: #092927 !important;
+            color: var(--text-light) !important;
+            border-color: var(--border-subtle) !important;
+            border-radius: 10px !important;
+        }
+
+        [data-baseweb="select"] span,
+        [data-baseweb="select"] div,
+        [data-baseweb="tag"] span {
+            color: var(--text-light) !important;
+        }
+
+        [data-baseweb="tag"] {
+            background-color: rgba(20, 184, 166, 0.24) !important;
+            border: 1px solid rgba(110, 231, 183, 0.4) !important;
         }
 
         .sop-hero {
-            background: linear-gradient(125deg, rgba(11, 43, 38, 0.92) 0%, rgba(5, 31, 32, 0.88) 65%, rgba(20, 184, 166, 0.14) 100%);
+            background: linear-gradient(125deg, rgba(11, 43, 38, 0.94) 0%, rgba(5, 31, 32, 0.90) 65%, rgba(20, 184, 166, 0.16) 100%);
             border: 1px solid var(--border-subtle);
             border-radius: 20px;
             padding: 1.6rem 2rem;
             margin-bottom: 1.25rem;
             position: relative;
             overflow: hidden;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.38);
         }
 
         .sop-eyebrow {
@@ -71,32 +117,32 @@ st.markdown(
             font-weight: 700;
             letter-spacing: 0.14em;
             text-transform: uppercase;
-            color: var(--accent-mint);
-            background: rgba(110, 231, 183, 0.10);
-            border: 1px solid rgba(110, 231, 183, 0.28);
+            color: var(--accent-mint) !important;
+            background: rgba(110, 231, 183, 0.12);
+            border: 1px solid rgba(110, 231, 183, 0.30);
             padding: 0.3rem 0.75rem;
             border-radius: 999px;
             margin-bottom: 0.7rem;
         }
 
         .sop-hero-title {
-            font-family: 'Cormorant Garamond', Georgia, serif;
+            font-family: 'Cormorant Garamond', Georgia, serif !important;
             font-size: 2.35rem;
             font-weight: 700;
             line-height: 1.08;
-            color: #FFFFFF;
+            color: #FFFFFF !important;
             margin: 0 0 0.45rem 0;
             letter-spacing: -0.01em;
         }
 
         .sop-hero-title em {
             font-style: italic;
-            color: var(--accent-mint);
+            color: var(--accent-mint) !important;
             font-weight: 600;
         }
 
         .sop-hero-sub {
-            color: var(--text-secondary);
+            color: var(--text-soft) !important;
             font-size: 0.95rem;
             line-height: 1.5;
             margin: 0;
@@ -104,59 +150,88 @@ st.markdown(
         }
 
         [data-testid="stMetric"] {
-            background: linear-gradient(160deg, rgba(13, 49, 44, 0.85) 0%, rgba(7, 30, 31, 0.92) 100%);
+            background: linear-gradient(160deg, rgba(13, 49, 44, 0.90) 0%, rgba(7, 30, 31, 0.94) 100%);
             border: 1px solid var(--border-subtle);
             border-radius: 16px;
             padding: 0.95rem 1.1rem;
-            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26);
         }
 
-        [data-testid="stMetricLabel"] {
-            color: var(--text-secondary) !important;
+        [data-testid="stMetricLabel"],
+        [data-testid="stMetricLabel"] * {
+            color: var(--text-soft) !important;
             font-size: 0.78rem !important;
             font-weight: 600 !important;
             letter-spacing: 0.04em;
             text-transform: uppercase;
         }
 
-        [data-testid="stMetricValue"] {
+        [data-testid="stMetricValue"],
+        [data-testid="stMetricValue"] * {
             color: #FFFFFF !important;
             font-weight: 700 !important;
             font-size: 1.45rem !important;
         }
 
+        [data-testid="stMetricDelta"],
+        [data-testid="stMetricDelta"] * {
+            color: var(--accent-mint) !important;
+        }
+
         .stTabs [data-baseweb="tab-list"] {
             gap: 0.5rem;
-            background-color: rgba(7, 30, 31, 0.7);
+            background-color: rgba(7, 30, 31, 0.80);
             padding: 0.35rem;
             border-radius: 14px;
             border: 1px solid var(--border-subtle);
             margin-bottom: 1rem;
         }
 
-        .stTabs [data-baseweb="tab"] {
+        .stTabs [data-baseweb="tab"],
+        .stTabs [data-baseweb="tab"] * {
             border-radius: 10px;
-            padding: 0.55rem 1.1rem;
-            color: var(--text-secondary);
+            color: var(--text-soft) !important;
             font-weight: 600;
         }
 
-        .stTabs [aria-selected="true"] {
+        .stTabs [data-baseweb="tab"] {
+            padding: 0.55rem 1.1rem;
+        }
+
+        .stTabs [aria-selected="true"],
+        .stTabs [aria-selected="true"] * {
             background: linear-gradient(135deg, rgba(190, 242, 100, 0.18), rgba(110, 231, 183, 0.16)) !important;
             color: #FFFFFF !important;
-            border: 1px solid var(--border-accent) !important;
+            border-color: var(--border-accent) !important;
+        }
+
+        [data-testid="stDataFrame"],
+        [data-testid="stDataFrame"] * {
+            color: var(--text-light);
         }
 
         [data-testid="stDataFrame"] {
+            background-color: #072222 !important;
             border: 1px solid var(--border-subtle);
             border-radius: 14px;
             overflow: hidden;
         }
 
-        .stDownloadButton > button {
-            background: linear-gradient(135deg, #BEF264 0%, #86EFAC 100%) !important;
+        .stAlert,
+        .stAlert * {
+            color: var(--text-light) !important;
+            background-color: rgba(11, 43, 38, 0.85) !important;
+            border-color: var(--border-subtle) !important;
+        }
+
+        .stDownloadButton > button,
+        .stDownloadButton > button * {
             color: #051F20 !important;
             font-weight: 700 !important;
+        }
+
+        .stDownloadButton > button {
+            background: linear-gradient(135deg, #BEF264 0%, #86EFAC 100%) !important;
             border: none !important;
             border-radius: 999px !important;
             padding: 0.6rem 1.4rem !important;
