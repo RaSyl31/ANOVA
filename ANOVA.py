@@ -13,15 +13,17 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-NAVY = "#0F2942"
-SLATE = "#334155"
-BLUE = "#1D4ED8"
-TEAL = "#0F766E"
-AMBER = "#B45309"
-POS_GREEN = "#15803D"
-NEG_RED = "#B91C1C"
-GRID_COLOR = "#CBD5E1"
-BG_LIGHT = "#F8FAFC"
+# Palette inspirée du tableau de bord (bleu bandeau/série, orange, vert, rouge, indigo)
+BANNER_BLUE = "#2563EB"
+SKY_BLUE = "#60A5FA"
+CORAL_ORANGE = "#F59E0B"
+EMERALD = "#22C55E"
+ALERT_RED = "#EF4444"
+INDIGO_DARK = "#3B49DF"
+NAVY_TEXT = "#0F172A"
+SLATE_TEXT = "#334155"
+GRID_COLOR = "#E2E8F0"
+PANEL_BG = "#F8FAFC"
 
 plt.rcParams.update({
     "font.sans-serif": "DejaVu Sans",
@@ -29,54 +31,82 @@ plt.rcParams.update({
     "axes.linewidth": 0.8,
     "axes.facecolor": "#FFFFFF",
     "figure.facecolor": "#FFFFFF",
-    "xtick.color": SLATE,
-    "ytick.color": SLATE,
-    "text.color": NAVY,
+    "xtick.color": SLATE_TEXT,
+    "ytick.color": SLATE_TEXT,
+    "text.color": NAVY_TEXT,
 })
 
 st.markdown(
     """
     <style>
         .block-container {
-            padding-top: 1.4rem;
+            padding-top: 1.2rem;
             padding-bottom: 2rem;
-            max-width: 96%;
+            max-width: 97%;
         }
-        h1, h2, h3 {
-            color: #0F2942 !important;
+        .section-banner {
+            background-color: #2563EB;
+            color: #FFFFFF;
+            font-weight: 700;
+            font-size: 1rem;
+            padding: 0.45rem 0.9rem;
+            border-radius: 4px;
+            margin: 0.9rem 0 0.65rem 0;
+            letter-spacing: 0.01em;
+        }
+        h1 {
+            color: #0F172A !important;
             font-weight: 700 !important;
+            border-bottom: 2px solid #2563EB;
+            padding-bottom: 0.35rem;
+            margin-bottom: 0.75rem !important;
+        }
+        h2, h3 {
+            color: #1E3A8A !important;
+            font-weight: 600 !important;
         }
         div[data-testid="stMetric"] {
-            background-color: #F8FAFC;
-            border: 1px solid #E2E8F0;
-            border-left: 4px solid #0F2942;
-            border-radius: 8px;
-            padding: 0.75rem 1rem;
+            background-color: #FFFFFF;
+            border: 1px solid #CBD5E1;
+            border-top: 4px solid #2563EB;
+            border-radius: 6px;
+            padding: 0.7rem 0.95rem;
+        }
+        div[data-testid="stMetric"] label {
+            color: #334155 !important;
+            font-weight: 600 !important;
+        }
+        div[data-testid="stMetric"] div[data-testid="stMetricValue"] {
+            color: #0F172A !important;
+            font-weight: 700 !important;
         }
         section[data-testid="stSidebar"] {
-            background-color: #F8FAFC;
-            border-right: 1px solid #E2E8F0;
+            background-color: #F1F5F9;
+            border-right: 1px solid #CBD5E1;
         }
         .stTabs [data-baseweb="tab"] {
-            background-color: #F8FAFC;
-            border: 1px solid #E2E8F0;
+            background-color: #EFF6FF;
+            border: 1px solid #BFDBFE;
             border-bottom: none;
-            border-radius: 6px 6px 0 0;
-            padding: 8px 16px;
-            color: #334155;
+            border-radius: 5px 5px 0 0;
+            padding: 7px 15px;
+            color: #1E3A8A;
             font-weight: 600;
         }
         .stTabs [aria-selected="true"] {
-            background-color: #0F2942 !important;
+            background-color: #2563EB !important;
             color: #FFFFFF !important;
-            border-color: #0F2942 !important;
+            border-color: #2563EB !important;
         }
         .stDownloadButton button {
-            background-color: #0F2942 !important;
+            background-color: #2563EB !important;
             color: #FFFFFF !important;
             border: none !important;
-            border-radius: 6px !important;
+            border-radius: 5px !important;
             font-weight: 600 !important;
+        }
+        .stDownloadButton button:hover {
+            background-color: #1D4ED8 !important;
         }
     </style>
     """,
@@ -100,6 +130,11 @@ def detecter_annee_colonne(col_name: str):
     return None
 
 
+def est_decembre(val_mois: str) -> bool:
+    m = str(val_mois).strip().lower()
+    return m in {"12", "dec", "déc", "décembre", "decembre", "december"}
+
+
 @st.cache_data(show_spinner="Lecture des onglets...")
 def lister_onglets(file_bytes: bytes) -> list[str]:
     xls = pd.ExcelFile(io.BytesIO(file_bytes))
@@ -111,7 +146,7 @@ def charger_feuille(file_bytes: bytes, sheet_name: str) -> pd.DataFrame:
     return pd.read_excel(io.BytesIO(file_bytes), sheet_name=sheet_name)
 
 
-@st.cache_data(show_spinner="Extraction des valeurs brutes du fichier...")
+@st.cache_data(show_spinner="Extraction des chiffres exacts du fichier...")
 def extraire_agregat_annuel(df_raw: pd.DataFrame) -> pd.DataFrame:
     cols = list(df_raw.columns)
     col_agence = next((c for c in cols if "agence" in str(c).lower()), None)
@@ -224,17 +259,62 @@ def calculer_sarr_cagr(serie_annuelle: pd.Series) -> dict:
     }
 
 
+def predire_dec_2026_sarr_saison(df_agg_scope: pd.DataFrame, sarr_pct: float):
+    """Prédit décembre 2026 par SARR + coefficient saisonnier de décembre."""
+    if df_agg_scope.empty or pd.isna(sarr_pct):
+        return None
+
+    mois_vals = df_agg_scope["Mois"].unique()
+    mois_dec = [m for m in mois_vals if est_decembre(m)]
+    if not mois_dec:
+        return None
+    m_dec = mois_dec[0]
+
+    hist = df_agg_scope[df_agg_scope["Annee"] < 2026].groupby(["Annee", "Mois"], as_index=False)["Ventes"].sum()
+    piv_h = hist.pivot(index="Annee", columns="Mois", values="Ventes").fillna(0.0)
+    if m_dec not in piv_h.columns or piv_h.empty:
+        return None
+
+    tot_h = piv_h.sum(axis=1)
+    dec_h = piv_h[m_dec]
+    valid_years = tot_h[(tot_h > 0) & (dec_h > 0)].index
+    if len(valid_years) == 0:
+        return None
+
+    coeff_saison_dec = float((dec_h.loc[valid_years] / tot_h.loc[valid_years]).mean())
+
+    df_2026 = df_agg_scope[df_agg_scope["Annee"] == 2026].groupby("Mois", as_index=False)["Ventes"].sum()
+    ventes_2026_hors_dec = float(df_2026[df_2026["Mois"] != m_dec]["Ventes"].sum())
+
+    part_hors_dec = max(1.0 - coeff_saison_dec, 1e-6)
+    base_2026_est = ventes_2026_hors_dec / part_hors_dec if ventes_2026_hors_dec > 0 else 0.0
+
+    derniere_an_hist = int(valid_years.max())
+    proj_depuis_hist = float(tot_h.loc[derniere_an_hist]) * (1.0 + sarr_pct / 100.0)
+
+    total_2026_pred = base_2026_est if base_2026_est > 0 else proj_depuis_hist
+    pred_dec_2026 = total_2026_pred * coeff_saison_dec
+
+    return {
+        "mois_dec": m_dec,
+        "coeff_saison_dec": coeff_saison_dec,
+        "ventes_2026_hors_dec": ventes_2026_hors_dec,
+        "total_2026_pred": total_2026_pred,
+        "pred_dec_2026": pred_dec_2026,
+    }
+
+
 def style_axe_pro(ax, title: str, ylabel: str = "", grid_axis: str = "y"):
-    ax.set_title(title, fontsize=11, fontweight="bold", color=NAVY, loc="left", pad=10)
+    ax.set_title(title, fontsize=10.5, fontweight="bold", color=NAVY_TEXT, loc="left", pad=9)
     if ylabel:
-        ax.set_ylabel(ylabel, fontsize=9.5, fontweight="bold", color=SLATE)
+        ax.set_ylabel(ylabel, fontsize=9, fontweight="bold", color=SLATE_TEXT)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    ax.grid(axis=grid_axis, linestyle="--", linewidth=0.6, color=GRID_COLOR, alpha=0.8)
+    ax.grid(axis=grid_axis, linestyle="--", linewidth=0.6, color=GRID_COLOR, alpha=0.9)
     ax.set_axisbelow(True)
 
 
-def ajouter_etiquettes_barres(ax, bars, fmt="{:+.2f}", fontsize=8.0, color=NAVY):
+def ajouter_etiquettes_barres(ax, bars, fmt="{:+.2f}", fontsize=7.8, color=NAVY_TEXT):
     for bar in bars:
         h = bar.get_height()
         if np.isnan(h):
@@ -269,7 +349,7 @@ def ajouter_etiquettes_barres(ax, bars, fmt="{:+.2f}", fontsize=8.0, color=NAVY)
 def ajouter_etiquette_ligne(ax, y_val, label_prefix, color, x_rel=0.985):
     if pd.isna(y_val):
         return
-    ax.axhline(y_val, color=color, linestyle="--", linewidth=1.5, alpha=0.9)
+    ax.axhline(y_val, color=color, linestyle="--", linewidth=1.5, alpha=0.95)
     xlim = ax.get_xlim()
     x_pos = xlim[0] + (xlim[1] - xlim[0]) * x_rel
     ax.text(
@@ -285,6 +365,7 @@ def ajouter_etiquette_ligne(ax, y_val, label_prefix, color, x_rel=0.985):
     )
 
 
+# --- Chargement ---
 uploaded_file = st.file_uploader("Fichier Excel (.xlsx ou .xls)", type=["xlsx", "xls"])
 
 file_bytes = None
@@ -318,6 +399,7 @@ if consec_base.empty:
     st.error("Aucune transition détectée.")
     st.stop()
 
+# --- Barre latérale ---
 st.sidebar.header("Filtres")
 transitions_dispo = [t for t in TRANSITIONS_AUTORISEES if t in consec_base["Transition"].unique()]
 transitions_sel = st.sidebar.multiselect(
@@ -342,6 +424,7 @@ skus_sel = st.sidebar.multiselect(
     default=skus_dispo[:15] if len(skus_dispo) > 15 else skus_dispo,
 )
 afficher_etiquettes = st.sidebar.checkbox("Étiquettes sur les graphiques", value=True)
+appliquer_pred_dec_2026 = st.sidebar.checkbox("Prédire Déc 2026 (SARR + saisonnalité)", value=True)
 
 annees_actives = set()
 for tr in transitions_sel:
@@ -366,6 +449,9 @@ f_consec = consec_base[
 if f_consec.empty:
     st.warning("Aucune donnée pour ces filtres.")
     st.stop()
+
+# --- KPI globaux ---
+st.markdown('<div class="section-banner">Synthèse SARR & Variance</div>', unsafe_allow_html=True)
 
 serie_glob = f_agg.groupby("Annee")["Ventes"].sum().sort_index()
 met_glob = calculer_sarr_cagr(serie_glob)
@@ -398,6 +484,7 @@ def tableau_sarr_axe(axe: str) -> pd.DataFrame:
     return pd.DataFrame(lignes).sort_values("Variance_ecart", ascending=False)
 
 
+# --- Onglets ---
 tab_sku_mo_ag, tab_tr, tab_ag, tab_mo, tab_sk, tab_mod_var = st.tabs([
     "SKU × Mois × Agence",
     "Transitions",
@@ -424,9 +511,53 @@ with tab_sku_mo_ag:
     skus_ag = sorted(f_consec[f_consec["Agence"] == ag_focus]["SKU"].unique())
     sku_focus = c_sku.selectbox("SKU", skus_ag, key="focus_sku")
 
-    df_detail = f_consec[
-        (f_consec["Agence"] == ag_focus) & (f_consec["SKU"] == sku_focus)
-    ].copy()
+    scope_all_years = agg_base[(agg_base["Agence"] == ag_focus) & (agg_base["SKU"] == sku_focus)].copy()
+    met_focus = calculer_sarr_cagr(
+        f_agg[(f_agg["Agence"] == ag_focus) & (f_agg["SKU"] == sku_focus)].groupby("Annee")["Ventes"].sum()
+    )
+    res_pred_dec = predire_dec_2026_sarr_saison(scope_all_years, met_focus["SARR_arith_%"])
+
+    agg_focus_visu = f_agg[(f_agg["Agence"] == ag_focus) & (f_agg["SKU"] == sku_focus)].copy()
+    dec_predit_appliqué = False
+
+    if appliquer_pred_dec_2026 and res_pred_dec is not None:
+        m_dec_label = res_pred_dec["mois_dec"]
+        val_dec_pred = res_pred_dec["pred_dec_2026"]
+
+        p1, p2, p3 = st.columns(3)
+        p1.metric("Coeff. saisonnalité Déc", f"{res_pred_dec['coeff_saison_dec'] * 100:.2f}%")
+        p2.metric("Total 2026 estimé", f"{res_pred_dec['total_2026_pred']:,.2f}")
+        p3.metric("Prévision Déc 2026 (SARR + saison)", f"{val_dec_pred:,.2f}")
+
+        mask_2026_dec = (agg_focus_visu["Annee"] == 2026) & (agg_focus_visu["Mois"] == m_dec_label)
+        if mask_2026_dec.any():
+            agg_focus_visu.loc[mask_2026_dec, "Ventes"] = val_dec_pred
+        else:
+            agg_focus_visu = pd.concat(
+                [
+                    agg_focus_visu,
+                    pd.DataFrame([{
+                        "Agence": ag_focus,
+                        "Mois": m_dec_label,
+                        "SKU": sku_focus,
+                        "Annee": 2026,
+                        "Ventes": val_dec_pred,
+                    }]),
+                ],
+                ignore_index=True,
+            )
+        dec_predit_appliqué = True
+
+    consec_focus_visu = construire_transitions_directes(agg_focus_visu)
+    if consec_focus_visu.empty:
+        consec_focus_visu = f_consec[(f_consec["Agence"] == ag_focus) & (f_consec["SKU"] == sku_focus)].copy()
+    else:
+        consec_focus_visu = consec_focus_visu[
+            consec_focus_visu["Transition"].isin(transitions_sel)
+            & consec_focus_visu["Mois"].isin(mois_sel)
+        ].copy()
+
+    df_detail = consec_focus_visu.copy()
     df_detail["ordre_tr"] = df_detail["Transition"].apply(
         lambda x: TRANSITIONS_AUTORISEES.index(x) if x in TRANSITIONS_AUTORISEES else 999
     )
@@ -447,28 +578,28 @@ with tab_sku_mo_ag:
 
     piv_ecart = df_detail.pivot(index="Mois", columns="Transition", values="Ecart").fillna(0.0)
     piv_ventes = (
-        f_agg[(f_agg["Agence"] == ag_focus) & (f_agg["SKU"] == sku_focus)]
-        .groupby(["Mois", "Annee"], as_index=False)["Ventes"]
+        agg_focus_visu.groupby(["Mois", "Annee"], as_index=False)["Ventes"]
         .sum()
         .pivot(index="Mois", columns="Annee", values="Ventes")
         .fillna(0.0)
     )
 
-    palette_annees = [NAVY, BLUE, TEAL, AMBER]
+    palette_annees = [NAVY_TEXT, BANNER_BLUE, CORAL_ORANGE, EMERALD]
     palette_tr = {
-        "2022 → 2023": BLUE,
-        "2023 → 2024": TEAL,
-        "2024 → 2026": NAVY,
+        "2022 → 2023": SKY_BLUE,
+        "2023 → 2024": CORAL_ORANGE,
+        "2024 → 2026": INDIGO_DARK,
     }
 
     g1, g2 = st.columns(2)
     with g1:
         if not piv_ventes.empty:
             fig_v, ax_v = plt.subplots(figsize=(7.6, 4.5))
+            mois_labels_v = piv_ventes.index.astype(str).tolist()
             for idx_a, col in enumerate(sorted(piv_ventes.columns)):
                 c_line = palette_annees[idx_a % len(palette_annees)]
                 ax_v.plot(
-                    piv_ventes.index.astype(str),
+                    mois_labels_v,
                     piv_ventes[col],
                     marker="o",
                     linewidth=2.2,
@@ -478,20 +609,29 @@ with tab_sku_mo_ag:
                 )
                 if afficher_etiquettes:
                     for idx_m, val_m in enumerate(piv_ventes[col]):
+                        is_pred_pt = (
+                            dec_predit_appliqué
+                            and int(col) == 2026
+                            and est_decembre(mois_labels_v[idx_m])
+                        )
+                        txt_lbl = f"{val_m:,.2f} (Prév)" if is_pred_pt else f"{val_m:,.2f}"
+                        pt_color = ALERT_RED if is_pred_pt else c_line
+                        if is_pred_pt:
+                            ax_v.scatter([idx_m], [val_m], color=ALERT_RED, s=65, zorder=5)
                         ax_v.annotate(
-                            f"{val_m:,.2f}",
+                            txt_lbl,
                             xy=(idx_m, val_m),
                             xytext=(0, 6),
                             textcoords="offset points",
                             ha="center",
                             va="bottom",
-                            fontsize=7.2,
+                            fontsize=7.3,
                             fontweight="bold",
-                            color=c_line,
+                            color=pt_color,
                         )
             style_axe_pro(ax_v, f"Valeurs mensuelles — {sku_focus} ({ag_focus})", ylabel="Valeur (fichier)")
             ax_v.tick_params(axis="x", rotation=25)
-            ax_v.legend(title="Année", frameon=True, facecolor=BG_LIGHT, edgecolor="#E2E8F0", fontsize=8)
+            ax_v.legend(title="Année", frameon=True, facecolor=PANEL_BG, edgecolor="#CBD5E1", fontsize=8)
             plt.tight_layout()
             st.pyplot(fig_v)
             plt.close(fig_v)
@@ -504,15 +644,15 @@ with tab_sku_mo_ag:
             w_e = 0.78 / max(len(cols_e), 1)
             for i_c, c_tr in enumerate(cols_e):
                 pos_e = x_e - 0.39 + w_e * (i_c + 0.5)
-                c_bar = palette_tr.get(c_tr, BLUE)
+                c_bar = palette_tr.get(c_tr, BANNER_BLUE)
                 b_e = ax_e.bar(pos_e, piv_ecart[c_tr], width=w_e, color=c_bar, label=c_tr, alpha=0.92)
                 if afficher_etiquettes:
-                    ajouter_etiquettes_barres(ax_e, b_e, fmt="{:+,.2f}", fontsize=7.2, color=c_bar)
-            ax_e.axhline(0, color=NAVY, linewidth=1.0)
+                    ajouter_etiquettes_barres(ax_e, b_e, fmt="{:+,.2f}", fontsize=7.2, color=NAVY_TEXT)
+            ax_e.axhline(0, color=NAVY_TEXT, linewidth=1.0)
             style_axe_pro(ax_e, f"Écarts mensuels — {sku_focus} ({ag_focus})", ylabel="Écart (fichier)")
             ax_e.set_xticks(x_e)
             ax_e.set_xticklabels(piv_ecart.index.astype(str), rotation=25, ha="right")
-            ax_e.legend(frameon=True, facecolor=BG_LIGHT, edgecolor="#E2E8F0", fontsize=8)
+            ax_e.legend(frameon=True, facecolor=PANEL_BG, edgecolor="#CBD5E1", fontsize=8)
             plt.tight_layout()
             st.pyplot(fig_e)
             plt.close(fig_e)
@@ -611,6 +751,9 @@ with tab_mod_var:
         m3.metric("Variance résiduelle", f"{residus.var(ddof=1):,.2f}")
         m4.metric("R² additif", f"{r2_additif:.2f}%" if pd.notna(r2_additif) else "N/A")
 
+# --- Graphiques globaux ---
+st.markdown('<div class="section-banner">Comparaisons Graphiques</div>', unsafe_allow_html=True)
+
 tr_glob = (
     f_consec.groupby("Transition", as_index=False)
     .agg(Ventes_Prec=("Ventes_Prec", "sum"), Ventes=("Ventes", "sum"))
@@ -627,7 +770,7 @@ tr_glob["Taux_%"] = np.where(
 
 if not tr_glob.empty:
     fig, ax = plt.subplots(figsize=(11.5, 4.6))
-    cols_t = [POS_GREEN if v >= 0 else NEG_RED for v in tr_glob["Taux_%"].fillna(0)]
+    cols_t = [EMERALD if v >= 0 else ALERT_RED for v in tr_glob["Taux_%"].fillna(0)]
     bars = ax.bar(tr_glob["Transition"], tr_glob["Taux_%"], color=cols_t, alpha=0.92, width=0.42)
 
     all_y = list(tr_glob["Taux_%"].dropna()) + [
@@ -638,20 +781,20 @@ if not tr_glob.empty:
     ax.set_ylim(y_min - pad, y_max + pad)
 
     if afficher_etiquettes:
-        ajouter_etiquettes_barres(ax, bars, fmt="{:+.2f}%", fontsize=9, color=NAVY)
-        ajouter_etiquette_ligne(ax, met_glob["SARR_arith_%"], "SARR arith", BLUE, x_rel=0.985)
-        ajouter_etiquette_ligne(ax, met_glob["SARR_pond_%"], "SARR pond", TEAL, x_rel=0.985)
-        ajouter_etiquette_ligne(ax, met_glob["CAGR_%"], "CAGR", AMBER, x_rel=0.985)
+        ajouter_etiquettes_barres(ax, bars, fmt="{:+.2f}%", fontsize=9, color=NAVY_TEXT)
+        ajouter_etiquette_ligne(ax, met_glob["SARR_arith_%"], "SARR arith", BANNER_BLUE, x_rel=0.985)
+        ajouter_etiquette_ligne(ax, met_glob["SARR_pond_%"], "SARR pond", INDIGO_DARK, x_rel=0.985)
+        ajouter_etiquette_ligne(ax, met_glob["CAGR_%"], "CAGR", CORAL_ORANGE, x_rel=0.985)
     else:
         if pd.notna(met_glob["SARR_arith_%"]):
-            ax.axhline(met_glob["SARR_arith_%"], color=BLUE, linestyle="-", linewidth=2, label=f"SARR arith ({met_glob['SARR_arith_%']:+.2f}%)")
+            ax.axhline(met_glob["SARR_arith_%"], color=BANNER_BLUE, linestyle="-", linewidth=2, label=f"SARR arith ({met_glob['SARR_arith_%']:+.2f}%)")
         if pd.notna(met_glob["SARR_pond_%"]):
-            ax.axhline(met_glob["SARR_pond_%"], color=TEAL, linestyle="-.", linewidth=1.8, label=f"SARR pond ({met_glob['SARR_pond_%']:+.2f}%)")
+            ax.axhline(met_glob["SARR_pond_%"], color=INDIGO_DARK, linestyle="-.", linewidth=1.8, label=f"SARR pond ({met_glob['SARR_pond_%']:+.2f}%)")
         if pd.notna(met_glob["CAGR_%"]):
-            ax.axhline(met_glob["CAGR_%"], color=AMBER, linestyle="--", linewidth=2, label=f"CAGR ({met_glob['CAGR_%']:+.2f}%)")
-        ax.legend(loc="upper left", frameon=True, facecolor=BG_LIGHT, edgecolor="#E2E8F0", fontsize=8.5)
+            ax.axhline(met_glob["CAGR_%"], color=CORAL_ORANGE, linestyle="--", linewidth=2, label=f"CAGR ({met_glob['CAGR_%']:+.2f}%)")
+        ax.legend(loc="upper left", frameon=True, facecolor=PANEL_BG, edgecolor="#CBD5E1", fontsize=8.5)
 
-    ax.axhline(0, color=NAVY, linewidth=1.0)
+    ax.axhline(0, color=NAVY_TEXT, linewidth=1.0)
     style_axe_pro(ax, "Transitions vs SARR et CAGR", ylabel="Variation (%)")
     plt.tight_layout()
     st.pyplot(fig)
@@ -666,22 +809,23 @@ if not df_comp.empty:
     fig2, ax2 = plt.subplots(figsize=(12, 4.6))
     x2 = np.arange(len(df_comp))
     w2 = 0.36
-    bars_sarr = ax2.bar(x2 - w2 / 2, df_comp["SARR_arith_%"], width=w2, color=NAVY, alpha=0.92, label="SARR arithmétique (%)")
-    bars_cagr = ax2.bar(x2 + w2 / 2, df_comp["CAGR_%"], width=w2, color=AMBER, alpha=0.88, label="CAGR (%)")
+    bars_sarr = ax2.bar(x2 - w2 / 2, df_comp["SARR_arith_%"], width=w2, color=SKY_BLUE, alpha=0.95, label="SARR arithmétique (%)")
+    bars_cagr = ax2.bar(x2 + w2 / 2, df_comp["CAGR_%"], width=w2, color=CORAL_ORANGE, alpha=0.92, label="CAGR (%)")
 
     if afficher_etiquettes:
-        ajouter_etiquettes_barres(ax2, bars_sarr, fmt="{:+.1f}%", fontsize=7.8, color=NAVY)
-        ajouter_etiquettes_barres(ax2, bars_cagr, fmt="{:+.1f}%", fontsize=7.8, color=AMBER)
+        ajouter_etiquettes_barres(ax2, bars_sarr, fmt="{:+.1f}%", fontsize=7.8, color=NAVY_TEXT)
+        ajouter_etiquettes_barres(ax2, bars_cagr, fmt="{:+.1f}%", fontsize=7.8, color=NAVY_TEXT)
 
-    ax2.axhline(0, color=NAVY, linewidth=1.0)
+    ax2.axhline(0, color=NAVY_TEXT, linewidth=1.0)
     style_axe_pro(ax2, f"SARR vs CAGR — {axe_comp}", ylabel="Taux annuel moyen (%)")
     ax2.set_xticks(x2)
     ax2.set_xticklabels(df_comp[axe_comp].astype(str), rotation=25, ha="right")
-    ax2.legend(frameon=True, facecolor=BG_LIGHT, edgecolor="#E2E8F0")
+    ax2.legend(frameon=True, facecolor=PANEL_BG, edgecolor="#CBD5E1")
     plt.tight_layout()
     st.pyplot(fig2)
     plt.close(fig2)
 
+# --- Export Excel ---
 buf = io.BytesIO()
 with pd.ExcelWriter(buf, engine="openpyxl") as writer:
     df_tr.to_excel(writer, sheet_name="Transitions", index=False)
