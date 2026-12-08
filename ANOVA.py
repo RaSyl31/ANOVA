@@ -45,32 +45,49 @@ st.markdown(
             max-width: 97%;
         }
         .section-banner {
-            background-color: #2563EB;
+            background: linear-gradient(90deg, #1D4ED8 0%, #2563EB 100%);
             color: #FFFFFF;
             font-weight: 700;
-            font-size: 1rem;
-            padding: 0.45rem 0.9rem;
-            border-radius: 4px;
-            margin: 0.9rem 0 0.65rem 0;
+            font-size: 0.98rem;
+            padding: 0.48rem 0.95rem;
+            border-radius: 6px;
+            margin: 0.95rem 0 0.7rem 0;
             letter-spacing: 0.01em;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.16);
         }
-        .filter-group-title {
+        .filter-group-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: 0.65rem;
+            margin-bottom: 0.25rem;
+            padding-bottom: 0.15rem;
+            border-bottom: 1px solid #E2E8F0;
+        }
+        .filter-group-label {
             font-size: 0.86rem;
             font-weight: 700;
             color: #1E3A8A;
-            margin-top: 0.55rem;
-            margin-bottom: 0.15rem;
-            display: flex;
-            justify-content: space-between;
+        }
+        .filter-group-count {
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: #1D4ED8;
+            background-color: #EFF6FF;
+            border: 1px solid #BFDBFE;
+            padding: 0.05rem 0.42rem;
+            border-radius: 999px;
         }
         .filter-summary {
             background-color: #EFF6FF;
             border: 1px solid #BFDBFE;
+            border-left: 4px solid #2563EB;
             color: #1E3A8A;
             border-radius: 6px;
-            padding: 0.5rem 0.7rem;
+            padding: 0.55rem 0.75rem;
             font-size: 0.8rem;
-            margin-bottom: 0.65rem;
+            margin-top: 0.75rem;
+            margin-bottom: 0.5rem;
         }
         h1 {
             color: #0F172A !important;
@@ -87,8 +104,9 @@ st.markdown(
             background-color: #FFFFFF;
             border: 1px solid #CBD5E1;
             border-top: 4px solid #2563EB;
-            border-radius: 6px;
-            padding: 0.7rem 0.95rem;
+            border-radius: 8px;
+            padding: 0.75rem 1rem;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
         }
         div[data-testid="stMetric"] label {
             color: #334155 !important;
@@ -119,42 +137,69 @@ st.markdown(
             border-radius: 6px !important;
         }
         section[data-testid="stSidebar"] .stButton button {
-            padding: 0.12rem 0.45rem !important;
-            font-size: 0.73rem !important;
-            line-height: 1.2 !important;
-            border-radius: 4px !important;
+            padding: 0.22rem 0.5rem !important;
+            font-size: 0.75rem !important;
+            line-height: 1.25 !important;
+            border-radius: 5px !important;
             background-color: #FFFFFF !important;
             color: #1E3A8A !important;
             border: 1px solid #CBD5E1 !important;
             font-weight: 600 !important;
+            transition: all 0.15s ease;
         }
         section[data-testid="stSidebar"] .stButton button:hover {
             background-color: #EFF6FF !important;
             border-color: #2563EB !important;
+            color: #1D4ED8 !important;
+        }
+
+        /* Onglets stylés */
+        .stTabs [data-baseweb="tab-list"] {
+            gap: 8px;
+            background-color: #F1F5F9;
+            padding: 6px 8px;
+            border-radius: 10px;
+            border: 1px solid #E2E8F0;
+            margin-bottom: 0.65rem;
         }
         .stTabs [data-baseweb="tab"] {
-            background-color: #EFF6FF;
-            border: 1px solid #BFDBFE;
-            border-bottom: none;
-            border-radius: 5px 5px 0 0;
-            padding: 7px 15px;
-            color: #1E3A8A;
+            height: 2.35rem;
+            background-color: #FFFFFF;
+            border: 1px solid #CBD5E1;
+            border-radius: 7px;
+            padding: 0 16px;
+            color: #334155;
             font-weight: 600;
+            font-size: 0.86rem;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+            transition: all 0.16s ease;
+        }
+        .stTabs [data-baseweb="tab"]:hover {
+            border-color: #2563EB;
+            color: #1D4ED8;
+            background-color: #EFF6FF;
         }
         .stTabs [aria-selected="true"] {
-            background-color: #2563EB !important;
+            background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%) !important;
             color: #FFFFFF !important;
-            border-color: #2563EB !important;
+            border-color: #1D4ED8 !important;
+            box-shadow: 0 3px 8px rgba(37, 99, 235, 0.28) !important;
         }
+        .stTabs [data-baseweb="tab-highlight"],
+        .stTabs [data-baseweb="tab-border"] {
+            display: none !important;
+        }
+
         .stDownloadButton button {
-            background-color: #2563EB !important;
+            background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%) !important;
             color: #FFFFFF !important;
             border: none !important;
-            border-radius: 5px !important;
+            border-radius: 6px !important;
             font-weight: 600 !important;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.22);
         }
         .stDownloadButton button:hover {
-            background-color: #1D4ED8 !important;
+            background: linear-gradient(135deg, #1E40AF 0%, #1D4ED8 100%) !important;
         }
     </style>
     """,
@@ -276,72 +321,29 @@ def extraire_agregat_annuel(df_raw: pd.DataFrame) -> pd.DataFrame:
     return agg.sort_values(["Agence", "Mois", "SKU", "Annee"]).reset_index(drop=True)
 
 
-def calculer_prev_dec_2026_depuis_serie_mensuelle(df_2026_mois: pd.DataFrame, mois_ref_dec: str = "décembre") -> dict:
+def _calc_dec_depuis_serie(df_2026_mois: pd.DataFrame) -> float:
+    jan_nov = df_2026_mois[~df_2026_mois["Mois"].apply(est_decembre)]
+    if jan_nov.empty:
+        return 0.0
+    M = float(jan_nov["Ventes"].mean())
+    if M == 0.0:
+        return 0.0
+    coefs = jan_nov["Ventes"] / M
+    coef_dec = 12.0 - float(coefs.sum())
+    return M * coef_dec
+
+
+@st.cache_data(show_spinner=False)
+def injecter_dec_2026_pour_ecarts(agg_df: pd.DataFrame) -> pd.DataFrame:
     """
-    Calcule :
-    - M = moyenne 2026 des réalisés (janv -> nov)
-    - Coef_m = Réal_m / M pour chaque mois janv -> nov
-    - Coef_Dec = 12 - somme(Coef janv -> nov)
-    - Prev_Dec = M * Coef_Dec
+    Calcule décembre 2026 (global et par SKU x agence) :
+    M = moyenne 2026 des réalisés (janv -> nov)
+    Coef_m = Réal_m / M
+    Coef_Dec = 12 - somme(Coef janv -> nov)
+    Val_Dec = M * Coef_Dec
+    Injecte la valeur directement dans la série 2026 pour le calcul des écarts.
     """
-    jan_nov = df_2026_mois[~df_2026_mois["Mois"].apply(est_decembre)].copy()
-    jan_nov["rang"] = jan_nov["Mois"].apply(rang_mois)
-    jan_nov = jan_nov.sort_values("rang")
-
-    M = float(jan_nov["Ventes"].mean()) if len(jan_nov) > 0 else 0.0
-    if M != 0 and len(jan_nov) > 0:
-        jan_nov["Coef"] = jan_nov["Ventes"] / M
-    else:
-        jan_nov["Coef"] = 0.0
-
-    somme_coef_jan_nov = float(jan_nov["Coef"].sum())
-    coef_dec = 12.0 - somme_coef_jan_nov
-    prev_dec = M * coef_dec
-
-    mois_dec_list = [m for m in df_2026_mois["Mois"].unique() if est_decembre(m)]
-    mois_dec = mois_dec_list[0] if mois_dec_list else mois_ref_dec
-
-    return {
-        "mois_dec": mois_dec,
-        "M": M,
-        "somme_coef_jan_nov": somme_coef_jan_nov,
-        "coef_dec": coef_dec,
-        "prev_dec": prev_dec,
-        "table_coefs": jan_nov[["Mois", "Ventes", "Coef"]].copy(),
-    }
-
-
-@st.cache_data(show_spinner="Calcul des prévisions Décembre 2026 (global, SKU et agence)...")
-def calculer_toutes_previsions_dec_2026(agg_df: pd.DataFrame):
-    d2026 = agg_df[agg_df["Annee"] == 2026].copy()
-    if d2026.empty:
-        return {}, pd.DataFrame()
-
-    mois_dec_list = [m for m in agg_df["Mois"].unique() if est_decembre(m)]
-    mois_dec = mois_dec_list[0] if mois_dec_list else "décembre"
-
-    glob_2026 = d2026.groupby("Mois", as_index=False)["Ventes"].sum()
-    res_global = calculer_prev_dec_2026_depuis_serie_mensuelle(glob_2026, mois_dec)
-
-    lignes_detail = []
-    for (ag, sku), grp in d2026.groupby(["Agence", "SKU"]):
-        grp_m = grp.groupby("Mois", as_index=False)["Ventes"].sum()
-        res = calculer_prev_dec_2026_depuis_serie_mensuelle(grp_m, mois_dec)
-        lignes_detail.append({
-            "Agence": ag,
-            "SKU": sku,
-            "M_moy_jan_nov_2026": res["M"],
-            "Somme_coef_jan_nov": res["somme_coef_jan_nov"],
-            "Coef_Dec": res["coef_dec"],
-            "Prev_Dec_2026": res["prev_dec"],
-        })
-
-    df_prev_detail = pd.DataFrame(lignes_detail)
-    return res_global, df_prev_detail
-
-
-def appliquer_dec_pred_sur_agregat(agg_df: pd.DataFrame, df_prev_detail: pd.DataFrame) -> pd.DataFrame:
-    if agg_df.empty or df_prev_detail.empty:
+    if agg_df.empty:
         return agg_df.copy()
 
     mois_dec_list = [m for m in agg_df["Mois"].unique() if est_decembre(m)]
@@ -349,13 +351,21 @@ def appliquer_dec_pred_sur_agregat(agg_df: pd.DataFrame, df_prev_detail: pd.Data
         return agg_df.copy()
     m_dec = mois_dec_list[0]
 
-    out = agg_df.copy()
-    prev_map = df_prev_detail.set_index(["Agence", "SKU"])["Prev_Dec_2026"].to_dict()
+    d2026 = agg_df[agg_df["Annee"] == 2026]
+    if d2026.empty:
+        return agg_df.copy()
 
-    for (ag, sku), val_prev in prev_map.items():
+    prev_global = _calc_dec_depuis_serie(d2026.groupby("Mois", as_index=False)["Ventes"].sum())
+
+    prev_map = {}
+    for (ag, sku), grp in d2026.groupby(["Agence", "SKU"]):
+        prev_map[(ag, sku)] = _calc_dec_depuis_serie(grp.groupby("Mois", as_index=False)["Ventes"].sum())
+
+    out = agg_df.copy()
+    for (ag, sku), val_dec in prev_map.items():
         mask = (out["Agence"] == ag) & (out["SKU"] == sku) & (out["Annee"] == 2026) & (out["Mois"] == m_dec)
         if mask.any():
-            out.loc[mask, "Ventes"] = val_prev
+            out.loc[mask, "Ventes"] = val_dec
         else:
             out = pd.concat(
                 [
@@ -365,11 +375,17 @@ def appliquer_dec_pred_sur_agregat(agg_df: pd.DataFrame, df_prev_detail: pd.Data
                         "Mois": m_dec,
                         "SKU": sku,
                         "Annee": 2026,
-                        "Ventes": val_prev,
+                        "Ventes": val_dec,
                     }]),
                 ],
                 ignore_index=True,
             )
+
+    if prev_global != 0.0 and prev_map and sum(prev_map.values()) == 0.0:
+        mask_all_dec = (out["Annee"] == 2026) & (out["Mois"] == m_dec)
+        if mask_all_dec.any():
+            out.loc[mask_all_dec, "Ventes"] = prev_global / max(int(mask_all_dec.sum()), 1)
+
     return out.sort_values(["Agence", "Mois", "SKU", "Annee"]).reset_index(drop=True)
 
 
@@ -488,16 +504,19 @@ def ajouter_etiquette_ligne(ax, y_val, label_prefix, color, x_rel=0.985):
     )
 
 
-def entete_filtre_avec_actions(titre: str, count_sel: int, count_tot: int, key_prefix: str, all_values: list):
+def entete_filtre_compact(titre: str, count_sel: int, count_tot: int, key_prefix: str, all_values: list):
     st.markdown(
-        f'<div class="filter-group-title"><span>{titre}</span><span>{count_sel}/{count_tot}</span></div>',
+        f'<div class="filter-group-header">'
+        f'<span class="filter-group-label">{titre}</span>'
+        f'<span class="filter-group-count">{count_sel}/{count_tot}</span>'
+        f'</div>',
         unsafe_allow_html=True,
     )
-    b1, b2, _ = st.columns([1.0, 1.0, 2.2])
-    if b1.button("Tout", key=f"{key_prefix}_all"):
+    b1, b2 = st.columns(2)
+    if b1.button("Tout", key=f"{key_prefix}_all", use_container_width=True):
         st.session_state[f"{key_prefix}_ms"] = list(all_values)
         st.rerun()
-    if b2.button("Aucun", key=f"{key_prefix}_none"):
+    if b2.button("Aucun", key=f"{key_prefix}_none", use_container_width=True):
         st.session_state[f"{key_prefix}_ms"] = []
         st.rerun()
 
@@ -529,44 +548,32 @@ if agg_raw.empty:
     st.error("Aucune donnée annuelle détectée.")
     st.stop()
 
-agg_base = agg_raw[agg_raw["Annee"] != 2025].copy()
-res_global_dec, df_prev_detail = calculer_toutes_previsions_dec_2026(agg_base)
+agg_base = injecter_dec_2026_pour_ecarts(agg_raw[agg_raw["Annee"] != 2025])
+consec_base = construire_transitions_directes(agg_base)
 
-# --- Barre latérale : Filtres améliorés ---
+if consec_base.empty:
+    st.error("Aucune transition détectée.")
+    st.stop()
+
+# --- Barre latérale : Filtres ---
 st.sidebar.header("Filtres")
 
 if st.sidebar.button("Réinitialiser tous les filtres", key="reset_all_filters", use_container_width=True):
     for k in ["tr_ms", "ag_ms", "mo_ms", "sk_ms", "sku_search_txt"]:
         if k in st.session_state:
             del st.session_state[k]
-    st.session_state["pred_dec_2026_chk"] = True
     st.session_state["etiquettes_chk"] = True
     st.rerun()
 
-appliquer_pred_dec_2026 = st.sidebar.checkbox(
-    "Appliquer Prév Déc 2026 (M × Coef Déc)",
-    value=True,
-    key="pred_dec_2026_chk",
-)
 afficher_etiquettes = st.sidebar.checkbox(
     "Étiquettes sur les graphiques",
     value=True,
     key="etiquettes_chk",
 )
 
-agg_calcule = (
-    appliquer_dec_pred_sur_agregat(agg_base, df_prev_detail)
-    if appliquer_pred_dec_2026
-    else agg_base.copy()
-)
-consec_ref = construire_transitions_directes(agg_calcule)
-if consec_ref.empty:
-    st.error("Aucune transition détectée.")
-    st.stop()
-
-transitions_dispo = [t for t in TRANSITIONS_AUTORISEES if t in consec_ref["Transition"].unique()]
-agences_dispo = sorted(consec_ref["Agence"].unique())
-mois_dispo = trier_mois(consec_ref["Mois"].unique())
+transitions_dispo = [t for t in TRANSITIONS_AUTORISEES if t in consec_base["Transition"].unique()]
+agences_dispo = sorted(consec_base["Agence"].unique())
+mois_dispo = trier_mois(consec_base["Mois"].unique())
 
 if "tr_ms" not in st.session_state:
     st.session_state["tr_ms"] = list(transitions_dispo)
@@ -575,7 +582,7 @@ if "ag_ms" not in st.session_state:
 if "mo_ms" not in st.session_state:
     st.session_state["mo_ms"] = list(mois_dispo)
 
-entete_filtre_avec_actions(
+entete_filtre_compact(
     "Transitions",
     len([x for x in st.session_state["tr_ms"] if x in transitions_dispo]),
     len(transitions_dispo),
@@ -589,7 +596,7 @@ transitions_sel = st.sidebar.multiselect(
     label_visibility="collapsed",
 )
 
-entete_filtre_avec_actions(
+entete_filtre_compact(
     "Agences",
     len([x for x in st.session_state["ag_ms"] if x in agences_dispo]),
     len(agences_dispo),
@@ -603,7 +610,7 @@ agences_sel = st.sidebar.multiselect(
     label_visibility="collapsed",
 )
 
-entete_filtre_avec_actions(
+entete_filtre_compact(
     "Mois",
     len([x for x in st.session_state["mo_ms"] if x in mois_dispo]),
     len(mois_dispo),
@@ -618,7 +625,7 @@ mois_sel = st.sidebar.multiselect(
 )
 
 agences_pour_sku = agences_sel if agences_sel else agences_dispo
-skus_cascade = sorted(consec_ref[consec_ref["Agence"].isin(agences_pour_sku)]["SKU"].unique())
+skus_cascade = sorted(consec_base[consec_base["Agence"].isin(agences_pour_sku)]["SKU"].unique())
 recherche_sku = st.sidebar.text_input(
     "Rechercher un SKU",
     placeholder="Ex. Beaufort, Booster...",
@@ -637,7 +644,7 @@ else:
     valid_existing = [s for s in st.session_state["sk_ms"] if s in skus_filtres_texte]
     st.session_state["sk_ms"] = valid_existing if valid_existing or not recherche_sku.strip() else list(default_skus)
 
-entete_filtre_avec_actions(
+entete_filtre_compact(
     "SKU",
     len(st.session_state["sk_ms"]),
     len(skus_filtres_texte),
@@ -663,18 +670,18 @@ for tr in transitions_sel:
     if len(parts) == 2:
         annees_actives.update([int(parts[0]), int(parts[1])])
 
-f_agg = agg_calcule[
-    agg_calcule["Annee"].isin(annees_actives)
-    & agg_calcule["Agence"].isin(agences_sel)
-    & agg_calcule["Mois"].isin(mois_sel)
-    & agg_calcule["SKU"].isin(skus_sel)
+f_agg = agg_base[
+    agg_base["Annee"].isin(annees_actives)
+    & agg_base["Agence"].isin(agences_sel)
+    & agg_base["Mois"].isin(mois_sel)
+    & agg_base["SKU"].isin(skus_sel)
 ].copy()
 
-f_consec = consec_ref[
-    consec_ref["Transition"].isin(transitions_sel)
-    & consec_ref["Agence"].isin(agences_sel)
-    & consec_ref["Mois"].isin(mois_sel)
-    & consec_ref["SKU"].isin(skus_sel)
+f_consec = consec_base[
+    consec_base["Transition"].isin(transitions_sel)
+    & consec_base["Agence"].isin(agences_sel)
+    & consec_base["Mois"].isin(mois_sel)
+    & consec_base["SKU"].isin(skus_sel)
 ].copy()
 
 if f_consec.empty:
@@ -682,7 +689,7 @@ if f_consec.empty:
     st.stop()
 
 # --- KPI globaux ---
-st.markdown('<div class="section-banner">Synthèse SARR, Variance & Prévision Décembre 2026</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-banner">Synthèse SARR & Variance</div>', unsafe_allow_html=True)
 
 serie_glob = f_agg.groupby("Annee")["Ventes"].sum().sort_index()
 met_glob = calculer_sarr_cagr(serie_glob)
@@ -693,13 +700,6 @@ k1.metric("SARR arithmétique", f"{met_glob['SARR_arith_%']:+.2f}%" if pd.notna(
 k2.metric("SARR pondéré", f"{met_glob['SARR_pond_%']:+.2f}%" if pd.notna(met_glob["SARR_pond_%"]) else "N/A")
 k3.metric("CAGR", f"{met_glob['CAGR_%']:+.2f}%" if pd.notna(met_glob["CAGR_%"]) else "N/A")
 k4.metric("Variance des écarts (σ²)", f"{var_ecart_glob:,.2f}")
-
-if res_global_dec:
-    g_m1, g_m2, g_m3, g_m4 = st.columns(4)
-    g_m1.metric("Global M (Moy. Janv–Nov 2026)", f"{res_global_dec['M']:,.2f}")
-    g_m2.metric("Global Somme Coef (Janv–Nov)", f"{res_global_dec['somme_coef_jan_nov']:,.4f}")
-    g_m3.metric("Global Coef Déc (12 − ΣCoef)", f"{res_global_dec['coef_dec']:,.4f}")
-    g_m4.metric("Global Prév Déc 2026 (M × Coef Déc)", f"{res_global_dec['prev_dec']:,.2f}")
 
 
 def tableau_sarr_axe(axe: str) -> pd.DataFrame:
@@ -749,26 +749,6 @@ with tab_sku_mo_ag:
     ag_focus = c_ag.selectbox("Agence", sorted(f_consec["Agence"].unique()), key="focus_ag")
     skus_ag = sorted(f_consec[f_consec["Agence"] == ag_focus]["SKU"].unique())
     sku_focus = c_sku.selectbox("SKU", skus_ag, key="focus_sku")
-
-    d2026_focus = agg_base[
-        (agg_base["Agence"] == ag_focus)
-        & (agg_base["SKU"] == sku_focus)
-        & (agg_base["Annee"] == 2026)
-    ].groupby("Mois", as_index=False)["Ventes"].sum()
-    res_focus = calculer_prev_dec_2026_depuis_serie_mensuelle(d2026_focus)
-
-    fc1, fc2, fc3, fc4 = st.columns(4)
-    fc1.metric("M (Moy. Janv–Nov 2026)", f"{res_focus['M']:,.2f}")
-    fc2.metric("Somme Coef (Janv–Nov)", f"{res_focus['somme_coef_jan_nov']:,.4f}")
-    fc3.metric("Coef Déc (12 − ΣCoef)", f"{res_focus['coef_dec']:,.4f}")
-    fc4.metric("Prév Déc 2026 (M × Coef Déc)", f"{res_focus['prev_dec']:,.2f}")
-
-    if not res_focus["table_coefs"].empty:
-        with st.expander("Détail des coefficients saisonniers 2026 (Coef_m = Réal_m / M)"):
-            st.dataframe(
-                res_focus["table_coefs"].style.format({"Ventes": "{:,.2f}", "Coef": "{:,.4f}"}),
-                use_container_width=True,
-            )
 
     df_detail = f_consec[
         (f_consec["Agence"] == ag_focus) & (f_consec["SKU"] == sku_focus)
@@ -829,17 +809,8 @@ with tab_sku_mo_ag:
                 )
                 if afficher_etiquettes:
                     for idx_m, val_m in enumerate(piv_ventes[col]):
-                        is_pred_pt = (
-                            appliquer_pred_dec_2026
-                            and int(col) == 2026
-                            and est_decembre(mois_labels_v[idx_m])
-                        )
-                        txt_lbl = f"{val_m:,.2f} (Prév)" if is_pred_pt else f"{val_m:,.2f}"
-                        pt_color = ALERT_RED if is_pred_pt else c_line
-                        if is_pred_pt:
-                            ax_v.scatter([idx_m], [val_m], color=ALERT_RED, s=65, zorder=5)
                         ax_v.annotate(
-                            txt_lbl,
+                            f"{val_m:,.2f}",
                             xy=(idx_m, val_m),
                             xytext=(0, 6),
                             textcoords="offset points",
@@ -847,7 +818,7 @@ with tab_sku_mo_ag:
                             va="bottom",
                             fontsize=7.3,
                             fontweight="bold",
-                            color=pt_color,
+                            color=c_line,
                         )
             style_axe_pro(ax_v, f"Valeurs mensuelles — {sku_focus} ({ag_focus})", ylabel="Valeur (fichier)")
             ax_v.tick_params(axis="x", rotation=25)
@@ -994,13 +965,6 @@ with tab_formules:
     st.markdown("* **Modèle additif** : décomposition de l'écart selon les effets moyens d'Agence, Mois, SKU et Transition.")
     st.latex(r"\widehat{\text{Écart}}_{a,m,s,\tau} = \mu + \alpha_a + \gamma_m + \beta_s + \delta_\tau, \quad R^2_{\text{additif}} = \left(1 - \frac{\sum \varepsilon_i^2}{SS_{\text{total}}}\right) \times 100")
 
-    st.subheader("4. Prévision de Décembre 2026 (Global, SKU et Agence)")
-    st.markdown("* $M$ est la moyenne des réalisés de **janvier à novembre 2026** sur le périmètre considéré (global ou par couple `Agence × SKU`).")
-    st.latex(r"M = \frac{1}{11}\sum_{m=\text{Janv}}^{\text{Nov}} \text{Réal}_{m,\,2026}")
-    st.markdown("* Chaque mois de janvier à novembre reçoit un coefficient $\text{Coef}_m$, puis le coefficient de décembre est déduit par complément à $12$.")
-    st.latex(r"\text{Coef}_m = \frac{\text{Réal}_{m,\,2026}}{M}, \quad \text{Coef}_{\text{Déc}} = 12 - \sum_{m=\text{Janv}}^{\text{Nov}} \text{Coef}_m")
-    st.latex(r"\text{Prév}_{\text{Déc}} = M \times \text{Coef}_{\text{Déc}}")
-
 # --- Graphiques globaux ---
 st.markdown('<div class="section-banner">Comparaisons Graphiques</div>', unsafe_allow_html=True)
 
@@ -1082,8 +1046,6 @@ with pd.ExcelWriter(buf, engine="openpyxl") as writer:
     df_ag.to_excel(writer, sheet_name="Agence", index=False)
     df_mo.to_excel(writer, sheet_name="Mois", index=False)
     df_sk.to_excel(writer, sheet_name="SKU", index=False)
-    if not df_prev_detail.empty:
-        df_prev_detail.to_excel(writer, sheet_name="Prev_Dec_2026_SKU_Agence", index=False)
 
 st.download_button(
     label="Export Excel",
