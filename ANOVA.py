@@ -513,36 +513,51 @@ def afficher_tableau_apercu(df_rows: list[dict], colonnes_gauche: list[str], for
     )
 
 
+def commenter_ligne_transition(ecart_cumule: float, taux_moy_pct: float, vol_taux_pct: float) -> str:
+    if pd.notna(taux_moy_pct):
+        if taux_moy_pct > 20.0:
+            tendance = f"Forte hausse (+{taux_moy_pct:.1f}% en moy.)"
+        elif taux_moy_pct > 3.0:
+            tendance = f"Hausse modérée (+{taux_moy_pct:.1f}% en moy.)"
+        elif taux_moy_pct < -20.0:
+            tendance = f"Forte baisse ({taux_moy_pct:.1f}% en moy.)"
+        elif taux_moy_pct < -3.0:
+            tendance = f"Baisse modérée ({taux_moy_pct:.1f}% en moy.)"
+        else:
+            tendance = f"Évolution stable ({taux_moy_pct:+.1f}% en moy.)"
+    else:
+        if ecart_cumule > 0:
+            tendance = "Hausse globale"
+        elif ecart_cumule < 0:
+            tendance = "Baisse globale"
+        else:
+            tendance = "Pas d'évolution"
+
+    if pd.notna(vol_taux_pct) and vol_taux_pct >= 50.0:
+        regularite = "écarts très irréguliers selon les lignes"
+    elif pd.notna(vol_taux_pct) and vol_taux_pct >= 20.0:
+        regularite = "écarts assez irréguliers"
+    else:
+        regularite = "écarts relativement réguliers"
+
+    return f"{tendance} : {regularite} (cumul {ecart_cumule:+,.0f})."
+
+
 def commenter_ligne_variance(facteur: str, eta_pct: float, p_anova: float, p_levene: float) -> str:
-    sig_moy = pd.notna(p_anova) and p_anova < 0.05
-    sig_disp = pd.notna(p_levene) and p_levene < 0.05
+    change_moy = pd.notna(p_anova) and p_anova < 0.05
+    irregulier = pd.notna(p_levene) and p_levene < 0.05
 
     if eta_pct >= 10.0:
-        poids_txt = f"Levier majeur ({eta_pct:.2f}% de la variance)"
+        poids = "Fort poids"
     elif eta_pct >= 1.5:
-        poids_txt = f"Levier modéré ({eta_pct:.2f}% de la variance)"
+        poids = "Poids moyen"
     else:
-        poids_txt = f"Impact marginal sur la moyenne ({eta_pct:.2f}% de la variance)"
+        poids = "Faible poids"
 
-    if sig_moy and sig_disp:
-        return (
-            f"{poids_txt} : écarts moyens significativement différents selon {facteur} "
-            f"(p_ANOVA < 0,05) et volatilité très inégale entre modalités (p_Levene < 0,05)."
-        )
-    if sig_moy and not sig_disp:
-        return (
-            f"{poids_txt} : écarts moyens significativement différents selon {facteur} "
-            f"(p_ANOVA < 0,05), avec une dispersion homogène (p_Levene ≥ 0,05)."
-        )
-    if not sig_moy and sig_disp:
-        return (
-            f"{poids_txt} : pas de différence franche de moyenne (p_ANOVA ≥ 0,05), "
-            f"mais volatilité différente selon {facteur} (p_Levene < 0,05)."
-        )
-    return (
-        f"{poids_txt} : ni les moyennes ni la dispersion ne diffèrent significativement "
-        f"selon {facteur} (tests non significatifs)."
-    )
+    moy_txt = "les écarts changent nettement" if change_moy else "les écarts changent peu"
+    reg_txt = "avec de fortes irrégularités" if irregulier else "avec une régularité assez proche"
+
+    return f"{poids} ({eta_pct:.2f}%) : {moy_txt} selon {facteur}, {reg_txt}."
 
 
 def style_axe_pro(ax, title: str, ylabel: str = "", grid_axis: str = "y"):
@@ -936,6 +951,14 @@ with tab_tr:
         lambda x: TRANSITIONS_AUTORISEES.index(x) if x in TRANSITIONS_AUTORISEES else 999
     )
     df_tr = df_tr.sort_values("ordre").drop(columns=["ordre"])
+    df_tr["Commentaire"] = df_tr.apply(
+        lambda r: commenter_ligne_transition(
+            float(r["Ecart_cumule"]),
+            float(r["Taux_moyen_pct"]) if pd.notna(r["Taux_moyen_pct"]) else np.nan,
+            float(r["Volatilite_taux_pct"]) if pd.notna(r["Volatilite_taux_pct"]) else np.nan,
+        ),
+        axis=1,
+    )
     st.dataframe(
         df_tr.style.format({
             "Nb_lignes": "{:,.0f}",
