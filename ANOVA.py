@@ -488,8 +488,8 @@ with tab1:
     fig_quad.add_hline(y=5.0, line_dash="dash", line_color="#DC2626", line_width=1.8)
     fig_quad.add_hrect(y0=5.0, y1=y_zoom_lim, fillcolor="rgba(220, 38, 38, 0.05)", line_width=0)
     fig_quad.update_layout(
-        height=580,
-        margin=dict(t=55, b=115, l=65, r=30),
+        height=640,
+        margin=dict(t=55, b=175, l=65, r=30),
         xaxis=dict(
             range=[x_min_val, x_max_val],
             zeroline=False,
@@ -505,12 +505,13 @@ with tab1:
             gridcolor="rgba(148, 163, 184, 0.25)",
         ),
         legend=dict(
-            title=dict(text="Décision S&OP : "),
-            orientation="h",
+            title=dict(text="Décision S&OP :"),
+            orientation="v",
             yanchor="top",
-            y=-0.16,
-            xanchor="center",
-            x=0.5,
+            y=-0.14,
+            xanchor="left",
+            x=0.0,
+            tracegroupgap=4,
         ),
     )
     st.plotly_chart(fig_quad, use_container_width=True)
