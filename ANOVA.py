@@ -516,6 +516,10 @@ with tab2:
         coeffs_hist = sku_coeff_hist_map.get(sku_code_sel, nat_coeff_hist)
         coeffs_2026 = sku_coeff_2026_map.get(sku_code_sel, nat_coeff_2026)
 
+        max_coef = float(max(np.max(coeffs_hist), np.max(coeffs_2026), 1.0))
+        y_max = float(np.ceil((max_coef * 1.18) * 5.0) / 5.0)
+        y_dtick = 0.2 if y_max <= 2.4 else 0.5
+
         fig_c = go.Figure()
         fig_c.add_trace(
             go.Bar(
@@ -525,6 +529,7 @@ with tab2:
                 marker_color="#0284C7",
                 text=[f"{v:.2f}" for v in coeffs_hist],
                 textposition="outside",
+                cliponaxis=False,
             )
         )
         fig_c.add_trace(
@@ -535,15 +540,27 @@ with tab2:
                 marker_color="#F59E0B",
                 text=[f"{v:.2f}" for v in coeffs_2026],
                 textposition="outside",
+                cliponaxis=False,
             )
         )
         fig_c.add_hline(y=1.0, line_dash="dash", line_color="gray")
         fig_c.update_layout(
             barmode="group",
+            bargap=0.22,
+            bargroupgap=0.08,
+            height=480,
+            margin=dict(t=95, b=50, l=60, r=30),
             title=f"Coefficients saisonniers SARR ({sku_code_sel}) — {hist_label} vs 2026",
             xaxis_title="Mois",
-            yaxis_title="Coefficient (base 1,00)",
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            yaxis=dict(
+                title="Coefficient (base 1,00)",
+                range=[0, y_max],
+                dtick=y_dtick,
+                tickformat=".1f",
+                showgrid=True,
+                gridcolor="rgba(148, 163, 184, 0.25)",
+            ),
+            legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1),
         )
         st.plotly_chart(fig_c, use_container_width=True)
 
