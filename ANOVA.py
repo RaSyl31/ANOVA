@@ -2,23 +2,19 @@ import io
 import os
 import re
 import matplotlib.pyplot as plt
-import matplotlib.ticker as mtick
 import numpy as np
 import pandas as pd
 from scipy import stats
 import streamlit as st
 
-# --- Configuration générale ---
 st.set_page_config(
     page_title="Analyse SARR & Variance des Écarts",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Palette professionnelle sobre (marine, ardoise, émeraude, ambre, corail)
 NAVY = "#0F2942"
 SLATE = "#334155"
-MUTED = "#64748B"
 BLUE = "#1D4ED8"
 TEAL = "#0F766E"
 AMBER = "#B45309"
@@ -46,16 +42,9 @@ st.markdown(
             padding-bottom: 2rem;
             max-width: 96%;
         }
-        h1 {
+        h1, h2, h3 {
             color: #0F2942 !important;
             font-weight: 700 !important;
-            letter-spacing: -0.02em;
-            margin-bottom: 0.25rem !important;
-        }
-        h2, h3 {
-            color: #0F2942 !important;
-            font-weight: 600 !important;
-            margin-top: 1.1rem !important;
         }
         div[data-testid="stMetric"] {
             background-color: #F8FAFC;
@@ -63,24 +52,10 @@ st.markdown(
             border-left: 4px solid #0F2942;
             border-radius: 8px;
             padding: 0.75rem 1rem;
-            box-shadow: 0 1px 2px rgba(15, 41, 66, 0.04);
-        }
-        div[data-testid="stMetric"] label {
-            color: #475569 !important;
-            font-size: 0.82rem !important;
-            font-weight: 600 !important;
-        }
-        div[data-testid="stMetric"] div[data-testid="stMetricValue"] {
-            color: #0F2942 !important;
-            font-weight: 700 !important;
         }
         section[data-testid="stSidebar"] {
             background-color: #F8FAFC;
             border-right: 1px solid #E2E8F0;
-        }
-        .stTabs [data-baseweb="tab-list"] {
-            gap: 6px;
-            border-bottom: 1px solid #E2E8F0;
         }
         .stTabs [data-baseweb="tab"] {
             background-color: #F8FAFC;
@@ -102,10 +77,6 @@ st.markdown(
             border: none !important;
             border-radius: 6px !important;
             font-weight: 600 !important;
-            padding: 0.5rem 1.2rem !important;
-        }
-        .stDownloadButton button:hover {
-            background-color: #1E3A5F !important;
         }
     </style>
     """,
@@ -140,7 +111,7 @@ def charger_feuille(file_bytes: bytes, sheet_name: str) -> pd.DataFrame:
     return pd.read_excel(io.BytesIO(file_bytes), sheet_name=sheet_name)
 
 
-@st.cache_data(show_spinner="Calcul des écarts et taux...")
+@st.cache_data(show_spinner="Extraction des valeurs brutes du fichier...")
 def extraire_agregat_annuel(df_raw: pd.DataFrame) -> pd.DataFrame:
     cols = list(df_raw.columns)
     col_agence = next((c for c in cols if "agence" in str(c).lower()), None)
@@ -263,7 +234,7 @@ def style_axe_pro(ax, title: str, ylabel: str = "", grid_axis: str = "y"):
     ax.set_axisbelow(True)
 
 
-def ajouter_etiquettes_barres(ax, bars, fmt="{:+.1f}%", fontsize=8.2, color=NAVY):
+def ajouter_etiquettes_barres(ax, bars, fmt="{:+.2f}", fontsize=8.0, color=NAVY):
     for bar in bars:
         h = bar.get_height()
         if np.isnan(h):
@@ -314,7 +285,6 @@ def ajouter_etiquette_ligne(ax, y_val, label_prefix, color, x_rel=0.985):
     )
 
 
-# --- Chargement ---
 uploaded_file = st.file_uploader("Fichier Excel (.xlsx ou .xls)", type=["xlsx", "xls"])
 
 file_bytes = None
@@ -348,7 +318,6 @@ if consec_base.empty:
     st.error("Aucune transition détectée.")
     st.stop()
 
-# --- Barre latérale ---
 st.sidebar.header("Filtres")
 transitions_dispo = [t for t in TRANSITIONS_AUTORISEES if t in consec_base["Transition"].unique()]
 transitions_sel = st.sidebar.multiselect(
@@ -398,7 +367,6 @@ if f_consec.empty:
     st.warning("Aucune donnée pour ces filtres.")
     st.stop()
 
-# --- KPI globaux ---
 serie_glob = f_agg.groupby("Annee")["Ventes"].sum().sort_index()
 met_glob = calculer_sarr_cagr(serie_glob)
 var_ecart_glob = f_consec["Ecart"].var(ddof=1) if len(f_consec) > 1 else 0.0
@@ -430,7 +398,6 @@ def tableau_sarr_axe(axe: str) -> pd.DataFrame:
     return pd.DataFrame(lignes).sort_values("Variance_ecart", ascending=False)
 
 
-# --- Onglets ---
 tab_sku_mo_ag, tab_tr, tab_ag, tab_mo, tab_sk, tab_mod_var = st.tabs([
     "SKU × Mois × Agence",
     "Transitions",
@@ -512,17 +479,17 @@ with tab_sku_mo_ag:
                 if afficher_etiquettes:
                     for idx_m, val_m in enumerate(piv_ventes[col]):
                         ax_v.annotate(
-                            f"{val_m:,.0f}",
+                            f"{val_m:,.2f}",
                             xy=(idx_m, val_m),
                             xytext=(0, 6),
                             textcoords="offset points",
                             ha="center",
                             va="bottom",
-                            fontsize=7.5,
+                            fontsize=7.2,
                             fontweight="bold",
                             color=c_line,
                         )
-            style_axe_pro(ax_v, f"Volumes mensuels — {sku_focus} ({ag_focus})", ylabel="Volume")
+            style_axe_pro(ax_v, f"Valeurs mensuelles — {sku_focus} ({ag_focus})", ylabel="Valeur (fichier)")
             ax_v.tick_params(axis="x", rotation=25)
             ax_v.legend(title="Année", frameon=True, facecolor=BG_LIGHT, edgecolor="#E2E8F0", fontsize=8)
             plt.tight_layout()
@@ -540,9 +507,9 @@ with tab_sku_mo_ag:
                 c_bar = palette_tr.get(c_tr, BLUE)
                 b_e = ax_e.bar(pos_e, piv_ecart[c_tr], width=w_e, color=c_bar, label=c_tr, alpha=0.92)
                 if afficher_etiquettes:
-                    ajouter_etiquettes_barres(ax_e, b_e, fmt="{:+,.0f}", fontsize=7.4, color=c_bar)
+                    ajouter_etiquettes_barres(ax_e, b_e, fmt="{:+,.2f}", fontsize=7.2, color=c_bar)
             ax_e.axhline(0, color=NAVY, linewidth=1.0)
-            style_axe_pro(ax_e, f"Écarts mensuels — {sku_focus} ({ag_focus})", ylabel="Écart")
+            style_axe_pro(ax_e, f"Écarts mensuels — {sku_focus} ({ag_focus})", ylabel="Écart (fichier)")
             ax_e.set_xticks(x_e)
             ax_e.set_xticklabels(piv_ecart.index.astype(str), rotation=25, ha="right")
             ax_e.legend(frameon=True, facecolor=BG_LIGHT, edgecolor="#E2E8F0", fontsize=8)
@@ -644,7 +611,6 @@ with tab_mod_var:
         m3.metric("Variance résiduelle", f"{residus.var(ddof=1):,.2f}")
         m4.metric("R² additif", f"{r2_additif:.2f}%" if pd.notna(r2_additif) else "N/A")
 
-# --- Graphique global des transitions vs SARR et CAGR ---
 tr_glob = (
     f_consec.groupby("Transition", as_index=False)
     .agg(Ventes_Prec=("Ventes_Prec", "sum"), Ventes=("Ventes", "sum"))
@@ -691,7 +657,6 @@ if not tr_glob.empty:
     st.pyplot(fig)
     plt.close(fig)
 
-# --- Graphique comparatif par axe ---
 axe_comp = st.selectbox("Axe comparatif", ["Agence", "Mois", "SKU"], index=0)
 df_comp = tableau_sarr_axe(axe_comp)
 if axe_comp == "SKU":
@@ -717,7 +682,6 @@ if not df_comp.empty:
     st.pyplot(fig2)
     plt.close(fig2)
 
-# --- Export Excel ---
 buf = io.BytesIO()
 with pd.ExcelWriter(buf, engine="openpyxl") as writer:
     df_tr.to_excel(writer, sheet_name="Transitions", index=False)
