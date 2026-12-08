@@ -281,35 +281,15 @@ st.markdown(
             transform: translateY(-1px);
         }
 
-        /* Sécurité anti-texte sombre sur fond sombre dans les graphiques Plotly, SVG et conteneurs */
-        [data-testid="stPlotlyChart"],
-        [data-testid="stPlotlyChart"] *,
-        .js-plotly-plot,
-        .js-plotly-plot .plotly,
-        .js-plotly-plot .svg-container,
-        .js-plotly-plot text,
-        .gtitle,
-        .xtitle,
-        .ytitle,
-        .legendtext,
-        .xtick text,
-        .ytick text {
+        /* Texte clair lisible uniquement sur les libellés des graphes sans altérer leurs couleurs */
+        .js-plotly-plot .gtitle,
+        .js-plotly-plot .xtitle,
+        .js-plotly-plot .ytitle,
+        .js-plotly-plot .legendtext,
+        .js-plotly-plot .xtick text,
+        .js-plotly-plot .ytick text {
             fill: #FFFFFF !important;
             color: #FFFFFF !important;
-        }
-
-        /* Conserver le texte foncé uniquement dans les popovers / menus déroulants clairs et boutons clairs */
-        [data-baseweb="popover"],
-        [data-baseweb="popover"] *,
-        [role="listbox"],
-        [role="listbox"] *,
-        [role="option"],
-        [role="option"] *,
-        button[kind="primary"],
-        button[kind="primary"] *,
-        .stDownloadButton > button,
-        .stDownloadButton > button * {
-            fill: currentColor !important;
         }
     </style>
     """,
