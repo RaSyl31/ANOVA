@@ -13,6 +13,8 @@ st.set_page_config(
 
 st.title("Analyse SARR & Variance des Écarts")
 
+TRANSITIONS_AUTORISEES = ["2022 → 2023", "2023 → 2024", "2024 → 2026"]
+
 
 def detecter_annee_colonne(col_name: str):
     s = str(col_name).strip()
@@ -97,7 +99,6 @@ def extraire_agregat_annuel(df_raw: pd.DataFrame) -> pd.DataFrame:
 
 
 def construire_transitions_directes(agg_df: pd.DataFrame) -> pd.DataFrame:
-    """Compare chaque année retenue à la précédente dans la série filtrée (ex: 2024 → 2026)."""
     if agg_df.empty:
         return pd.DataFrame()
     d = agg_df.sort_values(["Agence", "Mois", "SKU", "Annee"]).copy()
@@ -108,6 +109,9 @@ def construire_transitions_directes(agg_df: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame()
     consec["Annee_Prec"] = consec["Annee_Prec"].astype(int)
     consec["Transition"] = consec["Annee_Prec"].astype(str) + " → " + consec["Annee"].astype(str)
+    consec = consec[consec["Transition"].isin(TRANSITIONS_AUTORISEES)].copy()
+    if consec.empty:
+        return pd.DataFrame()
     consec["Ecart"] = consec["Ventes"] - consec["Ventes_Prec"]
     consec["Taux_annuel"] = np.where(
         consec["Ventes_Prec"] > 0,
@@ -223,16 +227,15 @@ if agg_raw.empty:
     st.error("Aucune donnée annuelle détectée.")
     st.stop()
 
-st.sidebar.header("Filtres")
-exclure_2025 = st.sidebar.checkbox("Exclure 2025 (2024 → 2026)", value=True)
-agg_base = agg_raw[agg_raw["Annee"] != 2025].copy() if exclure_2025 else agg_raw.copy()
+agg_base = agg_raw[agg_raw["Annee"] != 2025].copy()
 consec_base = construire_transitions_directes(agg_base)
 
 if consec_base.empty:
     st.error("Aucune transition détectée.")
     st.stop()
 
-transitions_dispo = sorted(consec_base["Transition"].unique())
+st.sidebar.header("Filtres")
+transitions_dispo = [t for t in TRANSITIONS_AUTORISEES if t in consec_base["Transition"].unique()]
 transitions_sel = st.sidebar.multiselect(
     "Transitions",
     transitions_dispo,
@@ -248,6 +251,12 @@ mois_sel = st.sidebar.multiselect(
     sorted(consec_base["Mois"].unique()),
     default=sorted(consec_base["Mois"].unique()),
 )
+skus_dispo = sorted(consec_base["SKU"].unique())
+skus_sel = st.sidebar.multiselect(
+    "SKU",
+    skus_dispo,
+    default=skus_dispo[:15] if len(skus_dispo) > 15 else skus_dispo,
+)
 afficher_etiquettes = st.sidebar.checkbox("Étiquettes sur les graphiques", value=True)
 
 annees_actives = set()
@@ -260,12 +269,14 @@ f_agg = agg_base[
     agg_base["Annee"].isin(annees_actives)
     & agg_base["Agence"].isin(agences_sel)
     & agg_base["Mois"].isin(mois_sel)
+    & agg_base["SKU"].isin(skus_sel)
 ].copy()
 
 f_consec = consec_base[
     consec_base["Transition"].isin(transitions_sel)
     & consec_base["Agence"].isin(agences_sel)
     & consec_base["Mois"].isin(mois_sel)
+    & consec_base["SKU"].isin(skus_sel)
 ].copy()
 
 if f_consec.empty:
@@ -303,7 +314,9 @@ def tableau_sarr_axe(axe: str) -> pd.DataFrame:
     return pd.DataFrame(lignes).sort_values("Variance_ecart", ascending=False)
 
 
-tab_tr, tab_ag, tab_mo, tab_sk = st.tabs(["Transitions", "Agence", "Mois", "SKU"])
+tab_sku_mo_ag, tab_tr, tab_ag, tab_mo, tab_sk = st.tabs(
+    ["SKU × Mois × Agence", "Transitions", "Agence", "Mois", "SKU"]
+)
 
 fmt_sarr = {
     "Ecart_cumule": "{:+,.2f}",
@@ -315,6 +328,90 @@ fmt_sarr = {
     "Ecart_SARR_CAGR_pts": "{:+.2f}",
     "Volatilite_taux_%": "{:.2f}%",
 }
+
+with tab_sku_mo_ag:
+    c_ag, c_sku = st.columns(2)
+    ag_focus = c_ag.selectbox("Agence", sorted(f_consec["Agence"].unique()), key="focus_ag")
+    skus_ag = sorted(f_consec[f_consec["Agence"] == ag_focus]["SKU"].unique())
+    sku_focus = c_sku.selectbox("SKU", skus_ag, key="focus_sku")
+
+    df_detail = f_consec[
+        (f_consec["Agence"] == ag_focus) & (f_consec["SKU"] == sku_focus)
+    ].copy()
+    df_detail["ordre_tr"] = df_detail["Transition"].apply(
+        lambda x: TRANSITIONS_AUTORISEES.index(x) if x in TRANSITIONS_AUTORISEES else 999
+    )
+    df_detail = df_detail.sort_values(["Mois", "ordre_tr"])
+
+    st.dataframe(
+        df_detail[["Agence", "SKU", "Mois", "Transition", "Ventes_Prec", "Ventes", "Ecart", "Taux_annuel"]]
+        .assign(Taux_annuel=lambda d: d["Taux_annuel"] * 100.0)
+        .rename(columns={"Taux_annuel": "Taux_annuel_%"})
+        .style.format({
+            "Ventes_Prec": "{:,.2f}",
+            "Ventes": "{:,.2f}",
+            "Ecart": "{:+,.2f}",
+            "Taux_annuel_%": "{:+.2f}%",
+        }),
+        use_container_width=True,
+    )
+
+    piv_ecart = df_detail.pivot(index="Mois", columns="Transition", values="Ecart").fillna(0.0)
+    piv_ventes = (
+        f_agg[(f_agg["Agence"] == ag_focus) & (f_agg["SKU"] == sku_focus)]
+        .groupby(["Mois", "Annee"], as_index=False)["Ventes"]
+        .sum()
+        .pivot(index="Mois", columns="Annee", values="Ventes")
+        .fillna(0.0)
+    )
+
+    g1, g2 = st.columns(2)
+    with g1:
+        if not piv_ventes.empty:
+            fig_v, ax_v = plt.subplots(figsize=(7.5, 4.4))
+            for col in sorted(piv_ventes.columns):
+                ax_v.plot(piv_ventes.index.astype(str), piv_ventes[col], marker="o", linewidth=2, label=str(col))
+                if afficher_etiquettes:
+                    for idx_m, val_m in enumerate(piv_ventes[col]):
+                        ax_v.annotate(
+                            f"{val_m:,.0f}",
+                            xy=(idx_m, val_m),
+                            xytext=(0, 5),
+                            textcoords="offset points",
+                            ha="center",
+                            va="bottom",
+                            fontsize=7.5,
+                        )
+            ax_v.set_title(f"Volumes par mois — {sku_focus} ({ag_focus})")
+            ax_v.set_ylabel("Volume")
+            ax_v.tick_params(axis="x", rotation=25)
+            ax_v.legend(title="Année", fontsize=8)
+            ax_v.grid(axis="y", linestyle=":", alpha=0.5)
+            plt.tight_layout()
+            st.pyplot(fig_v)
+            plt.close(fig_v)
+
+    with g2:
+        if not piv_ecart.empty:
+            fig_e, ax_e = plt.subplots(figsize=(7.5, 4.4))
+            x_e = np.arange(len(piv_ecart.index))
+            cols_e = [t for t in TRANSITIONS_AUTORISEES if t in piv_ecart.columns]
+            w_e = 0.8 / max(len(cols_e), 1)
+            for i_c, c_tr in enumerate(cols_e):
+                pos_e = x_e - 0.4 + w_e * (i_c + 0.5)
+                b_e = ax_e.bar(pos_e, piv_ecart[c_tr], width=w_e, label=c_tr, alpha=0.88)
+                if afficher_etiquettes:
+                    ajouter_etiquettes_barres(ax_e, b_e, fmt="{:+,.0f}", fontsize=7.5)
+            ax_e.axhline(0, color="black", linewidth=0.9)
+            ax_e.set_title(f"Écarts par mois — {sku_focus} ({ag_focus})")
+            ax_e.set_ylabel("Écart")
+            ax_e.set_xticks(x_e)
+            ax_e.set_xticklabels(piv_ecart.index.astype(str), rotation=25, ha="right")
+            ax_e.legend(fontsize=8)
+            ax_e.grid(axis="y", linestyle=":", alpha=0.5)
+            plt.tight_layout()
+            st.pyplot(fig_e)
+            plt.close(fig_e)
 
 with tab_tr:
     df_tr = (
@@ -328,6 +425,10 @@ with tab_tr:
             Volatilite_taux_pct=("Taux_annuel", lambda s: np.nanstd(s, ddof=1) * 100.0 if np.sum(~np.isnan(s)) > 1 else 0.0),
         )
     )
+    df_tr["ordre"] = df_tr["Transition"].apply(
+        lambda x: TRANSITIONS_AUTORISEES.index(x) if x in TRANSITIONS_AUTORISEES else 999
+    )
+    df_tr = df_tr.sort_values("ordre").drop(columns=["ordre"])
     st.dataframe(
         df_tr.style.format({
             "Nb_lignes": "{:,.0f}",
@@ -356,7 +457,9 @@ tr_glob = (
     f_consec.groupby("Transition", as_index=False)
     .agg(Ventes_Prec=("Ventes_Prec", "sum"), Ventes=("Ventes", "sum"))
 )
-tr_glob["ordre"] = tr_glob["Transition"].apply(lambda x: int(x.split("→")[1].strip()))
+tr_glob["ordre"] = tr_glob["Transition"].apply(
+    lambda x: TRANSITIONS_AUTORISEES.index(x) if x in TRANSITIONS_AUTORISEES else 999
+)
 tr_glob = tr_glob.sort_values("ordre")
 tr_glob["Taux_%"] = np.where(
     tr_glob["Ventes_Prec"] > 0,
