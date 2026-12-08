@@ -65,29 +65,6 @@ st.markdown(
             color: #0F172A;
             font-size: 0.9rem;
         }
-        .filter-group-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-top: 0.7rem;
-            margin-bottom: 0.25rem;
-            padding-bottom: 0.15rem;
-            border-bottom: 1px solid #E2E8F0;
-        }
-        .filter-group-label {
-            font-size: 0.86rem;
-            font-weight: 700;
-            color: #1E3A8A;
-        }
-        .filter-group-count {
-            font-size: 0.76rem;
-            font-weight: 700;
-            color: #1D4ED8;
-            background-color: #EFF6FF;
-            border: 1px solid #BFDBFE;
-            padding: 0.05rem 0.42rem;
-            border-radius: 999px;
-        }
         .filter-summary {
             background-color: #EFF6FF;
             border: 1px solid #BFDBFE;
@@ -629,16 +606,6 @@ def ajouter_etiquette_ligne(ax, y_val, label_prefix, color, x_rel=0.985):
     )
 
 
-def entete_filtre_epure(titre: str, count_sel: int, count_tot: int):
-    st.markdown(
-        f'<div class="filter-group-header">'
-        f'<span class="filter-group-label">{titre}</span>'
-        f'<span class="filter-group-count">{count_sel}/{count_tot}</span>'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
-
-
 def filtrer_df_focus(df_c: pd.DataFrame, df_a: pd.DataFrame, ag_val: str, sk_val: str):
     out_c = df_c.copy()
     out_a = df_a.copy()
@@ -712,40 +679,22 @@ if "ag_ms" not in st.session_state:
 if "mo_ms" not in st.session_state:
     st.session_state["mo_ms"] = list(mois_dispo)
 
-entete_filtre_epure(
-    "Transitions",
-    len([x for x in st.session_state["tr_ms"] if x in transitions_dispo]),
-    len(transitions_dispo),
-)
 transitions_sel = st.sidebar.multiselect(
     "Transitions",
     transitions_dispo,
     key="tr_ms",
-    label_visibility="collapsed",
 )
 
-entete_filtre_epure(
-    "Agences",
-    len([x for x in st.session_state["ag_ms"] if x in agences_dispo]),
-    len(agences_dispo),
-)
 agences_sel = st.sidebar.multiselect(
     "Agences",
     agences_dispo,
     key="ag_ms",
-    label_visibility="collapsed",
 )
 
-entete_filtre_epure(
-    "Mois",
-    len([x for x in st.session_state["mo_ms"] if x in mois_dispo]),
-    len(mois_dispo),
-)
 mois_sel = st.sidebar.multiselect(
     "Mois",
     mois_dispo,
     key="mo_ms",
-    label_visibility="collapsed",
 )
 
 agences_pour_sku = agences_sel if agences_sel else agences_dispo
@@ -768,16 +717,10 @@ else:
     valid_existing = [s for s in st.session_state["sk_ms"] if s in skus_filtres_texte]
     st.session_state["sk_ms"] = valid_existing if valid_existing or not recherche_sku.strip() else list(default_skus)
 
-entete_filtre_epure(
-    "SKU",
-    len(st.session_state["sk_ms"]),
-    len(skus_filtres_texte),
-)
 skus_sel = st.sidebar.multiselect(
     "SKU",
     skus_filtres_texte,
     key="sk_ms",
-    label_visibility="collapsed",
 )
 
 st.sidebar.markdown(
