@@ -1155,7 +1155,7 @@ k1.metric(
 k2.metric(
     "Ruptures (hl)",
     f"{tot_rup:,.0f}".replace(",", " "),
-    f"{tot_rup / (tot_real + tot_rup) * 100:.2f}% demande" if (tot_real + tot_rup) > 0 else None,
+    f"{tot_rup / (tot_real + tot_rup) * 100:.2f}% de la réalisation" if (tot_real + tot_rup) > 0 else None,
 )
 k3.metric("SARR Non Contraint", f"{df_view['SARR_NC_hl_m'].sum():,.0f} hl/m".replace(",", " "))
 k4.metric(
@@ -1579,7 +1579,7 @@ with tab3:
     m27_2.metric(
         "Rupture estimée 2027 (hl)",
         f"{tot_27_rup:,.0f}".replace(",", " "),
-        f"{tx_rup_27_pct:.2f}% de la demande",
+        f"{tx_rup_27_pct:.2f}% de la prévision",
     )
     m27_3.metric(
         "2027 vs 2026 (Volume)",
@@ -1700,6 +1700,24 @@ with tab3:
             y_net_w = [float(tot_net_w[f"W_Net_{w}"]) for w in week_labels_2027]
             y_rup_w = [float(tot_rup_w[f"W_Rup_{w}"]) for w in week_labels_2027]
 
+            # Réalisé hebdomadaire 2026 sur le même périmètre Agence × SKU (semaines réalisées Jan–Oct)
+            ag_codes_27 = set(df_27["ag_code"].unique())
+            sku_codes_27 = set(df_27["sku_code"].unique())
+            d35_real_27 = d35[
+                d35["ag_code"].isin(ag_codes_27)
+                & d35["sku_code"].isin(sku_codes_27)
+                & (d35["w_num"] <= 44)
+            ]
+            real_2026_by_w = (
+                d35_real_27.groupby("w_num", as_index=False)["Vtes A hecto"]
+                .sum()
+            )
+            real_2026_by_w["week_label"] = real_2026_by_w["w_num"].apply(lambda w: f"S{int(w):02d}-2027")
+            df_real_26_align = (
+                pd.DataFrame({"week_label": week_labels_2027})
+                .merge(real_2026_by_w[["week_label", "Vtes A hecto"]], on="week_label", how="left")
+            )
+
             fig_2027_w = go.Figure()
             fig_2027_w.add_trace(
                 go.Bar(
@@ -1710,7 +1728,7 @@ with tab3:
                     customdata=week_meta_2027[["Jours_Travailles", "Jours_Feries"]].to_numpy(),
                     hovertemplate=(
                         "<b>%{x}</b><br>"
-                        "Ventes nettes : %{y:,.1f} hl<br>"
+                        "Ventes nettes 2027 : %{y:,.1f} hl<br>"
                         "Jours travaillés : %{customdata[0]} (Fériés : %{customdata[1]})"
                         "<extra></extra>"
                     ),
@@ -1722,10 +1740,28 @@ with tab3:
                     y=y_rup_w,
                     name="Ruptures potentielles 2027",
                     marker_color="#FB7185",
-                    hovertemplate="<b>%{x}</b><br>Ruptures est. : %{y:,.1f} hl<extra></extra>",
+                    hovertemplate="<b>%{x}</b><br>Ruptures est. 2027 : %{y:,.1f} hl<extra></extra>",
                 )
             )
-            max_27_w = max((n + r for n, r in zip(y_net_w, y_rup_w)), default=1.0)
+            fig_2027_w.add_trace(
+                go.Scatter(
+                    x=df_real_26_align["week_label"],
+                    y=df_real_26_align["Vtes A hecto"],
+                    name="Réalisé 2026 (hl)",
+                    mode="lines+markers",
+                    line=dict(color="#F59E0B", width=2.5),
+                    marker=dict(size=5, color="#F59E0B"),
+                    connectgaps=False,
+                    hovertemplate="<b>%{x}</b><br>Réalisé 2026 : %{y:,.1f} hl<extra></extra>",
+                )
+            )
+            max_27_bars = max((n + r for n, r in zip(y_net_w, y_rup_w)), default=1.0)
+            max_26_real = (
+                float(df_real_26_align["Vtes A hecto"].max())
+                if df_real_26_align["Vtes A hecto"].notna().any()
+                else 0.0
+            )
+            max_27_w = max(max_27_bars, max_26_real, 1.0)
             fig_2027_w.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="rgba(11, 43, 38, 0.55)",
@@ -1734,7 +1770,7 @@ with tab3:
                 barmode="stack",
                 height=440,
                 margin=dict(t=80, b=65, l=65, r=25),
-                title="Répartition hebdomadaire 2027 (prorata jours travaillés Lun→Sam hors fériés)",
+                title="Répartition hebdomadaire 2027 (prorata jours travaillés Lun→Sam hors fériés) vs Réalisé 2026",
                 xaxis=dict(title="Semaine 2027", tickangle=-45),
                 yaxis=dict(
                     title="Volume (hl)",
