@@ -585,7 +585,7 @@ def load_and_prepare_data(
 
     nat_coeff_2026, sku_coeff_2026_map, sku_coeff_2026_src = compute_2026_coefficients(d35, d_dec)
 
-    # S'assurer que tout SKU présent uniquement en 2026 a bien 0 en coefficients historiques
+    # Tout SKU présent uniquement en 2026 a 0 en coefficients historiques
     all_2026_skus = set(d35["sku_code"].unique()).union(set(d_dec["sku_code"].unique()))
     for sku in all_2026_skus:
         if sku not in sku_coeff_hist_map:
@@ -621,7 +621,7 @@ def load_and_prepare_data(
     d36["Rup Hl"] = pd.to_numeric(d36["Rup Hl"], errors="coerce").fillna(0.0)
     d36_cut = d36[d36["w_num"] <= cutoff_week].copy()
 
-    # --- E. Agrégation & Calcul SARR vectorisé SKU × Agence ---
+    # --- E. Agrégation & Volume annuel 2026 complet (Réalisé Jan–Oct + Prév Nov–Déc) ---
     pairs_sales = (
         d35_cut.groupby(["ag_code", "nom agence", "sku_code", "Article"])[
             ["Vtes A hecto", "PV sem"]
@@ -632,8 +632,25 @@ def load_and_prepare_data(
     pairs_rup = (
         d36_cut.groupby(["ag_code", "sku_code"])["Rup Hl"].sum().reset_index()
     )
+
+    w_weights = build_2026_jan_nov_week_weights()
+    pair_w = d35.groupby(["ag_code", "sku_code", "w_num"])[["Vtes A hecto", "PV sem"]].sum().reset_index()
+    pair_m = pair_w.merge(w_weights, on="w_num", how="inner")
+    pair_m["vol_2026_part"] = np.where(
+        pair_m["month"] <= 10,
+        pair_m["Vtes A hecto"] * pair_m["weight"],
+        pair_m["PV sem"] * pair_m["weight"],
+    )
+    vol_jan_nov = pair_m.groupby(["ag_code", "sku_code"])["vol_2026_part"].sum().reset_index(name="Vol_2026_JanNov")
+    vol_dec = d_dec.groupby(["ag_code", "sku_code"])["PV sem"].sum().reset_index(name="Vol_2026_Dec")
+
     df_res = pairs_sales.merge(pairs_rup, on=["ag_code", "sku_code"], how="left")
+    df_res = df_res.merge(vol_jan_nov, on=["ag_code", "sku_code"], how="left")
+    df_res = df_res.merge(vol_dec, on=["ag_code", "sku_code"], how="left")
     df_res["Rup Hl"] = df_res["Rup Hl"].fillna(0.0)
+    df_res["Vol_2026_hl"] = df_res["Vol_2026_JanNov"].fillna(0.0) + df_res["Vol_2026_Dec"].fillna(0.0)
+    df_res.drop(columns=["Vol_2026_JanNov", "Vol_2026_Dec"], inplace=True)
+
     df_res["Actif_3M"] = df_res["Article"].isin(active_skus)
     df_res["Format"] = df_res["Article"].apply(classify_format)
 
@@ -648,7 +665,6 @@ def load_and_prepare_data(
         c_h = sku_coeff_hist_map.get(sku, np.zeros(12))
         if np.any(c_h > 0):
             return c_h, sku_coeff_hist_src.get(sku, "SKU Hist.")
-        # Repli sur 2026 pour les nouveaux SKU sans historique afin de calculer une prévision 2027
         return (
             sku_coeff_2026_map.get(sku, nat_coeff_2026),
             f"{sku_coeff_2026_src.get(sku, 'National 2026')} (sans hist.)",
@@ -665,9 +681,10 @@ def load_and_prepare_data(
     pv = df_res["PV sem"].to_numpy(dtype=float)
     rup = df_res["Rup Hl"].to_numpy(dtype=float)
     dem_nc = real + rup
+    tx_rup_ratio = np.where(dem_nc > 0, rup / dem_nc, 0.0)
 
     df_res["Demande_NC_hl"] = dem_nc
-    df_res["Tx_Rupture_%"] = np.where(dem_nc > 0, (rup / dem_nc) * 100.0, 0.0)
+    df_res["Tx_Rupture_%"] = tx_rup_ratio * 100.0
     df_res["Ecart_PV_hl"] = real - pv
     df_res["Ecart_PV_%"] = np.where(pv > 0, (real / pv - 1.0) * 100.0, np.nan)
     df_res["SARR_Contraint_hl_m"] = np.where(sum_c_ytd > 0, real / sum_c_ytd, 0.0)
@@ -675,6 +692,8 @@ def load_and_prepare_data(
     df_res["Proj_Dec_NC_hl"] = df_res["SARR_NC_hl_m"] * c_dec
     df_res["PV_Annualise_2026_hl"] = np.where(sum_c_ytd > 0, (pv / sum_c_ytd) * 12.0, 0.0)
     df_res["Baseline_2027_NC_hl"] = df_res["SARR_NC_hl_m"] * 12.0
+    df_res["Rupture_2027_hl"] = df_res["Baseline_2027_NC_hl"] * tx_rup_ratio
+    df_res["Prev_2027_Contrainte_hl"] = df_res["Baseline_2027_NC_hl"] - df_res["Rupture_2027_hl"]
     df_res["Ajustement_2027_hl"] = df_res["Baseline_2027_NC_hl"] - df_res["PV_Annualise_2026_hl"]
     df_res["Ajustement_2027_%"] = np.where(
         df_res["PV_Annualise_2026_hl"] > 0,
@@ -683,11 +702,16 @@ def load_and_prepare_data(
     )
     df_res["Source_Saisonnalite"] = src_series
 
-    # --- F. Prévisions mensuelles complètes 2027 (Agence × SKU × Mois) ---
+    # --- F. Prévisions mensuelles complètes 2027 (NC, Ruptures estimées, Net contraint) ---
     sarr_nc_arr = df_res["SARR_NC_hl_m"].to_numpy(dtype=float)[:, None]
-    pred_2027_months = sarr_nc_arr * coeff_matrix if not df_res.empty else np.empty((0, 12))
+    pred_2027_nc_m = sarr_nc_arr * coeff_matrix if not df_res.empty else np.empty((0, 12))
+    pred_2027_rup_m = pred_2027_nc_m * tx_rup_ratio[:, None] if not df_res.empty else np.empty((0, 12))
+    pred_2027_net_m = pred_2027_nc_m - pred_2027_rup_m if not df_res.empty else np.empty((0, 12))
+
     for i, m_lbl in enumerate(MOIS_LBL):
-        df_res[f"Prev_2027_{m_lbl}"] = pred_2027_months[:, i] if not df_res.empty else 0.0
+        df_res[f"Prev_2027_{m_lbl}"] = pred_2027_nc_m[:, i] if not df_res.empty else 0.0
+        df_res[f"Rup_2027_{m_lbl}"] = pred_2027_rup_m[:, i] if not df_res.empty else 0.0
+        df_res[f"Net_2027_{m_lbl}"] = pred_2027_net_m[:, i] if not df_res.empty else 0.0
 
     return (
         df_res,
@@ -761,10 +785,10 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
                 if "%" in col:
                     txt = (
                         f"{float(val):+.2f}%"
-                        if ("ecart" in col_l or "ajustement" in col_l)
+                        if ("ecart" in col_l or "ajustement" in col_l or "vs" in col_l)
                         else f"{float(val):.2f}%"
                     )
-                elif any(k in col_l for k in ("hl", "pv", "rup", "vtes", "baseline", "demande", "prev_2027")) or col in MOIS_LBL:
+                elif any(k in col_l for k in ("hl", "pv", "rup", "vtes", "baseline", "demande", "prev_2027", "2026")) or col in MOIS_LBL:
                     txt = f"{float(val):,.1f}".replace(",", " ")
                 else:
                     txt = f"{float(val):.3f}"
@@ -786,7 +810,7 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
     if len(df_in) > max_rows:
         st.caption(
             f"Affichage des {max_rows} premières lignes sur {len(df_in)} "
-            "(export complet disponible dans l'onglet Export)."
+            "(téléchargez le fichier Excel pour obtenir l'intégralité des lignes)."
         )
 
 
@@ -1053,8 +1077,6 @@ with tab2:
             .reset_index()
         )
         w_merged = w_sales_all.merge(w_rup, on="w_num", how="left").fillna({"Rup Hl": 0.0})
-
-        # Réalisé affiché jusqu'à fin octobre (~S44), Nov et Déc représentés par leur vraie prévision PV sem
         w_real_plot = w_merged[w_merged["w_num"] <= 44]
 
         fig_w = go.Figure()
@@ -1178,57 +1200,169 @@ with tab2:
 
 with tab3:
     st.subheader("Prévisions complètes 2027 par Mois × Agence × SKU (hl)")
-    prev_cols = [f"Prev_2027_{m}" for m in MOIS_LBL]
-    if not df_view.empty:
-        tot_mois_2027 = df_view[prev_cols].sum()
-        df_m27_chart = pd.DataFrame({
-            "Mois": MOIS_LBL,
-            "Prevision_2027_hl": [float(tot_mois_2027[f"Prev_2027_{m}"]) for m in MOIS_LBL],
-        })
-        fig_2027 = go.Figure(
+
+    col_27_f1, col_27_f2, col_27_opt = st.columns([2, 2, 2])
+    with col_27_f1:
+        sel_ag_27 = st.multiselect(
+            "Filtrer par Agence (2027)",
+            sorted(df_view["nom agence"].unique()),
+            key="tab27_ag_filter",
+        )
+    with col_27_f2:
+        sel_sku_27 = st.multiselect(
+            "Filtrer par SKU (2027)",
+            sorted(df_view["Article"].unique()),
+            key="tab27_sku_filter",
+        )
+    with col_27_opt:
+        simuler_rup_2027 = st.checkbox(
+            "Appliquer les mêmes ruptures qu'en 2026 sur 2027 (scénario contraint)",
+            value=True,
+            key="tab27_rup_toggle",
+        )
+
+    df_27 = df_view.copy()
+    if sel_ag_27:
+        df_27 = df_27[df_27["nom agence"].isin(sel_ag_27)]
+    if sel_sku_27:
+        df_27 = df_27[df_27["Article"].isin(sel_sku_27)]
+
+    # KPIs 2027 : Prév 2027, Rupture 2027, 2027 vs 2026 (vol et %)
+    tot_27_nc = float(df_27["Baseline_2027_NC_hl"].sum())
+    tot_27_rup = float(df_27["Rupture_2027_hl"].sum())
+    tot_27_net = float(df_27["Prev_2027_Contrainte_hl"].sum())
+    tot_26_vol = float(df_27["Vol_2026_hl"].sum())
+
+    prev_27_active = tot_27_net if simuler_rup_2027 else tot_27_nc
+    ecart_27_26_vol = prev_27_active - tot_26_vol
+    ecart_27_26_pct = ((prev_27_active / tot_26_vol) - 1.0) * 100.0 if tot_26_vol > 0 else np.nan
+    tx_rup_27_pct = (tot_27_rup / tot_27_nc) * 100.0 if tot_27_nc > 0 else 0.0
+
+    m27_1, m27_2, m27_3, m27_4 = st.columns(4)
+    m27_1.metric(
+        "Prév 2027 (hl)" if simuler_rup_2027 else "Prév 2027 NC (hl)",
+        f"{prev_27_active:,.0f}".replace(",", " "),
+        f"Demande brute NC : {tot_27_nc:,.0f} hl".replace(",", " ") if simuler_rup_2027 else "Hors impact ruptures",
+    )
+    m27_2.metric(
+        "Rupture estimée 2027 (hl)",
+        f"{tot_27_rup:,.0f}".replace(",", " "),
+        f"{tx_rup_27_pct:.2f}% de la demande",
+    )
+    m27_3.metric(
+        "2027 vs 2026 (Volume)",
+        f"{ecart_27_26_vol:+,.0f} hl".replace(",", " "),
+        f"Base 2026 : {tot_26_vol:,.0f} hl".replace(",", " "),
+    )
+    m27_4.metric(
+        "2027 vs 2026 (%)",
+        f"{ecart_27_26_pct:+.2f}%" if pd.notna(ecart_27_26_pct) else "—",
+        "Net contraint vs 2026" if simuler_rup_2027 else "Demande NC vs 2026",
+    )
+
+    net_cols = [f"Net_2027_{m}" for m in MOIS_LBL]
+    rup_cols = [f"Rup_2027_{m}" for m in MOIS_LBL]
+    nc_cols = [f"Prev_2027_{m}" for m in MOIS_LBL]
+
+    if not df_27.empty:
+        tot_net_m = df_27[net_cols].sum()
+        tot_rup_m = df_27[rup_cols].sum()
+        y_net_vals = [float(tot_net_m[f"Net_2027_{m}"]) for m in MOIS_LBL]
+        y_rup_vals = [float(tot_rup_m[f"Rup_2027_{m}"]) for m in MOIS_LBL]
+
+        fig_2027 = go.Figure()
+        fig_2027.add_trace(
             go.Bar(
-                x=df_m27_chart["Mois"],
-                y=df_m27_chart["Prevision_2027_hl"],
+                x=MOIS_LBL,
+                y=y_net_vals,
+                name="Ventes prévues 2027 (nettes de ruptures)",
                 marker_color="#6EE7B7",
-                text=[f"{v:,.0f}".replace(",", " ") for v in df_m27_chart["Prevision_2027_hl"]],
+                text=[f"{v:,.0f}".replace(",", " ") for v in y_net_vals],
+                textposition="inside",
+                textfont=dict(color="#051F20", size=11),
+            )
+        )
+        fig_2027.add_trace(
+            go.Bar(
+                x=MOIS_LBL,
+                y=y_rup_vals,
+                name="Ruptures potentielles 2027 (taux 2026)",
+                marker_color="#FB7185",
+                text=[f"{v:,.0f}".replace(",", " ") if v > 0 else "" for v in y_rup_vals],
                 textposition="outside",
-                textfont=dict(color="#F4F7F5"),
+                textfont=dict(color="#FCA5A5", size=11),
                 cliponaxis=False,
             )
         )
-        max_27 = float(df_m27_chart["Prevision_2027_hl"].max()) if not df_m27_chart.empty else 1.0
+        max_27 = max((n + r for n, r in zip(y_net_vals, y_rup_vals)), default=1.0)
         fig_2027.update_layout(
             template="plotly_dark",
             paper_bgcolor="rgba(11, 43, 38, 0.55)",
             plot_bgcolor="rgba(5, 31, 32, 0.72)",
             font=dict(family="Plus Jakarta Sans, sans-serif", color="#F4F7F5"),
-            height=420,
-            margin=dict(t=70, b=45, l=65, r=25),
-            title="Volume mensuel prédit 2027 (périmètre filtré, hl)",
+            barmode="stack",
+            height=440,
+            margin=dict(t=80, b=45, l=65, r=25),
+            title="Prévision mensuelle 2027 : Ventes nettes + Ruptures potentielles (hl)",
             xaxis_title="Mois 2027",
             yaxis=dict(
-                title="Volume prévu (hl)",
+                title="Volume (hl)",
                 range=[0, max_27 * 1.18 if max_27 > 0 else 10],
                 showgrid=True,
                 gridcolor="rgba(142, 182, 155, 0.14)",
             ),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
         fig_2027 = style_plotly_readable(fig_2027)
         st.plotly_chart(fig_2027, use_container_width=True)
 
-    rename_2027 = {f"Prev_2027_{m}": m for m in MOIS_LBL}
-    cols_2027_disp = ["nom agence", "Article", "Format", "SARR_NC_hl_m"] + prev_cols + ["Baseline_2027_NC_hl"]
-    df_2027_disp = (
-        df_view[cols_2027_disp]
-        .rename(columns={**rename_2027, "Baseline_2027_NC_hl": "Total_2027_hl"})
-        .sort_values("Total_2027_hl", ascending=False)
+    active_m_cols = net_cols if simuler_rup_2027 else nc_cols
+    rename_2027 = {col: m for col, m in zip(active_m_cols, MOIS_LBL)}
+
+    df_2027_disp = df_27[
+        ["nom agence", "Article", "Format", "SARR_NC_hl_m", "Tx_Rupture_%"]
+        + active_m_cols
+        + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl"]
+    ].copy()
+
+    df_2027_disp["Prev_2027_Retenue_hl"] = (
+        df_2027_disp["Prev_2027_Contrainte_hl"] if simuler_rup_2027 else df_2027_disp["Baseline_2027_NC_hl"]
     )
+    df_2027_disp["2027_vs_2026_hl"] = df_2027_disp["Prev_2027_Retenue_hl"] - df_2027_disp["Vol_2026_hl"]
+    df_2027_disp["2027_vs_2026_%"] = np.where(
+        df_2027_disp["Vol_2026_hl"] > 0,
+        (df_2027_disp["Prev_2027_Retenue_hl"] / df_2027_disp["Vol_2026_hl"] - 1.0) * 100.0,
+        np.nan,
+    )
+    df_2027_disp.drop(columns=["Prev_2027_Retenue_hl"], inplace=True)
+
+    df_2027_disp = df_2027_disp.rename(
+        columns={
+            **rename_2027,
+            "Baseline_2027_NC_hl": "Total_2027_NC_hl",
+            "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
+        }
+    ).sort_values("Total_2027_Net_hl" if simuler_rup_2027 else "Total_2027_NC_hl", ascending=False)
+
     render_sop_table(df_2027_disp, max_rows=500)
+
+    buf_2027 = io.BytesIO()
+    with pd.ExcelWriter(buf_2027, engine="openpyxl") as writer_27:
+        df_2027_disp.to_excel(writer_27, sheet_name="Previsions_2027", index=False)
+    st.download_button(
+        label="📥 Télécharger ce tableau Prévisions 2027 (.xlsx)",
+        data=buf_2027.getvalue(),
+        file_name="Previsions_2027_Mois_Agence_SKU.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        key="dl_tab27_xlsx",
+    )
 
 with tab4:
     st.subheader("Consolidation par Format & Export Excel")
     fmt_tbl = (
-        df_view.groupby("Format")[["Vtes A hecto", "PV sem", "Rup Hl", "Baseline_2027_NC_hl", "Ajustement_2027_hl"]]
+        df_view.groupby("Format")[
+            ["Vtes A hecto", "PV sem", "Rup Hl", "Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Ajustement_2027_hl"]
+        ]
         .sum()
         .reset_index()
     )
@@ -1248,12 +1382,16 @@ with tab4:
     df_coefs_export = pd.DataFrame(coef_rows)
 
     cols_2027_export = (
-        ["ag_code", "nom agence", "sku_code", "Article", "Format", "Actif_3M", "SARR_NC_hl_m"]
-        + [f"Prev_2027_{m}" for m in MOIS_LBL]
-        + ["Baseline_2027_NC_hl", "Source_Saisonnalite", "Action_SOP"]
+        ["ag_code", "nom agence", "sku_code", "Article", "Format", "Actif_3M", "SARR_NC_hl_m", "Tx_Rupture_%"]
+        + [f"Net_2027_{m}" for m in MOIS_LBL]
+        + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl", "Source_Saisonnalite", "Action_SOP"]
     )
     df_2027_export = df_res[cols_2027_export].rename(
-        columns={**{f"Prev_2027_{m}": m for m in MOIS_LBL}, "Baseline_2027_NC_hl": "Total_2027_hl"}
+        columns={
+            **{f"Net_2027_{m}": f"{m}_Net" for m in MOIS_LBL},
+            "Baseline_2027_NC_hl": "Total_2027_NC_hl",
+            "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
+        }
     )
 
     buf = io.BytesIO()
