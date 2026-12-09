@@ -28,8 +28,8 @@ st.markdown(
             --border-accent: rgba(190, 242, 100, 0.50);
             --text-light: #FFFFFF;
             --text-soft: #E6F2EC;
-            --text-dark: #062120;
-            --text-dark-muted: #173A37;
+            --text-dark: #000000;
+            --text-dark-muted: #000000;
             --accent-mint: #6EE7B7;
             --accent-lime: #BEF264;
             --accent-teal: #14B8A6;
@@ -79,23 +79,37 @@ st.markdown(
             color: var(--text-light) !important;
         }
 
-        /* Zones claires : toujours une police foncée (#062120) */
+        /* Zones claires : texte en noir (#000000) pour une lisibilité maximale */
+        [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"],
+        [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] small,
+        [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] span,
+        [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] div,
+        [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] p,
         [data-testid="stFileUploaderDropzone"],
-        [data-testid="stFileUploaderDropzone"] *,
-        [data-testid="stFileUploaderDropzone"] button,
+        [data-testid="stFileUploaderDropzone"] small,
+        [data-testid="stFileUploaderDropzone"] span,
+        [data-testid="stFileUploaderDropzone"] div,
+        [data-testid="stFileUploaderDropzone"] p,
         [data-baseweb="popover"] *,
         [role="listbox"] *,
         [role="option"] *,
         ul[data-testid="stSelectboxVirtualDropdown"] *,
         .stDateInput input,
         .stTimeInput input {
-            color: var(--text-dark) !important;
+            color: #000000 !important;
         }
 
         [data-testid="stFileUploaderDropzone"] {
             background-color: #EAF4EE !important;
             border: 1.5px dashed #147A68 !important;
             border-radius: 14px !important;
+        }
+
+        [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] small,
+        [data-testid="stFileUploaderDropzone"] small {
+            color: #000000 !important;
+            font-weight: 600 !important;
+            opacity: 1 !important;
         }
 
         /* Suppression de l'icône/texte 'upload' qui chevauchait le bouton dans la dropzone */
@@ -105,12 +119,10 @@ st.markdown(
             display: none !important;
         }
 
-        [data-testid="stFileUploaderDropzone"] small,
-        [data-testid="stFileUploaderDropzone"] span {
-            color: var(--text-dark-muted) !important;
-        }
-
-        [data-testid="stFileUploaderDropzone"] button {
+        [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button,
+        [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button *,
+        [data-testid="stFileUploaderDropzone"] button,
+        [data-testid="stFileUploaderDropzone"] button * {
             background-color: #092927 !important;
             color: #FFFFFF !important;
             border: 1px solid #092927 !important;
@@ -755,7 +767,7 @@ st.markdown(
     """
     <div class="sop-hero">
         <div class="sop-eyebrow">● Outil S&OP</div>
-        <h1 class="sop-hero-title">Pilotage des volumes.</h1>
+        <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
         <p class="sop-hero-sub">
             Méthodologie SARR (Seasonally Adjusted Run Rate)
         </p>
