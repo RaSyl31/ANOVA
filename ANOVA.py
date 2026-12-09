@@ -653,7 +653,7 @@ def compute_2026_coefficients(d35: pd.DataFrame, d_dec: pd.DataFrame, d_dp: pd.D
     sku_w = d35.groupby(["sku_code", "w_num"])[["Vtes A hecto", "PV sem"]].sum().reset_index()
     sku_m = sku_w.merge(w_weights, on="w_num", how="inner")
     sku_m["vol_m"] = np.where(
-        sku_m["month"] <= 10,
+        (sku_m["month"] <= 10) | (sku_m["Vtes A hecto"] > 0),
         sku_m["Vtes A hecto"] * sku_m["weight"],
         sku_m["PV sem"] * sku_m["weight"],
     )
@@ -798,7 +798,7 @@ def load_and_prepare_data(
     bytes_dp_nov_dec: bytes | None,
     holidays_2027_iso: tuple[str, ...],
     use_dp_as_real_nov_dec: bool = False,
-    cutoff_week: int = 48,
+    cutoff_week: int = 49,
     exclude_2025_seasonality: bool = True,
     use_2026_coeffs_for_sarr: bool = True,
     apply_market_growth: bool = True,
@@ -899,14 +899,9 @@ def load_and_prepare_data(
         active_skus = active_skus.union(set(d_dp["Article"].unique()))
 
     d35_cut = d35[d35["w_num"] <= cutoff_week].copy()
+    w_weights = build_2026_jan_nov_week_weights()
 
-    # Dernière semaine réellement réalisée dans le fichier 2 (Jan–Oct = S44)
-    real_weeks = d35_cut.loc[d35_cut["Vtes A hecto"] > 0, "w_num"]
-    last_real_w = int(real_weeks.max()) if not real_weeks.empty else min(cutoff_week, 44)
-    months_realized = min(12, max(1, round(last_real_w / (52.0 / 12.0))))
-    d35_real = d35_cut[d35_cut["w_num"] <= last_real_w].copy()
-
-    # --- E. Ruptures hebdomadaires 2026 (Jan–Oct) ---
+    # --- E. Ruptures hebdomadaires 2026 ---
     df36 = pd.read_excel(io.BytesIO(bytes_rup))
     df36.columns = df36.columns.astype(str).str.strip()
     d36 = df36[
@@ -921,38 +916,60 @@ def load_and_prepare_data(
     d36["ag_code"] = extract_code(d36["Agence"])
     d36["sku_code"] = extract_code(d36["Produit"])
     d36["Rup Hl"] = pd.to_numeric(d36["Rup Hl"], errors="coerce").fillna(0.0)
-    d36_real = d36[d36["w_num"] <= last_real_w].copy()
+    d36_cut = d36[d36["w_num"] <= cutoff_week].copy()
 
-    # --- F. Agrégation Jan–Oct + Réalisé Nov & Déc + Demand Plan Nov & Déc ---
-    pairs_sales = (
-        d35_real.groupby(["ag_code", "nom agence", "sku_code", "Article"])[
-            ["Vtes A hecto", "PV sem"]
-        ]
+    # --- F. Agrégation sans double comptage : Jan–Oct + Nov (F2) + Déc (F4) / DP (F5) ---
+    pair_w = (
+        d35_cut.groupby(["ag_code", "nom agence", "sku_code", "Article", "w_num"])[["Vtes A hecto", "PV sem"]]
         .sum()
         .reset_index()
     )
-    pairs_rup = (
-        d36_real.groupby(["ag_code", "sku_code"])["Rup Hl"].sum().reset_index()
-    )
-
-    # Réalisé Nov 2026 (issu de PV sem du fichier 2 pour le mois 11)
-    w_weights = build_2026_jan_nov_week_weights()
-    pair_w = d35.groupby(["ag_code", "sku_code", "w_num"])[["Vtes A hecto", "PV sem"]].sum().reset_index()
     pair_m = pair_w.merge(w_weights, on="w_num", how="inner")
-    real_nov_df = (
-        pair_m[pair_m["month"] == 11]
-        .assign(Real_Nov_hl=lambda x: x["PV sem"] * x["weight"])
-        .groupby(["ag_code", "sku_code"], as_index=False)["Real_Nov_hl"]
+
+    jan_oct_m = pair_m[pair_m["month"] <= 10].copy()
+    jan_oct_m["Real_JanOct_w"] = jan_oct_m["Vtes A hecto"] * jan_oct_m["weight"]
+    jan_oct_m["PV_JanOct_w"] = jan_oct_m["PV sem"] * jan_oct_m["weight"]
+    pairs_jan_oct = (
+        jan_oct_m.groupby(["ag_code", "nom agence", "sku_code", "Article"], as_index=False)[
+            ["Real_JanOct_w", "PV_JanOct_w"]
+        ]
         .sum()
+        .rename(columns={"Real_JanOct_w": "Real_JanOct_hl", "PV_JanOct_w": "PV_JanOct_hl"})
     )
 
-    # Réalisé Déc 2026 (issu de PV sem du fichier 4)
+    nov_m = pair_m[pair_m["month"] == 11].copy()
+    nov_m["Real_Nov_w"] = nov_m["Vtes A hecto"] * nov_m["weight"]
+    nov_m["PV_Nov_w"] = nov_m["PV sem"] * nov_m["weight"]
+    real_nov_df = (
+        nov_m.groupby(["ag_code", "sku_code"], as_index=False)[["Real_Nov_w", "PV_Nov_w"]]
+        .sum()
+        .rename(columns={"Real_Nov_w": "Real_Nov_hl", "PV_Nov_w": "PV_Nov_hl"})
+    )
+
+    rup_w = d36_cut.groupby(["ag_code", "sku_code", "w_num"], as_index=False)["Rup Hl"].sum()
+    rup_m = rup_w.merge(w_weights, on="w_num", how="inner")
+    rup_m["Rup_w"] = rup_m["Rup Hl"] * rup_m["weight"]
+    rup_jan_oct_df = (
+        rup_m[rup_m["month"] <= 10]
+        .groupby(["ag_code", "sku_code"], as_index=False)["Rup_w"]
+        .sum()
+        .rename(columns={"Rup_w": "Rup_JanOct_hl"})
+    )
+    rup_jan_nov_df = (
+        rup_m[rup_m["month"] <= 11]
+        .groupby(["ag_code", "sku_code"], as_index=False)["Rup_w"]
+        .sum()
+        .rename(columns={"Rup_w": "Rup_JanNov_hl"})
+    )
+
+    # Réalisé / Prév Déc 2026 (issu de PV sem du fichier 4)
     real_dec_df = (
         d_dec.groupby(["ag_code", "sku_code"], as_index=False)
         .agg(Real_Dec_hl=("PV sem", "sum"), nom_ag_dec=("nom agence", "first"), art_dec=("Article", "first"))
     )
 
-    df_res = pairs_sales.merge(pairs_rup, on=["ag_code", "sku_code"], how="left")
+    df_res = pairs_jan_oct.merge(rup_jan_oct_df, on=["ag_code", "sku_code"], how="left")
+    df_res = df_res.merge(rup_jan_nov_df, on=["ag_code", "sku_code"], how="left")
     df_res = df_res.merge(real_nov_df, on=["ag_code", "sku_code"], how="outer")
     df_res = df_res.merge(real_dec_df, on=["ag_code", "sku_code"], how="outer")
     df_res["nom agence"] = df_res["nom agence"].fillna(df_res["nom_ag_dec"])
@@ -987,13 +1004,15 @@ def load_and_prepare_data(
         df_res["DP_Nov_hl"] = 0.0
         df_res["DP_Dec_hl"] = 0.0
 
-    # Compléter nom agence / Article si un couple n'était que dans real_nov_df
     ag_ref = d35.drop_duplicates("ag_code").set_index("ag_code")["nom agence"].to_dict()
     art_ref = d35.drop_duplicates("sku_code").set_index("sku_code")["Article"].to_dict()
     df_res["nom agence"] = df_res["nom agence"].fillna(df_res["ag_code"].map(ag_ref)).fillna(df_res["ag_code"])
     df_res["Article"] = df_res["Article"].fillna(df_res["sku_code"].map(art_ref)).fillna(df_res["sku_code"])
 
-    for col_z in ("Vtes A hecto", "PV sem", "Rup Hl", "Real_Nov_hl", "Real_Dec_hl", "DP_Nov_hl", "DP_Dec_hl"):
+    for col_z in (
+        "Real_JanOct_hl", "PV_JanOct_hl", "Rup_JanOct_hl", "Rup_JanNov_hl",
+        "Real_Nov_hl", "PV_Nov_hl", "Real_Dec_hl", "DP_Nov_hl", "DP_Dec_hl",
+    ):
         df_res[col_z] = df_res[col_z].fillna(0.0)
 
     df_res["Actif_3M"] = df_res["Article"].isin(active_skus)
@@ -1017,59 +1036,52 @@ def load_and_prepare_data(
     coeff_matrix = np.vstack(resolved.map(lambda t: t[0]).to_numpy()) if not df_res.empty else np.empty((0, 12))
     src_series = resolved.map(lambda t: t[1])
 
-    real_ytd = df_res["Vtes A hecto"].to_numpy(dtype=float)
-    pv_ytd = df_res["PV sem"].to_numpy(dtype=float)
-    rup_ytd = df_res["Rup Hl"].to_numpy(dtype=float)
+    real_jan_oct = df_res["Real_JanOct_hl"].to_numpy(dtype=float)
+    pv_jan_oct = df_res["PV_JanOct_hl"].to_numpy(dtype=float)
+    rup_jan_oct = df_res["Rup_JanOct_hl"].to_numpy(dtype=float)
+    rup_jan_nov = df_res["Rup_JanNov_hl"].to_numpy(dtype=float)
 
-    real_nov_f4 = df_res["Real_Nov_hl"].to_numpy(dtype=float)
+    real_nov_f2 = df_res["Real_Nov_hl"].to_numpy(dtype=float)
+    pv_nov_f2 = df_res["PV_Nov_hl"].to_numpy(dtype=float)
     real_dec_f4 = df_res["Real_Dec_hl"].to_numpy(dtype=float)
     dp_nov = df_res["DP_Nov_hl"].to_numpy(dtype=float)
     dp_dec = df_res["DP_Dec_hl"].to_numpy(dtype=float)
 
+    sum_c_base = coeff_matrix[:, :12].sum(axis=1) if not df_res.empty else np.array([])
+
     if has_dp and use_dp_as_real_nov_dec:
-        # Option 2 : Le 5e fichier (Demand Plan Nov & Déc) est pris comme le réalisé Nov & Déc 2026
+        # Option 2 : Le 5e fichier (Demand Plan Nov & Déc) est pris comme réalisé Nov & Déc 2026
         real_nov_sel = dp_nov
         real_dec_sel = dp_dec
-        rup_nov = np.zeros_like(real_ytd)
-        rup_dec = np.zeros_like(real_ytd)
-        real_2026_full = real_ytd + real_nov_sel + real_dec_sel
-        rup_2026_full = rup_ytd
-        pv_2026_full = pv_ytd + dp_nov + dp_dec
-        dem_nc_full = real_2026_full + rup_2026_full
-        tx_rup_ratio = np.where(dem_nc_full > 0, rup_2026_full / dem_nc_full, 0.0)
-        sum_c_base = coeff_matrix[:, :12].sum(axis=1) if not df_res.empty else np.array([])
-        sarr_contraint_m = np.where(sum_c_base > 0, real_2026_full / sum_c_base, 0.0)
-        sarr_nc_m = np.where(sum_c_base > 0, dem_nc_full / sum_c_base, 0.0)
-        pv_annualise_2026 = pv_2026_full
+        rup_nov = np.zeros_like(real_jan_oct)
+        rup_dec = np.zeros_like(real_jan_oct)
+        real_2026_full = real_jan_oct + real_nov_sel + real_dec_sel
+        rup_2026_full = rup_jan_nov
+        pv_2026_full = pv_jan_oct + dp_nov + dp_dec
     elif has_dp:
-        # Option 1 : Les fichiers 2 & 4 sont le réalisé Nov/Déc, et l'écart avec le Demand Plan (fichier 5) = ruptures
-        real_nov_sel = real_nov_f4
+        # Option 1 : Réalisé à fin novembre (Fichier 2) + Prév Décembre (Fichier 4), écart vs Fichier 5 = ruptures
+        real_nov_sel = real_nov_f2
         real_dec_sel = real_dec_f4
         rup_nov = np.maximum(0.0, dp_nov - real_nov_sel)
         rup_dec = np.maximum(0.0, dp_dec - real_dec_sel)
-        real_2026_full = real_ytd + real_nov_sel + real_dec_sel
-        rup_2026_full = rup_ytd + rup_nov + rup_dec
-        pv_2026_full = pv_ytd + dp_nov + dp_dec
-        dem_nc_full = real_2026_full + rup_2026_full
-        tx_rup_ratio = np.where(dem_nc_full > 0, rup_2026_full / dem_nc_full, 0.0)
-        sum_c_base = coeff_matrix[:, :12].sum(axis=1) if not df_res.empty else np.array([])
-        sarr_contraint_m = np.where(sum_c_base > 0, real_2026_full / sum_c_base, 0.0)
-        sarr_nc_m = np.where(sum_c_base > 0, dem_nc_full / sum_c_base, 0.0)
-        pv_annualise_2026 = pv_2026_full
+        real_2026_full = real_jan_oct + real_nov_sel + real_dec_sel
+        rup_2026_full = rup_jan_oct + rup_nov + rup_dec
+        pv_2026_full = pv_jan_oct + dp_nov + dp_dec
     else:
-        real_nov_sel = real_nov_f4
+        # Sans fichier 5 : Réalisé à fin novembre (Fichier 2) + Prév Décembre (Fichier 4)
+        real_nov_sel = real_nov_f2
         real_dec_sel = real_dec_f4
-        rup_nov = np.zeros_like(real_ytd)
-        rup_dec = np.zeros_like(real_ytd)
-        dem_nc_ytd = real_ytd + rup_ytd
-        tx_rup_ratio = np.where(dem_nc_ytd > 0, rup_ytd / dem_nc_ytd, 0.0)
-        sum_c_ytd = coeff_matrix[:, :months_realized].sum(axis=1) if not df_res.empty else np.array([])
-        sarr_contraint_m = np.where(sum_c_ytd > 0, real_ytd / sum_c_ytd, 0.0)
-        sarr_nc_m = np.where(sum_c_ytd > 0, dem_nc_ytd / sum_c_ytd, 0.0)
-        real_2026_full = real_ytd + real_nov_sel + real_dec_sel
-        rup_2026_full = rup_ytd
-        dem_nc_full = real_2026_full + rup_2026_full
-        pv_annualise_2026 = np.where(sum_c_ytd > 0, (pv_ytd / sum_c_ytd) * 12.0, 0.0)
+        rup_nov = np.zeros_like(real_jan_oct)
+        rup_dec = np.zeros_like(real_jan_oct)
+        real_2026_full = real_jan_oct + real_nov_sel + real_dec_sel
+        rup_2026_full = rup_jan_nov
+        pv_2026_full = pv_jan_oct + pv_nov_f2 + real_dec_f4
+
+    dem_nc_full = real_2026_full + rup_2026_full
+    tx_rup_ratio = np.where(dem_nc_full > 0, rup_2026_full / dem_nc_full, 0.0)
+    sarr_contraint_m = np.where(sum_c_base > 0, real_2026_full / sum_c_base, 0.0)
+    sarr_nc_m = np.where(sum_c_base > 0, dem_nc_full / sum_c_base, 0.0)
+    pv_annualise_2026 = pv_2026_full
 
     df_res["Real_Nov_Sel_hl"] = real_nov_sel
     df_res["Real_Dec_Sel_hl"] = real_dec_sel
@@ -1080,12 +1092,8 @@ def load_and_prepare_data(
     df_res["Demande_NC_hl"] = dem_nc_full
     df_res["Tx_Rupture_%"] = tx_rup_ratio * 100.0
 
-    if has_dp:
-        df_res["Ecart_PV_hl"] = real_2026_full - pv_2026_full
-        df_res["Ecart_PV_%"] = np.where(pv_2026_full > 0, (real_2026_full / pv_2026_full - 1.0) * 100.0, np.nan)
-    else:
-        df_res["Ecart_PV_hl"] = real_ytd - pv_ytd
-        df_res["Ecart_PV_%"] = np.where(pv_ytd > 0, (real_ytd / pv_ytd - 1.0) * 100.0, np.nan)
+    df_res["Ecart_PV_hl"] = real_2026_full - pv_2026_full
+    df_res["Ecart_PV_%"] = np.where(pv_2026_full > 0, (real_2026_full / pv_2026_full - 1.0) * 100.0, np.nan)
 
     df_res["SARR_Contraint_hl_m"] = sarr_contraint_m
     df_res["SARR_NC_hl_m"] = sarr_nc_m
@@ -1286,7 +1294,7 @@ with st.sidebar:
     use_dp_as_real = real_nov_dec_choice.startswith("2")
 
     st.header("2. Paramètres SARR")
-    cutoff_week = st.slider("Semaine d'arrêté 2026 (S48 = fin nov.)", 40, 52, 48)
+    cutoff_week = st.slider("Semaine d'arrêté 2026 (S49 = fin nov.)", 40, 52, 49)
     excl_2025 = st.checkbox("Exclure 2025 des coefficients saisonniers historiques", value=True)
     coeff_mode = st.radio(
         "Coefficients utilisés pour le moteur SARR",
@@ -1540,7 +1548,7 @@ with tab2:
         sku_codes_sel = set(df_pair_scope["sku_code"].unique())
 
         d35_sub = d35[d35["ag_code"].isin(ag_codes_sel) & d35["sku_code"].isin(sku_codes_sel)].copy()
-        d35_sub["Real_w"] = np.where(d35_sub["w_num"] <= 44, d35_sub["Vtes A hecto"], d35_sub["PV sem"])
+        d35_sub["Real_w"] = np.where(d35_sub["Vtes A hecto"] > 0, d35_sub["Vtes A hecto"], d35_sub["PV sem"])
         w_real_jan_nov = d35_sub.groupby("w_num")[["Real_w", "PV sem"]].sum().reset_index()
 
         w_real_dec = (
@@ -1997,7 +2005,7 @@ with tab3:
                 )
             else:
                 d35_27 = d35[d35["ag_code"].isin(ag_codes_27) & d35["sku_code"].isin(sku_codes_27)].copy()
-                d35_27["Real_26_w"] = np.where(d35_27["w_num"] <= 44, d35_27["Vtes A hecto"], d35_27["PV sem"])
+                d35_27["Real_26_w"] = np.where(d35_27["Vtes A hecto"] > 0, d35_27["Vtes A hecto"], d35_27["PV sem"])
                 r_jan_nov = d35_27.groupby("w_num", as_index=False)["Real_26_w"].sum()
                 d_dec_27 = d_dec[d_dec["ag_code"].isin(ag_codes_27) & d_dec["sku_code"].isin(sku_codes_27)].copy()
                 r_dec = d_dec_27.groupby("w_num", as_index=False)["PV sem"].sum().rename(columns={"PV sem": "Real_26_w"})
