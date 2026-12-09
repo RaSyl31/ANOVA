@@ -146,7 +146,8 @@ st.markdown(
         [data-baseweb="select"] > div,
         [data-baseweb="input"] > div,
         .stNumberInput input,
-        .stTextInput input {
+        .stTextInput input,
+        .stTextArea textarea {
             background-color: #092927 !important;
             color: var(--text-light) !important;
             border-color: var(--border-subtle) !important;
@@ -393,7 +394,114 @@ COLOR_MAP_SOP = {
 
 
 # ==============================================================================
-# 1. FONCTIONS DE CHARGEMENT & NETTOYAGE DES DONNÉES
+# 1. FONCTIONS CALENDAIRES (JOURS TRAVAILLÉS LUN→SAM & FÉRIÉS 2027)
+# ==============================================================================
+
+def compute_easter_date(year: int) -> datetime.date:
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return datetime.date(year, month, day)
+
+
+def get_default_holidays_2027() -> list[str]:
+    easter = compute_easter_date(2027)
+    lundi_paques = easter + datetime.timedelta(days=1)
+    ascension = easter + datetime.timedelta(days=39)
+    lundi_pentecote = easter + datetime.timedelta(days=50)
+    fixed = [
+        datetime.date(2027, 1, 1),   # Jour de l'An
+        datetime.date(2027, 3, 8),   # Journée des droits des femmes
+        datetime.date(2027, 3, 29),  # Martyrs 1947
+        datetime.date(2027, 5, 1),   # Fête du Travail
+        datetime.date(2027, 6, 26),  # Fête Nationale
+        datetime.date(2027, 8, 15),  # Assomption
+        datetime.date(2027, 11, 1),  # Toussaint
+        datetime.date(2027, 12, 25), # Noël
+    ]
+    all_dates = sorted(set(fixed + [lundi_paques, ascension, lundi_pentecote]))
+    return [d.isoformat() for d in all_dates]
+
+
+def parse_holidays_text(raw_text: str) -> tuple[str, ...]:
+    valid = []
+    for token in re.split(r"[\s,;]+", raw_text.strip()):
+        if not token:
+            continue
+        try:
+            dt = datetime.date.fromisoformat(token)
+            valid.append(dt.isoformat())
+        except ValueError:
+            continue
+    return tuple(sorted(set(valid)))
+
+
+def build_2027_worked_days_weights(holidays_iso: tuple[str, ...]):
+    """
+    Répartit chaque mois 2027 sur les semaines 2027 au prorata des jours travaillés :
+    Lundi -> Samedi (weekday < 6), hors jours fériés.
+    """
+    holidays_set = {datetime.date.fromisoformat(s) for s in holidays_iso}
+    rows = []
+    dt = datetime.date(2027, 1, 1)
+    while dt <= datetime.date(2027, 12, 31):
+        iso_y, iso_w, _ = dt.isocalendar()
+        if iso_y == 2026:
+            week_order = 0
+            week_label = "S00-2027"
+        else:
+            week_order = int(iso_w)
+            week_label = f"S{iso_w:02d}-2027"
+        is_worked = 1 if (dt.weekday() < 6 and dt not in holidays_set) else 0
+        is_holiday = 1 if (dt.weekday() < 6 and dt in holidays_set) else 0
+        rows.append({
+            "date": dt,
+            "month": dt.month,
+            "week_order": week_order,
+            "week_label": week_label,
+            "is_worked": is_worked,
+            "is_holiday": is_holiday,
+        })
+        dt += datetime.timedelta(days=1)
+
+    cal = pd.DataFrame(rows)
+    wm = cal.groupby(["week_order", "week_label", "month"], as_index=False)["is_worked"].sum()
+    m_tot = cal.groupby("month", as_index=False)["is_worked"].sum().rename(columns={"is_worked": "month_worked"})
+    wm = wm.merge(m_tot, on="month")
+    wm["weight"] = np.where(wm["month_worked"] > 0, wm["is_worked"] / wm["month_worked"], 0.0)
+
+    week_meta = (
+        cal.groupby(["week_order", "week_label"], as_index=False)
+        .agg(
+            Debut=("date", "min"),
+            Fin=("date", "max"),
+            Jours_Travailles=("is_worked", "sum"),
+            Jours_Feries=("is_holiday", "sum"),
+        )
+        .sort_values("week_order")
+    )
+
+    week_labels = week_meta["week_label"].tolist()
+    pivot_w = wm.pivot(index="month", columns="week_label", values="weight").fillna(0.0)
+    pivot_w = pivot_w.reindex(index=range(1, 13), columns=week_labels, fill_value=0.0)
+    W_mat = pivot_w.to_numpy(dtype=float)
+
+    return week_labels, W_mat, week_meta
+
+
+# ==============================================================================
+# 2. FONCTIONS DE CHARGEMENT & NETTOYAGE DES DONNÉES
 # ==============================================================================
 
 def extract_code(series: pd.Series) -> pd.Series:
@@ -519,41 +627,51 @@ def compute_2026_coefficients(d35: pd.DataFrame, d_dec: pd.DataFrame):
 def compute_market_growth_2027(
     dh: pd.DataFrame,
     m_cols: list[str],
-    vol_2026_total: float,
+    df_2026_pairs: pd.DataFrame,
     exclude_2025: bool,
     apply_growth: bool,
     min_growth_pct: float,
 ) -> dict:
     """
-    Calcule la hausse du marché pour 2027 à partir de la moyenne des variations annuelles
-    des années précédentes, en garantissant un marché toujours à la hausse.
+    Calcule la hausse marché 2027 à partir des évolutions individuelles (SKU × Agence)
+    à périmètre comparable (couples actifs sur les deux années comparées), pondérées par le volume.
+    Le marché reste toujours orienté à la hausse.
     """
     years_present = sorted({str(c).split()[0] for c in m_cols})
-    annual_totals = {}
+    pair_hist = pd.DataFrame(index=pd.MultiIndex.from_tuples([], names=["ag_code", "sku_code"]))
+
+    year_series = {}
     for y in years_present:
         if exclude_2025 and y == "2025":
             continue
         cols_y = [c for c in m_cols if str(c).startswith(f"{y} ")]
         if len(cols_y) >= 10:
-            tot_y = float(dh[cols_y].sum().sum())
-            if tot_y > 0:
-                annual_totals[int(y)] = tot_y
+            s_y = dh.groupby(["ag_code", "sku_code"])[cols_y].sum().sum(axis=1)
+            year_series[int(y)] = s_y
 
-    if vol_2026_total > 0:
-        annual_totals[2026] = float(vol_2026_total)
+    if not df_2026_pairs.empty:
+        year_series[2026] = df_2026_pairs.set_index(["ag_code", "sku_code"])["Vol_2026_hl"]
 
-    sorted_years = sorted(annual_totals.keys())
+    if year_series:
+        pair_hist = pd.DataFrame(year_series).fillna(0.0)
+
+    sorted_years = sorted(pair_hist.columns.tolist())
     yoy_details = []
     yoy_rates = []
+
     for y_prev, y_curr in zip(sorted_years[:-1], sorted_years[1:]):
-        v_prev = annual_totals[y_prev]
-        v_curr = annual_totals[y_curr]
+        v_prev = pair_hist[y_prev].to_numpy(dtype=float)
+        v_curr = pair_hist[y_curr].to_numpy(dtype=float)
         gap = y_curr - y_prev
-        if v_prev > 0 and gap >= 1:
-            rate = (v_curr / v_prev) ** (1.0 / gap) - 1.0
-            yoy_rates.append(rate)
+        mask = (v_prev >= 10.0) & (v_curr > 0.0)
+        if np.any(mask) and gap >= 1:
+            vp = v_prev[mask]
+            vc = v_curr[mask]
+            pair_rates = np.clip((vc / vp) ** (1.0 / gap) - 1.0, -0.50, 0.50)
+            weighted_rate = float(np.sum(vp * pair_rates) / np.sum(vp))
+            yoy_rates.append(weighted_rate)
             label = f"{y_prev}→{y_curr}" if gap == 1 else f"{y_prev}→{y_curr} (annualisé)"
-            yoy_details.append({"periode": label, "taux": rate})
+            yoy_details.append({"periode": label, "taux": weighted_rate, "nb_couples": int(mask.sum())})
 
     raw_mean_yoy = float(np.mean(yoy_rates)) if yoy_rates else (min_growth_pct / 100.0)
     min_floor = float(min_growth_pct) / 100.0
@@ -567,7 +685,6 @@ def compute_market_growth_2027(
         applied_rate = max(float(np.mean(pos_rates)), min_floor) if pos_rates else min_floor
 
     return {
-        "annual_totals": annual_totals,
         "yoy_details": yoy_details,
         "raw_mean_yoy": raw_mean_yoy,
         "applied_rate": applied_rate,
@@ -580,6 +697,7 @@ def load_and_prepare_data(
     bytes_2026: bytes,
     bytes_rup: bytes,
     bytes_dec_pv: bytes,
+    holidays_2027_iso: tuple[str, ...],
     cutoff_week: int = 48,
     exclude_2025_seasonality: bool = True,
     use_2026_coeffs_for_sarr: bool = True,
@@ -714,11 +832,11 @@ def load_and_prepare_data(
     df_res["Actif_3M"] = df_res["Article"].isin(active_skus)
     df_res["Format"] = df_res["Article"].apply(classify_format)
 
-    # --- F. Hausse marché 2027 (moyenne des variations annuelles précédentes, toujours > 0) ---
+    # --- F. Hausse marché 2027 calculée sur les évolutions SKU × Agence ---
     market_growth_info = compute_market_growth_2027(
         dh=dh,
         m_cols=m_cols,
-        vol_2026_total=float(df_res["Vol_2026_hl"].sum()),
+        df_2026_pairs=df_res[["ag_code", "sku_code", "Vol_2026_hl"]],
         exclude_2025=exclude_2025_seasonality,
         apply_growth=apply_market_growth,
         min_growth_pct=min_market_growth_pct,
@@ -763,7 +881,6 @@ def load_and_prepare_data(
     df_res["Proj_Dec_NC_hl"] = df_res["SARR_NC_hl_m"] * c_dec
     df_res["PV_Annualise_2026_hl"] = np.where(sum_c_ytd > 0, (pv / sum_c_ytd) * 12.0, 0.0)
 
-    # Prévisions 2027 intégrant la hausse marché retenue
     df_res["Baseline_2027_NC_hl"] = df_res["SARR_NC_hl_m"] * 12.0 * growth_factor_2027
     df_res["Rupture_2027_hl"] = df_res["Baseline_2027_NC_hl"] * tx_rup_ratio
     df_res["Prev_2027_Contrainte_hl"] = df_res["Baseline_2027_NC_hl"] - df_res["Rupture_2027_hl"]
@@ -775,7 +892,7 @@ def load_and_prepare_data(
     )
     df_res["Source_Saisonnalite"] = src_series
 
-    # --- G. Prévisions mensuelles complètes 2027 (NC, Ruptures estimées, Net contraint) ---
+    # --- G. Prévisions mensuelles 2027 ---
     sarr_nc_2027_arr = (df_res["SARR_NC_hl_m"].to_numpy(dtype=float) * growth_factor_2027)[:, None]
     pred_2027_nc_m = sarr_nc_2027_arr * coeff_matrix if not df_res.empty else np.empty((0, 12))
     pred_2027_rup_m = pred_2027_nc_m * tx_rup_ratio[:, None] if not df_res.empty else np.empty((0, 12))
@@ -785,6 +902,17 @@ def load_and_prepare_data(
         df_res[f"Prev_2027_{m_lbl}"] = pred_2027_nc_m[:, i] if not df_res.empty else 0.0
         df_res[f"Rup_2027_{m_lbl}"] = pred_2027_rup_m[:, i] if not df_res.empty else 0.0
         df_res[f"Net_2027_{m_lbl}"] = pred_2027_net_m[:, i] if not df_res.empty else 0.0
+
+    # --- H. Répartition hebdomadaire 2027 (Jours travaillés Lun->Sam hors fériés) ---
+    week_labels, W_mat, week_meta = build_2027_worked_days_weights(holidays_2027_iso)
+    pred_2027_nc_w = pred_2027_nc_m @ W_mat if not df_res.empty else np.empty((0, len(week_labels)))
+    pred_2027_rup_w = pred_2027_rup_m @ W_mat if not df_res.empty else np.empty((0, len(week_labels)))
+    pred_2027_net_w = pred_2027_net_m @ W_mat if not df_res.empty else np.empty((0, len(week_labels)))
+
+    df_w_nc = pd.DataFrame(pred_2027_nc_w, columns=[f"W_NC_{w}" for w in week_labels], index=df_res.index)
+    df_w_rup = pd.DataFrame(pred_2027_rup_w, columns=[f"W_Rup_{w}" for w in week_labels], index=df_res.index)
+    df_w_net = pd.DataFrame(pred_2027_net_w, columns=[f"W_Net_{w}" for w in week_labels], index=df_res.index)
+    df_res = pd.concat([df_res, df_w_nc, df_w_rup, df_w_net], axis=1)
 
     return (
         df_res,
@@ -797,6 +925,8 @@ def load_and_prepare_data(
         nat_coeff_2026,
         sku_coeff_2026_map,
         market_growth_info,
+        week_labels,
+        week_meta,
     )
 
 
@@ -862,7 +992,11 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
                         if ("ecart" in col_l or "ajustement" in col_l or "vs" in col_l)
                         else f"{float(val):.2f}%"
                     )
-                elif any(k in col_l for k in ("hl", "pv", "rup", "vtes", "baseline", "demande", "prev_2027", "2026")) or col in MOIS_LBL:
+                elif (
+                    any(k in col_l for k in ("hl", "pv", "rup", "vtes", "baseline", "demande", "prev_2027", "2026"))
+                    or col in MOIS_LBL
+                    or re.match(r"^S\d{2}-2027$", str(col))
+                ):
                     txt = f"{float(val):,.1f}".replace(",", " ")
                 else:
                     txt = f"{float(val):.3f}"
@@ -889,7 +1023,7 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
 
 
 # ==============================================================================
-# 2. INTERFACE STREAMLIT
+# 3. INTERFACE STREAMLIT
 # ==============================================================================
 
 st.markdown(
@@ -924,7 +1058,7 @@ with st.sidebar:
         index=0,
     )
     apply_mkt_growth = st.checkbox(
-        "Appliquer la hausse marché 2027 (moyenne des variations annuelles)",
+        "Appliquer la hausse marché 2027 (évolutions SKU × Agence)",
         value=True,
     )
     min_mkt_growth_pct = st.number_input(
@@ -935,6 +1069,15 @@ with st.sidebar:
         step=0.5,
     )
     only_active = st.checkbox("Filtrer uniquement les SKU actifs (3 derniers mois)", value=True)
+
+    st.header("3. Calendrier 2027 (Lun → Sam)")
+    holidays_raw = st.text_area(
+        "Jours fériés 2027 (AAAA-MM-JJ)",
+        value="\n".join(get_default_holidays_2027()),
+        height=140,
+        help="Jours travaillés = Lundi à Samedi hors jours fériés listés ici.",
+    )
+    holidays_2027_iso = parse_holidays_text(holidays_raw)
 
 if not (up_hist and up_2026 and up_rup and up_dec_pv):
     st.info(
@@ -959,11 +1102,14 @@ try:
         nat_coeff_2026,
         sku_coeff_2026_map,
         market_growth_info,
+        week_labels_2027,
+        week_meta_2027,
     ) = load_and_prepare_data(
         up_hist.getvalue(),
         up_2026.getvalue(),
         up_rup.getvalue(),
         up_dec_pv.getvalue(),
+        holidays_2027_iso=holidays_2027_iso,
         cutoff_week=cutoff_week,
         exclude_2025_seasonality=excl_2025,
         use_2026_coeffs_for_sarr=use_2026_sarr,
@@ -1020,12 +1166,12 @@ k4.metric(
 k5.metric("Ajustement 2027 net", f"{tot_ajust:+,.0f} hl".replace(",", " "))
 
 # ==============================================================================
-# 3. ONGLETS D'ANALYSE
+# 4. ONGLETS D'ANALYSE
 # ==============================================================================
 tab1, tab2, tab3, tab4 = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
-    "📅 Prévisions 2027 (Mois × Agence × SKU)",
+    "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "🏭 Synthèse Formats & Export 2027",
 ])
 
@@ -1149,7 +1295,6 @@ with tab2:
         ag_codes_sel = set(df_pair_scope["ag_code"].unique())
         sku_codes_sel = set(df_pair_scope["sku_code"].unique())
 
-        # Trajectoire 2026 complète (Jan-Nov + vraies prévisions Décembre)
         w_sales_jan_nov = (
             d35[d35["ag_code"].isin(ag_codes_sel) & d35["sku_code"].isin(sku_codes_sel)]
             .groupby("w_num")[["Vtes A hecto", "PV sem"]]
@@ -1177,47 +1322,60 @@ with tab2:
             .reset_index()
         )
         w_merged = w_sales_all.merge(w_rup, on="w_num", how="left").fillna({"Rup Hl": 0.0})
-        w_real_plot = w_merged[w_merged["w_num"] <= 44]
+        w_real_plot = w_merged[w_merged["w_num"] <= 44].copy()
+
+        # Calcul de l'écart global Réalisé vs Prévision sur la période réalisée (Jan–Oct)
+        real_scope_tot = float(w_real_plot["Vtes A hecto"].sum())
+        pv_scope_tot = float(w_real_plot["PV sem"].sum())
+        ecart_scope_hl = real_scope_tot - pv_scope_tot
+        ecart_scope_pct = ((real_scope_tot / pv_scope_tot) - 1.0) * 100.0 if pv_scope_tot > 0 else np.nan
+
+        z_k1, z_k2, z_k3 = st.columns(3)
+        z_k1.metric("Réalisé Jan–Oct (hl)", f"{real_scope_tot:,.1f}".replace(",", " "))
+        z_k2.metric("Prévision Jan–Oct (hl)", f"{pv_scope_tot:,.1f}".replace(",", " "))
+        z_k3.metric(
+            "Écart Réalisé vs Prévision",
+            f"{ecart_scope_hl:+,.1f} hl".replace(",", " "),
+            f"{ecart_scope_pct:+.2f}%" if pd.notna(ecart_scope_pct) else None,
+        )
+
+        # Infobulle hebdomadaire avec écart en valeur et en %
+        w_real_plot["ecart_hl"] = w_real_plot["Vtes A hecto"] - w_real_plot["PV sem"]
+        w_real_plot["ecart_pct_str"] = np.where(
+            w_real_plot["PV sem"] > 0,
+            ((w_real_plot["Vtes A hecto"] / w_real_plot["PV sem"]) - 1.0) * 100.0,
+            np.nan,
+        )
+        hover_real_custom = [
+            f"{eh:+.1f} hl ({ep:+.1f}%)" if pd.notna(ep) else f"{eh:+.1f} hl (—)"
+            for eh, ep in zip(w_real_plot["ecart_hl"], w_real_plot["ecart_pct_str"])
+        ]
 
         lbl_sku_title = "Tous les SKU" if sku_sel == "Tout" else sku_sel
         lbl_ag_title = "Toutes les Agences" if ag_sel == "Tout" else ag_sel
-
-        max_w_vol = float(
-            max(
-                w_real_plot["Vtes A hecto"].max() if not w_real_plot.empty else 0.0,
-                w_merged["PV sem"].max() if not w_merged.empty else 0.0,
-                w_merged["Rup Hl"].max() if not w_merged.empty else 0.0,
-                1.0,
-            )
-        )
 
         fig_w = go.Figure()
         fig_w.add_trace(
             go.Scatter(
                 x=w_real_plot["w_num"],
                 y=w_real_plot["Vtes A hecto"],
-                mode="lines+markers+text",
+                mode="lines+markers",
                 name="Réalisé Jan–Oct (hl)",
                 line=dict(color="#6EE7B7", width=2.8),
                 marker=dict(size=6, color="#6EE7B7"),
-                text=[f"{v:.0f}" for v in w_real_plot["Vtes A hecto"]],
-                textposition="top center",
-                textfont=dict(color="#6EE7B7", size=10),
-                cliponaxis=False,
+                customdata=hover_real_custom,
+                hovertemplate="<b>S%{x}</b><br>Réalisé : %{y:,.1f} hl<br>Écart vs Prév : %{customdata}<extra></extra>",
             )
         )
         fig_w.add_trace(
             go.Scatter(
                 x=w_merged["w_num"],
                 y=w_merged["PV sem"],
-                mode="lines+markers+text",
+                mode="lines+markers",
                 name="Prévision PV sem (incl. Nov & Déc)",
                 line=dict(color="#BEF264", width=2.2, dash="dot"),
                 marker=dict(size=5, color="#BEF264"),
-                text=[f"{v:.0f}" for v in w_merged["PV sem"]],
-                textposition="bottom center",
-                textfont=dict(color="#BEF264", size=10),
-                cliponaxis=False,
+                hovertemplate="<b>S%{x}</b><br>Prévision : %{y:,.1f} hl<extra></extra>",
             )
         )
         fig_w.add_trace(
@@ -1226,12 +1384,32 @@ with tab2:
                 y=w_merged["Rup Hl"],
                 name="Ruptures (hl)",
                 marker_color="rgba(251, 113, 133, 0.55)",
-                text=[f"{v:.0f}" if v >= 0.5 else "" for v in w_merged["Rup Hl"]],
-                textposition="outside",
-                textfont=dict(color="#FCA5A5", size=10),
-                cliponaxis=False,
+                hovertemplate="<b>S%{x}</b><br>Ruptures : %{y:,.1f} hl<extra></extra>",
             )
         )
+
+        ecart_badge = (
+            f"Écart Réalisé vs Prév : <b>{ecart_scope_hl:+,.1f} hl</b> (<b>{ecart_scope_pct:+.2f}%</b>)"
+            if pd.notna(ecart_scope_pct)
+            else f"Écart Réalisé vs Prév : <b>{ecart_scope_hl:+,.1f} hl</b>"
+        ).replace(",", " ")
+
+        fig_w.add_annotation(
+            xref="paper",
+            yref="paper",
+            x=0.01,
+            y=0.98,
+            xanchor="left",
+            yanchor="top",
+            text=ecart_badge,
+            showarrow=False,
+            font=dict(color="#FFFFFF", size=12),
+            bgcolor="rgba(11, 43, 38, 0.88)",
+            bordercolor="#6EE7B7",
+            borderwidth=1,
+            borderpad=6,
+        )
+
         fig_w.update_layout(
             template="plotly_dark",
             paper_bgcolor="rgba(11, 43, 38, 0.55)",
@@ -1241,18 +1419,12 @@ with tab2:
             margin=dict(t=75, b=50, l=60, r=25),
             title=f"Trajectoire hebdomadaire 2026 (Jan–Déc) — {lbl_sku_title} @ {lbl_ag_title}",
             xaxis=dict(title="Semaine", showgrid=True, gridcolor="rgba(142, 182, 155, 0.14)"),
-            yaxis=dict(
-                title="Volume (hl)",
-                range=[0, max_w_vol * 1.18],
-                showgrid=True,
-                gridcolor="rgba(142, 182, 155, 0.14)",
-            ),
+            yaxis=dict(title="Volume (hl)", showgrid=True, gridcolor="rgba(142, 182, 155, 0.14)"),
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
         fig_w = style_plotly_readable(fig_w)
         st.plotly_chart(fig_w, use_container_width=True)
 
-        # Coefficients saisonniers : National si "Tout", sinon SKU (0 si sans historique)
         if sku_sel == "Tout":
             sku_code_label = "National"
             coeffs_hist = nat_coeff_hist
@@ -1263,7 +1435,6 @@ with tab2:
             coeffs_2026 = sku_coeff_2026_map.get(sku_code_label, nat_coeff_2026)
 
         has_hist = bool(np.any(coeffs_hist > 0))
-
         max_coef = float(max(np.max(coeffs_hist) if has_hist else 0.0, np.max(coeffs_2026), 1.0))
         y_max = float(np.ceil((max_coef * 1.18) * 5.0) / 5.0)
         y_dtick = 0.2 if y_max <= 2.4 else 0.5
@@ -1341,18 +1512,21 @@ with tab2:
         render_sop_table(df_coef_comp.set_index("Mois").T.reset_index().rename(columns={"index": "Indicateur"}))
 
 with tab3:
-    st.subheader("Prévisions complètes 2027 par Mois × Agence × SKU (hl)")
+    st.subheader("Prévisions complètes 2027 — Mois & Semaines (Lun → Sam hors fériés)")
 
     yoy_txt = " | ".join(
-        f"{d['periode']} : {d['taux'] * 100:+.2f}%" for d in market_growth_info["yoy_details"]
+        f"{d['periode']} : {d['taux'] * 100:+.2f}% ({d['nb_couples']} couples)"
+        for d in market_growth_info["yoy_details"]
     )
+    tot_worked_days_2027 = int(week_meta_2027["Jours_Travailles"].sum())
+    tot_holidays_2027 = int(week_meta_2027["Jours_Feries"].sum())
     st.info(
-        f"📈 **Hausse marché 2027 appliquée : {market_growth_info['applied_rate'] * 100:+.2f}%** "
-        f"(moyenne brute des variations : {market_growth_info['raw_mean_yoy'] * 100:+.2f}% — "
-        f"détail : {yoy_txt or 'plancher minimal'})."
+        f"📈 **Hausse marché 2027 (évolutions SKU × Agence pondérées) : {market_growth_info['applied_rate'] * 100:+.2f}%** "
+        f"(moyenne brute : {market_growth_info['raw_mean_yoy'] * 100:+.2f}% — {yoy_txt or 'plancher minimal'}) "
+        f"| 🗓️ **2027 : {tot_worked_days_2027} jours travaillés** (Lun→Sam), **{tot_holidays_2027} jours fériés** déduits."
     )
 
-    col_27_f1, col_27_f2, col_27_opt = st.columns([2, 2, 2])
+    col_27_f1, col_27_f2, col_27_opt, col_27_view = st.columns([2, 2, 2, 1.8])
     with col_27_f1:
         sel_ag_27 = st.multiselect(
             "Filtrer par Agence (2027)",
@@ -1370,6 +1544,13 @@ with tab3:
             "Appliquer les mêmes ruptures qu'en 2026 sur 2027 (scénario contraint)",
             value=True,
             key="tab27_rup_toggle",
+        )
+    with col_27_view:
+        granularite_27 = st.radio(
+            "Granularité 2027",
+            options=["Par Mois (Jan–Déc)", "Par Semaine (Lun→Sam)"],
+            index=0,
+            key="tab27_gran",
         )
 
     df_27 = df_view.copy()
@@ -1411,102 +1592,191 @@ with tab3:
         "Net contraint vs 2026" if simuler_rup_2027 else "Demande NC vs 2026",
     )
 
-    net_cols = [f"Net_2027_{m}" for m in MOIS_LBL]
-    rup_cols = [f"Rup_2027_{m}" for m in MOIS_LBL]
-    nc_cols = [f"Prev_2027_{m}" for m in MOIS_LBL]
+    if granularite_27.startswith("Par Mois"):
+        net_cols = [f"Net_2027_{m}" for m in MOIS_LBL]
+        rup_cols = [f"Rup_2027_{m}" for m in MOIS_LBL]
+        nc_cols = [f"Prev_2027_{m}" for m in MOIS_LBL]
 
-    if not df_27.empty:
-        tot_net_m = df_27[net_cols].sum()
-        tot_rup_m = df_27[rup_cols].sum()
-        y_net_vals = [float(tot_net_m[f"Net_2027_{m}"]) for m in MOIS_LBL]
-        y_rup_vals = [float(tot_rup_m[f"Rup_2027_{m}"]) for m in MOIS_LBL]
+        if not df_27.empty:
+            tot_net_m = df_27[net_cols].sum()
+            tot_rup_m = df_27[rup_cols].sum()
+            y_net_vals = [float(tot_net_m[f"Net_2027_{m}"]) for m in MOIS_LBL]
+            y_rup_vals = [float(tot_rup_m[f"Rup_2027_{m}"]) for m in MOIS_LBL]
 
-        fig_2027 = go.Figure()
-        fig_2027.add_trace(
-            go.Bar(
-                x=MOIS_LBL,
-                y=y_net_vals,
-                name="Ventes prévues 2027 (nettes de ruptures)",
-                marker_color="#6EE7B7",
-                text=[f"{v:,.0f}".replace(",", " ") for v in y_net_vals],
-                textposition="inside",
-                textfont=dict(color="#051F20", size=11),
+            fig_2027 = go.Figure()
+            fig_2027.add_trace(
+                go.Bar(
+                    x=MOIS_LBL,
+                    y=y_net_vals,
+                    name="Ventes prévues 2027 (nettes de ruptures)",
+                    marker_color="#6EE7B7",
+                    text=[f"{v:,.0f}".replace(",", " ") for v in y_net_vals],
+                    textposition="inside",
+                    textfont=dict(color="#051F20", size=11),
+                )
             )
-        )
-        fig_2027.add_trace(
-            go.Bar(
-                x=MOIS_LBL,
-                y=y_rup_vals,
-                name="Ruptures potentielles 2027 (taux 2026)",
-                marker_color="#FB7185",
-                text=[f"{v:,.0f}".replace(",", " ") if v > 0 else "" for v in y_rup_vals],
-                textposition="outside",
-                textfont=dict(color="#FCA5A5", size=11),
-                cliponaxis=False,
+            fig_2027.add_trace(
+                go.Bar(
+                    x=MOIS_LBL,
+                    y=y_rup_vals,
+                    name="Ruptures potentielles 2027 (taux 2026)",
+                    marker_color="#FB7185",
+                    text=[f"{v:,.0f}".replace(",", " ") if v > 0 else "" for v in y_rup_vals],
+                    textposition="outside",
+                    textfont=dict(color="#FCA5A5", size=11),
+                    cliponaxis=False,
+                )
             )
+            max_27 = max((n + r for n, r in zip(y_net_vals, y_rup_vals)), default=1.0)
+            fig_2027.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="rgba(11, 43, 38, 0.55)",
+                plot_bgcolor="rgba(5, 31, 32, 0.72)",
+                font=dict(family="Plus Jakarta Sans, sans-serif", color="#F4F7F5"),
+                barmode="stack",
+                height=440,
+                margin=dict(t=80, b=45, l=65, r=25),
+                title="Prévision mensuelle 2027 : Ventes nettes + Ruptures potentielles (hl)",
+                xaxis_title="Mois 2027",
+                yaxis=dict(
+                    title="Volume (hl)",
+                    range=[0, max_27 * 1.18 if max_27 > 0 else 10],
+                    showgrid=True,
+                    gridcolor="rgba(142, 182, 155, 0.14)",
+                ),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            )
+            fig_2027 = style_plotly_readable(fig_2027)
+            st.plotly_chart(fig_2027, use_container_width=True)
+
+        active_m_cols = net_cols if simuler_rup_2027 else nc_cols
+        rename_2027 = {col: m for col, m in zip(active_m_cols, MOIS_LBL)}
+
+        df_2027_disp = df_27[
+            ["nom agence", "Article", "Format", "SARR_NC_hl_m", "Tx_Rupture_%"]
+            + active_m_cols
+            + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl"]
+        ].copy()
+
+        df_2027_disp["Prev_2027_Retenue_hl"] = (
+            df_2027_disp["Prev_2027_Contrainte_hl"] if simuler_rup_2027 else df_2027_disp["Baseline_2027_NC_hl"]
         )
-        max_27 = max((n + r for n, r in zip(y_net_vals, y_rup_vals)), default=1.0)
-        fig_2027.update_layout(
-            template="plotly_dark",
-            paper_bgcolor="rgba(11, 43, 38, 0.55)",
-            plot_bgcolor="rgba(5, 31, 32, 0.72)",
-            font=dict(family="Plus Jakarta Sans, sans-serif", color="#F4F7F5"),
-            barmode="stack",
-            height=440,
-            margin=dict(t=80, b=45, l=65, r=25),
-            title="Prévision mensuelle 2027 : Ventes nettes + Ruptures potentielles (hl)",
-            xaxis_title="Mois 2027",
-            yaxis=dict(
-                title="Volume (hl)",
-                range=[0, max_27 * 1.18 if max_27 > 0 else 10],
-                showgrid=True,
-                gridcolor="rgba(142, 182, 155, 0.14)",
-            ),
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        df_2027_disp["2027_vs_2026_hl"] = df_2027_disp["Prev_2027_Retenue_hl"] - df_2027_disp["Vol_2026_hl"]
+        df_2027_disp["2027_vs_2026_%"] = np.where(
+            df_2027_disp["Vol_2026_hl"] > 0,
+            (df_2027_disp["Prev_2027_Retenue_hl"] / df_2027_disp["Vol_2026_hl"] - 1.0) * 100.0,
+            np.nan,
         )
-        fig_2027 = style_plotly_readable(fig_2027)
-        st.plotly_chart(fig_2027, use_container_width=True)
+        df_2027_disp.drop(columns=["Prev_2027_Retenue_hl"], inplace=True)
 
-    active_m_cols = net_cols if simuler_rup_2027 else nc_cols
-    rename_2027 = {col: m for col, m in zip(active_m_cols, MOIS_LBL)}
+        df_2027_disp = df_2027_disp.rename(
+            columns={
+                **rename_2027,
+                "Baseline_2027_NC_hl": "Total_2027_NC_hl",
+                "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
+            }
+        ).sort_values("Total_2027_Net_hl" if simuler_rup_2027 else "Total_2027_NC_hl", ascending=False)
 
-    df_2027_disp = df_27[
-        ["nom agence", "Article", "Format", "SARR_NC_hl_m", "Tx_Rupture_%"]
-        + active_m_cols
-        + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl"]
-    ].copy()
+        render_sop_table(df_2027_disp, max_rows=500)
 
-    df_2027_disp["Prev_2027_Retenue_hl"] = (
-        df_2027_disp["Prev_2027_Contrainte_hl"] if simuler_rup_2027 else df_2027_disp["Baseline_2027_NC_hl"]
-    )
-    df_2027_disp["2027_vs_2026_hl"] = df_2027_disp["Prev_2027_Retenue_hl"] - df_2027_disp["Vol_2026_hl"]
-    df_2027_disp["2027_vs_2026_%"] = np.where(
-        df_2027_disp["Vol_2026_hl"] > 0,
-        (df_2027_disp["Prev_2027_Retenue_hl"] / df_2027_disp["Vol_2026_hl"] - 1.0) * 100.0,
-        np.nan,
-    )
-    df_2027_disp.drop(columns=["Prev_2027_Retenue_hl"], inplace=True)
+        buf_2027 = io.BytesIO()
+        with pd.ExcelWriter(buf_2027, engine="openpyxl") as writer_27:
+            df_2027_disp.to_excel(writer_27, sheet_name="Previsions_2027_Mois", index=False)
+        st.download_button(
+            label="📥 Télécharger ce tableau Prévisions 2027 Mensuelles (.xlsx)",
+            data=buf_2027.getvalue(),
+            file_name="Previsions_2027_Mois_Agence_SKU.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_tab27_xlsx",
+        )
+    else:
+        w_net_cols = [f"W_Net_{w}" for w in week_labels_2027]
+        w_rup_cols = [f"W_Rup_{w}" for w in week_labels_2027]
+        w_nc_cols = [f"W_NC_{w}" for w in week_labels_2027]
 
-    df_2027_disp = df_2027_disp.rename(
-        columns={
-            **rename_2027,
-            "Baseline_2027_NC_hl": "Total_2027_NC_hl",
-            "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
-        }
-    ).sort_values("Total_2027_Net_hl" if simuler_rup_2027 else "Total_2027_NC_hl", ascending=False)
+        if not df_27.empty:
+            tot_net_w = df_27[w_net_cols].sum()
+            tot_rup_w = df_27[w_rup_cols].sum()
+            y_net_w = [float(tot_net_w[f"W_Net_{w}"]) for w in week_labels_2027]
+            y_rup_w = [float(tot_rup_w[f"W_Rup_{w}"]) for w in week_labels_2027]
 
-    render_sop_table(df_2027_disp, max_rows=500)
+            fig_2027_w = go.Figure()
+            fig_2027_w.add_trace(
+                go.Bar(
+                    x=week_labels_2027,
+                    y=y_net_w,
+                    name="Ventes prévues 2027 (nettes)",
+                    marker_color="#6EE7B7",
+                    customdata=week_meta_2027[["Jours_Travailles", "Jours_Feries"]].to_numpy(),
+                    hovertemplate=(
+                        "<b>%{x}</b><br>"
+                        "Ventes nettes : %{y:,.1f} hl<br>"
+                        "Jours travaillés : %{customdata[0]} (Fériés : %{customdata[1]})"
+                        "<extra></extra>"
+                    ),
+                )
+            )
+            fig_2027_w.add_trace(
+                go.Bar(
+                    x=week_labels_2027,
+                    y=y_rup_w,
+                    name="Ruptures potentielles 2027",
+                    marker_color="#FB7185",
+                    hovertemplate="<b>%{x}</b><br>Ruptures est. : %{y:,.1f} hl<extra></extra>",
+                )
+            )
+            max_27_w = max((n + r for n, r in zip(y_net_w, y_rup_w)), default=1.0)
+            fig_2027_w.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="rgba(11, 43, 38, 0.55)",
+                plot_bgcolor="rgba(5, 31, 32, 0.72)",
+                font=dict(family="Plus Jakarta Sans, sans-serif", color="#F4F7F5"),
+                barmode="stack",
+                height=440,
+                margin=dict(t=80, b=65, l=65, r=25),
+                title="Répartition hebdomadaire 2027 (prorata jours travaillés Lun→Sam hors fériés)",
+                xaxis=dict(title="Semaine 2027", tickangle=-45),
+                yaxis=dict(
+                    title="Volume (hl)",
+                    range=[0, max_27_w * 1.15 if max_27_w > 0 else 10],
+                    showgrid=True,
+                    gridcolor="rgba(142, 182, 155, 0.14)",
+                ),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            )
+            fig_2027_w = style_plotly_readable(fig_2027_w)
+            st.plotly_chart(fig_2027_w, use_container_width=True)
 
-    buf_2027 = io.BytesIO()
-    with pd.ExcelWriter(buf_2027, engine="openpyxl") as writer_27:
-        df_2027_disp.to_excel(writer_27, sheet_name="Previsions_2027", index=False)
-    st.download_button(
-        label="📥 Télécharger ce tableau Prévisions 2027 (.xlsx)",
-        data=buf_2027.getvalue(),
-        file_name="Previsions_2027_Mois_Agence_SKU.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        key="dl_tab27_xlsx",
-    )
+        active_w_cols = w_net_cols if simuler_rup_2027 else w_nc_cols
+        rename_w_2027 = {col: w for col, w in zip(active_w_cols, week_labels_2027)}
+
+        df_2027_w_disp = df_27[
+            ["nom agence", "Article", "Format", "Tx_Rupture_%"]
+            + active_w_cols
+            + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl"]
+        ].copy()
+
+        df_2027_w_disp = df_2027_w_disp.rename(
+            columns={
+                **rename_w_2027,
+                "Baseline_2027_NC_hl": "Total_2027_NC_hl",
+                "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
+            }
+        ).sort_values("Total_2027_Net_hl" if simuler_rup_2027 else "Total_2027_NC_hl", ascending=False)
+
+        render_sop_table(df_2027_w_disp, max_rows=300)
+
+        buf_2027_w = io.BytesIO()
+        with pd.ExcelWriter(buf_2027_w, engine="openpyxl") as writer_27w:
+            df_2027_w_disp.to_excel(writer_27w, sheet_name="Previsions_2027_Hebdo", index=False)
+            week_meta_2027.to_excel(writer_27w, sheet_name="Calendrier_Jours_Travailles", index=False)
+        st.download_button(
+            label="📥 Télécharger ce tableau Prévisions 2027 Hebdomadaires (.xlsx)",
+            data=buf_2027_w.getvalue(),
+            file_name="Previsions_2027_Semaines_Agence_SKU.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_tab27_w_xlsx",
+        )
 
 with tab4:
     st.subheader("Consolidation par Format & Export Excel")
@@ -1545,10 +1815,25 @@ with tab4:
         }
     )
 
+    cols_2027_hebdo_export = (
+        ["ag_code", "nom agence", "sku_code", "Article", "Format", "Actif_3M", "Tx_Rupture_%"]
+        + [f"W_Net_{w}" for w in week_labels_2027]
+        + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl"]
+    )
+    df_2027_hebdo_export = df_res[cols_2027_hebdo_export].rename(
+        columns={
+            **{f"W_Net_{w}": w for w in week_labels_2027},
+            "Baseline_2027_NC_hl": "Total_2027_NC_hl",
+            "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
+        }
+    )
+
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         df_res.to_excel(writer, sheet_name="SARR_SKU_Agence_2027", index=False)
         df_2027_export.to_excel(writer, sheet_name="Previsions_2027_Mensuelles", index=False)
+        df_2027_hebdo_export.to_excel(writer, sheet_name="Previsions_2027_Hebdo", index=False)
+        week_meta_2027.to_excel(writer, sheet_name="Calendrier_2027", index=False)
         fmt_tbl.to_excel(writer, sheet_name="Synthese_Formats", index=False)
         df_coefs_export.to_excel(writer, sheet_name="Coefficients_Saisonniers", index=False)
     st.download_button(
