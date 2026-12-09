@@ -516,6 +516,64 @@ def compute_2026_coefficients(d35: pd.DataFrame, d_dec: pd.DataFrame):
     return nat_coeff_2026, sku_coeff_2026_map, sku_coeff_2026_src
 
 
+def compute_market_growth_2027(
+    dh: pd.DataFrame,
+    m_cols: list[str],
+    vol_2026_total: float,
+    exclude_2025: bool,
+    apply_growth: bool,
+    min_growth_pct: float,
+) -> dict:
+    """
+    Calcule la hausse du marché pour 2027 à partir de la moyenne des variations annuelles
+    des années précédentes, en garantissant un marché toujours à la hausse.
+    """
+    years_present = sorted({str(c).split()[0] for c in m_cols})
+    annual_totals = {}
+    for y in years_present:
+        if exclude_2025 and y == "2025":
+            continue
+        cols_y = [c for c in m_cols if str(c).startswith(f"{y} ")]
+        if len(cols_y) >= 10:
+            tot_y = float(dh[cols_y].sum().sum())
+            if tot_y > 0:
+                annual_totals[int(y)] = tot_y
+
+    if vol_2026_total > 0:
+        annual_totals[2026] = float(vol_2026_total)
+
+    sorted_years = sorted(annual_totals.keys())
+    yoy_details = []
+    yoy_rates = []
+    for y_prev, y_curr in zip(sorted_years[:-1], sorted_years[1:]):
+        v_prev = annual_totals[y_prev]
+        v_curr = annual_totals[y_curr]
+        gap = y_curr - y_prev
+        if v_prev > 0 and gap >= 1:
+            rate = (v_curr / v_prev) ** (1.0 / gap) - 1.0
+            yoy_rates.append(rate)
+            label = f"{y_prev}→{y_curr}" if gap == 1 else f"{y_prev}→{y_curr} (annualisé)"
+            yoy_details.append({"periode": label, "taux": rate})
+
+    raw_mean_yoy = float(np.mean(yoy_rates)) if yoy_rates else (min_growth_pct / 100.0)
+    min_floor = float(min_growth_pct) / 100.0
+
+    if not apply_growth:
+        applied_rate = 0.0
+    elif raw_mean_yoy > 0:
+        applied_rate = max(raw_mean_yoy, min_floor)
+    else:
+        pos_rates = [r for r in yoy_rates if r > 0]
+        applied_rate = max(float(np.mean(pos_rates)), min_floor) if pos_rates else min_floor
+
+    return {
+        "annual_totals": annual_totals,
+        "yoy_details": yoy_details,
+        "raw_mean_yoy": raw_mean_yoy,
+        "applied_rate": applied_rate,
+    }
+
+
 @st.cache_data(show_spinner=False)
 def load_and_prepare_data(
     bytes_hist: bytes,
@@ -525,6 +583,8 @@ def load_and_prepare_data(
     cutoff_week: int = 48,
     exclude_2025_seasonality: bool = True,
     use_2026_coeffs_for_sarr: bool = True,
+    apply_market_growth: bool = True,
+    min_market_growth_pct: float = 1.0,
     active_lookback_weeks: int = 13,
 ):
     # --- A. Historique mensuel 2023–2025 (Coefficients historiques) ---
@@ -654,6 +714,17 @@ def load_and_prepare_data(
     df_res["Actif_3M"] = df_res["Article"].isin(active_skus)
     df_res["Format"] = df_res["Article"].apply(classify_format)
 
+    # --- F. Hausse marché 2027 (moyenne des variations annuelles précédentes, toujours > 0) ---
+    market_growth_info = compute_market_growth_2027(
+        dh=dh,
+        m_cols=m_cols,
+        vol_2026_total=float(df_res["Vol_2026_hl"].sum()),
+        exclude_2025=exclude_2025_seasonality,
+        apply_growth=apply_market_growth,
+        min_growth_pct=min_market_growth_pct,
+    )
+    growth_factor_2027 = 1.0 + market_growth_info["applied_rate"]
+
     months_covered = min(12, max(1, round(cutoff_week / (52.0 / 12.0))))
 
     def resolve_active_coeffs(sku: str) -> tuple[np.ndarray, str]:
@@ -691,7 +762,9 @@ def load_and_prepare_data(
     df_res["SARR_NC_hl_m"] = np.where(sum_c_ytd > 0, dem_nc / sum_c_ytd, 0.0)
     df_res["Proj_Dec_NC_hl"] = df_res["SARR_NC_hl_m"] * c_dec
     df_res["PV_Annualise_2026_hl"] = np.where(sum_c_ytd > 0, (pv / sum_c_ytd) * 12.0, 0.0)
-    df_res["Baseline_2027_NC_hl"] = df_res["SARR_NC_hl_m"] * 12.0
+
+    # Prévisions 2027 intégrant la hausse marché retenue
+    df_res["Baseline_2027_NC_hl"] = df_res["SARR_NC_hl_m"] * 12.0 * growth_factor_2027
     df_res["Rupture_2027_hl"] = df_res["Baseline_2027_NC_hl"] * tx_rup_ratio
     df_res["Prev_2027_Contrainte_hl"] = df_res["Baseline_2027_NC_hl"] - df_res["Rupture_2027_hl"]
     df_res["Ajustement_2027_hl"] = df_res["Baseline_2027_NC_hl"] - df_res["PV_Annualise_2026_hl"]
@@ -702,9 +775,9 @@ def load_and_prepare_data(
     )
     df_res["Source_Saisonnalite"] = src_series
 
-    # --- F. Prévisions mensuelles complètes 2027 (NC, Ruptures estimées, Net contraint) ---
-    sarr_nc_arr = df_res["SARR_NC_hl_m"].to_numpy(dtype=float)[:, None]
-    pred_2027_nc_m = sarr_nc_arr * coeff_matrix if not df_res.empty else np.empty((0, 12))
+    # --- G. Prévisions mensuelles complètes 2027 (NC, Ruptures estimées, Net contraint) ---
+    sarr_nc_2027_arr = (df_res["SARR_NC_hl_m"].to_numpy(dtype=float) * growth_factor_2027)[:, None]
+    pred_2027_nc_m = sarr_nc_2027_arr * coeff_matrix if not df_res.empty else np.empty((0, 12))
     pred_2027_rup_m = pred_2027_nc_m * tx_rup_ratio[:, None] if not df_res.empty else np.empty((0, 12))
     pred_2027_net_m = pred_2027_nc_m - pred_2027_rup_m if not df_res.empty else np.empty((0, 12))
 
@@ -723,6 +796,7 @@ def load_and_prepare_data(
         sku_coeff_hist_map,
         nat_coeff_2026,
         sku_coeff_2026_map,
+        market_growth_info,
     )
 
 
@@ -849,6 +923,17 @@ with st.sidebar:
         ],
         index=0,
     )
+    apply_mkt_growth = st.checkbox(
+        "Appliquer la hausse marché 2027 (moyenne des variations annuelles)",
+        value=True,
+    )
+    min_mkt_growth_pct = st.number_input(
+        "Hausse minimale marché 2027 (%)",
+        min_value=0.1,
+        max_value=20.0,
+        value=1.0,
+        step=0.5,
+    )
     only_active = st.checkbox("Filtrer uniquement les SKU actifs (3 derniers mois)", value=True)
 
 if not (up_hist and up_2026 and up_rup and up_dec_pv):
@@ -873,6 +958,7 @@ try:
         sku_coeff_hist_map,
         nat_coeff_2026,
         sku_coeff_2026_map,
+        market_growth_info,
     ) = load_and_prepare_data(
         up_hist.getvalue(),
         up_2026.getvalue(),
@@ -881,6 +967,8 @@ try:
         cutoff_week=cutoff_week,
         exclude_2025_seasonality=excl_2025,
         use_2026_coeffs_for_sarr=use_2026_sarr,
+        apply_market_growth=apply_mkt_growth,
+        min_market_growth_pct=float(min_mkt_growth_pct),
     )
 except Exception as exc:
     st.error(f"Erreur lors du chargement des fichiers Excel : {exc}")
@@ -924,7 +1012,11 @@ k2.metric(
     f"{tot_rup / (tot_real + tot_rup) * 100:.2f}% demande" if (tot_real + tot_rup) > 0 else None,
 )
 k3.metric("SARR Non Contraint", f"{df_view['SARR_NC_hl_m'].sum():,.0f} hl/m".replace(",", " "))
-k4.metric("Baseline 2027 (hl)", f"{tot_base27:,.0f}".replace(",", " "))
+k4.metric(
+    "Baseline 2027 (hl)",
+    f"{tot_base27:,.0f}".replace(",", " "),
+    f"Hausse marché : {market_growth_info['applied_rate'] * 100:+.2f}%",
+)
 k5.metric("Ajustement 2027 net", f"{tot_ajust:+,.0f} hl".replace(",", " "))
 
 # ==============================================================================
@@ -1036,28 +1128,36 @@ with tab1:
 
 with tab2:
     st.subheader("Diagnostic hebdomadaire et saisonnalité d'un SKU dans une Agence")
-    sku_options = sorted(df_view["Article"].unique())
-    if not sku_options:
+    if df_view.empty:
         st.warning("Aucun SKU disponible avec les filtres sélectionnés.")
     else:
+        sku_options = ["Tout"] + sorted(df_view["Article"].unique())
         c1, c2 = st.columns(2)
         sku_sel = c1.selectbox("Sélectionner un SKU actif", sku_options)
-        ag_options = sorted(df_view[df_view["Article"] == sku_sel]["nom agence"].unique())
-        ag_sel = c2.selectbox("Sélectionner une Agence", ag_options)
 
-        pair_sel = df_view[(df_view["Article"] == sku_sel) & (df_view["nom agence"] == ag_sel)].iloc[0]
-        ag_code_sel = pair_sel["ag_code"]
-        sku_code_sel = pair_sel["sku_code"]
+        if sku_sel == "Tout":
+            ag_options = ["Tout"] + sorted(df_view["nom agence"].unique())
+            df_pair_scope = df_view
+        else:
+            ag_options = ["Tout"] + sorted(df_view[df_view["Article"] == sku_sel]["nom agence"].unique())
+            df_pair_scope = df_view[df_view["Article"] == sku_sel]
+
+        ag_sel = c2.selectbox("Sélectionner une Agence", ag_options)
+        if ag_sel != "Tout":
+            df_pair_scope = df_pair_scope[df_pair_scope["nom agence"] == ag_sel]
+
+        ag_codes_sel = set(df_pair_scope["ag_code"].unique())
+        sku_codes_sel = set(df_pair_scope["sku_code"].unique())
 
         # Trajectoire 2026 complète (Jan-Nov + vraies prévisions Décembre)
         w_sales_jan_nov = (
-            d35[(d35["ag_code"] == ag_code_sel) & (d35["sku_code"] == sku_code_sel)]
+            d35[d35["ag_code"].isin(ag_codes_sel) & d35["sku_code"].isin(sku_codes_sel)]
             .groupby("w_num")[["Vtes A hecto", "PV sem"]]
             .sum()
             .reset_index()
         )
         w_sales_dec = (
-            d_dec[(d_dec["ag_code"] == ag_code_sel) & (d_dec["sku_code"] == sku_code_sel)]
+            d_dec[d_dec["ag_code"].isin(ag_codes_sel) & d_dec["sku_code"].isin(sku_codes_sel)]
             .groupby("w_num")[["PV sem"]]
             .sum()
             .reset_index()
@@ -1071,7 +1171,7 @@ with tab2:
             .sort_values("w_num")
         )
         w_rup = (
-            d36[(d36["ag_code"] == ag_code_sel) & (d36["sku_code"] == sku_code_sel)]
+            d36[d36["ag_code"].isin(ag_codes_sel) & d36["sku_code"].isin(sku_codes_sel)]
             .groupby("w_num")["Rup Hl"]
             .sum()
             .reset_index()
@@ -1079,21 +1179,45 @@ with tab2:
         w_merged = w_sales_all.merge(w_rup, on="w_num", how="left").fillna({"Rup Hl": 0.0})
         w_real_plot = w_merged[w_merged["w_num"] <= 44]
 
+        lbl_sku_title = "Tous les SKU" if sku_sel == "Tout" else sku_sel
+        lbl_ag_title = "Toutes les Agences" if ag_sel == "Tout" else ag_sel
+
+        max_w_vol = float(
+            max(
+                w_real_plot["Vtes A hecto"].max() if not w_real_plot.empty else 0.0,
+                w_merged["PV sem"].max() if not w_merged.empty else 0.0,
+                w_merged["Rup Hl"].max() if not w_merged.empty else 0.0,
+                1.0,
+            )
+        )
+
         fig_w = go.Figure()
         fig_w.add_trace(
             go.Scatter(
                 x=w_real_plot["w_num"],
                 y=w_real_plot["Vtes A hecto"],
+                mode="lines+markers+text",
                 name="Réalisé Jan–Oct (hl)",
                 line=dict(color="#6EE7B7", width=2.8),
+                marker=dict(size=6, color="#6EE7B7"),
+                text=[f"{v:.0f}" for v in w_real_plot["Vtes A hecto"]],
+                textposition="top center",
+                textfont=dict(color="#6EE7B7", size=10),
+                cliponaxis=False,
             )
         )
         fig_w.add_trace(
             go.Scatter(
                 x=w_merged["w_num"],
                 y=w_merged["PV sem"],
+                mode="lines+markers+text",
                 name="Prévision PV sem (incl. Nov & Déc)",
                 line=dict(color="#BEF264", width=2.2, dash="dot"),
+                marker=dict(size=5, color="#BEF264"),
+                text=[f"{v:.0f}" for v in w_merged["PV sem"]],
+                textposition="bottom center",
+                textfont=dict(color="#BEF264", size=10),
+                cliponaxis=False,
             )
         )
         fig_w.add_trace(
@@ -1102,6 +1226,10 @@ with tab2:
                 y=w_merged["Rup Hl"],
                 name="Ruptures (hl)",
                 marker_color="rgba(251, 113, 133, 0.55)",
+                text=[f"{v:.0f}" if v >= 0.5 else "" for v in w_merged["Rup Hl"]],
+                textposition="outside",
+                textfont=dict(color="#FCA5A5", size=10),
+                cliponaxis=False,
             )
         )
         fig_w.update_layout(
@@ -1109,17 +1237,31 @@ with tab2:
             paper_bgcolor="rgba(11, 43, 38, 0.55)",
             plot_bgcolor="rgba(5, 31, 32, 0.72)",
             font=dict(family="Plus Jakarta Sans, sans-serif", color="#F4F7F5"),
-            title=f"Trajectoire hebdomadaire 2026 (Jan–Déc) — {sku_sel} @ {ag_sel}",
+            height=470,
+            margin=dict(t=75, b=50, l=60, r=25),
+            title=f"Trajectoire hebdomadaire 2026 (Jan–Déc) — {lbl_sku_title} @ {lbl_ag_title}",
             xaxis=dict(title="Semaine", showgrid=True, gridcolor="rgba(142, 182, 155, 0.14)"),
-            yaxis=dict(title="Volume (hl)", showgrid=True, gridcolor="rgba(142, 182, 155, 0.14)"),
+            yaxis=dict(
+                title="Volume (hl)",
+                range=[0, max_w_vol * 1.18],
+                showgrid=True,
+                gridcolor="rgba(142, 182, 155, 0.14)",
+            ),
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
         fig_w = style_plotly_readable(fig_w)
         st.plotly_chart(fig_w, use_container_width=True)
 
-        # Coefficients saisonniers : si SKU sans historique -> 0, afficher uniquement Coef 2026
-        coeffs_hist = sku_coeff_hist_map.get(sku_code_sel, np.zeros(12))
-        coeffs_2026 = sku_coeff_2026_map.get(sku_code_sel, nat_coeff_2026)
+        # Coefficients saisonniers : National si "Tout", sinon SKU (0 si sans historique)
+        if sku_sel == "Tout":
+            sku_code_label = "National"
+            coeffs_hist = nat_coeff_hist
+            coeffs_2026 = nat_coeff_2026
+        else:
+            sku_code_label = sku_sel.split("-")[0].strip()
+            coeffs_hist = sku_coeff_hist_map.get(sku_code_label, np.zeros(12))
+            coeffs_2026 = sku_coeff_2026_map.get(sku_code_label, nat_coeff_2026)
+
         has_hist = bool(np.any(coeffs_hist > 0))
 
         max_coef = float(max(np.max(coeffs_hist) if has_hist else 0.0, np.max(coeffs_2026), 1.0))
@@ -1154,9 +1296,9 @@ with tab2:
         )
         fig_c.add_hline(y=1.0, line_dash="dash", line_color="rgba(168, 190, 180, 0.55)")
         title_c = (
-            f"Coefficients saisonniers SARR ({sku_code_sel}) — {hist_label} vs 2026"
+            f"Coefficients saisonniers SARR ({sku_code_label}) — {hist_label} vs 2026"
             if has_hist
-            else f"Coefficients saisonniers SARR ({sku_code_sel}) — Coef 2026 uniquement (sans historique {hist_label})"
+            else f"Coefficients saisonniers SARR ({sku_code_label}) — Coef 2026 uniquement (sans historique {hist_label})"
         )
         fig_c.update_layout(
             template="plotly_dark",
@@ -1200,6 +1342,15 @@ with tab2:
 
 with tab3:
     st.subheader("Prévisions complètes 2027 par Mois × Agence × SKU (hl)")
+
+    yoy_txt = " | ".join(
+        f"{d['periode']} : {d['taux'] * 100:+.2f}%" for d in market_growth_info["yoy_details"]
+    )
+    st.info(
+        f"📈 **Hausse marché 2027 appliquée : {market_growth_info['applied_rate'] * 100:+.2f}%** "
+        f"(moyenne brute des variations : {market_growth_info['raw_mean_yoy'] * 100:+.2f}% — "
+        f"détail : {yoy_txt or 'plancher minimal'})."
+    )
 
     col_27_f1, col_27_f2, col_27_opt = st.columns([2, 2, 2])
     with col_27_f1:
