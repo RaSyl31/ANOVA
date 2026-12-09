@@ -1,4 +1,5 @@
 import datetime
+import html
 import io
 import re
 import numpy as np
@@ -36,7 +37,6 @@ st.markdown(
 
         .stApp,
         .stApp p,
-        .stApp span,
         .stApp div,
         .stApp label,
         .stMarkdown,
@@ -44,6 +44,19 @@ st.markdown(
         h1, h2, h3, h4, h5, h6 {
             color: var(--text-light);
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        /* Ne pas écraser la police des icônes Material de Streamlit */
+        .stApp span:not([data-testid="stIconMaterial"]):not(.material-symbols-rounded):not(.material-icons) {
+            color: var(--text-light);
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        [data-testid="stIconMaterial"],
+        .material-symbols-rounded,
+        .material-icons {
+            font-family: 'Material Symbols Rounded', 'Material Icons' !important;
+            font-feature-settings: 'liga' 1 !important;
         }
 
         .stApp {
@@ -57,12 +70,11 @@ st.markdown(
             border-right: 1px solid var(--border-subtle);
         }
 
-        [data-testid="stSidebar"] *,
+        [data-testid="stSidebar"] *:not([data-testid="stIconMaterial"]):not(.material-symbols-rounded):not(.material-icons),
         [data-testid="stSidebar"] h1,
         [data-testid="stSidebar"] h2,
         [data-testid="stSidebar"] h3,
         [data-testid="stSidebar"] label,
-        [data-testid="stSidebar"] span,
         [data-testid="stSidebar"] p {
             color: var(--text-light) !important;
         }
@@ -84,6 +96,13 @@ st.markdown(
             background-color: #EAF4EE !important;
             border: 1.5px dashed #147A68 !important;
             border-radius: 14px !important;
+        }
+
+        /* Suppression de l'icône/texte 'upload' qui chevauchait le bouton dans la dropzone */
+        [data-testid="stFileUploaderDropzone"] [data-testid="stIconMaterial"],
+        [data-testid="stFileUploaderDropzone"] .material-symbols-rounded,
+        [data-testid="stFileUploaderDropzone"] .material-icons {
+            display: none !important;
         }
 
         [data-testid="stFileUploaderDropzone"] small,
@@ -284,6 +303,11 @@ st.markdown(
             white-space: nowrap;
         }
 
+        table.sop-grid-table tbody td.num {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+
         table.sop-grid-table tbody tr:nth-child(even) td {
             background-color: #0C2E30 !important;
             color: #FFFFFF !important;
@@ -293,7 +317,6 @@ st.markdown(
             background-color: #133F42 !important;
         }
 
-        /* Conserver aussi st.dataframe / st.table lisible si utilisé ailleurs */
         [data-testid="stDataFrame"],
         [data-testid="stTable"] {
             border: 1.5px solid #39FF14 !important;
@@ -347,6 +370,15 @@ st.markdown(
 
 MOIS_LBL = ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"]
 
+COLOR_MAP_SOP = {
+    "ALIGNÉ : Reconduire SARR": "#6EE7B7",
+    "CRITIQUE OFFRE : Sécuriser capacité/stock + Rehausser PV": "#38BDF8",
+    "SOUS-PRÉVISION : Rehausser PV 2027": "#BEF264",
+    "SUR-PRÉVISION : Raboter PV 2027": "#FB7185",
+    "TENSION MODÉRÉE : Réintégrer ruptures": "#FBBF24",
+    "INACTIF (Purger 2027)": "#94A3B8",
+}
+
 
 # ==============================================================================
 # 1. FONCTIONS DE CHARGEMENT & NETTOYAGE DES DONNÉES
@@ -374,19 +406,26 @@ def classify_format(name: str) -> str:
 
 
 def clean_weekly_sales_df(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    df.columns = df.columns.astype(str).str.strip()
+
     ag_col = "nom agence" if "nom agence" in df.columns else "Agence"
     art_col = "Article" if "Article" in df.columns else "Produit"
+    missing_cols = [c for c in (ag_col, art_col, "Semaine") if c not in df.columns]
+    if missing_cols:
+        raise ValueError(f"Colonnes manquantes dans le fichier hebdomadaire : {', '.join(missing_cols)}")
+
     d = df[
-        (df[ag_col] != "Total")
-        & (df[art_col] != "Total")
+        (df[ag_col].astype(str).str.strip() != "Total")
+        & (df[art_col].astype(str).str.strip() != "Total")
         & (df["Semaine"].notna())
-        & (df["Semaine"] != "Total")
+        & (df["Semaine"].astype(str).str.strip() != "Total")
     ].copy()
     d["w_num"] = extract_week_num(d["Semaine"])
     d = d[d["w_num"].notna()].copy()
     d["w_num"] = d["w_num"].astype(int)
-    d["nom agence"] = d[ag_col]
-    d["Article"] = d[art_col]
+    d["nom agence"] = d[ag_col].astype(str).str.strip()
+    d["Article"] = d[art_col].astype(str).str.strip()
     d["ag_code"] = extract_code(d["nom agence"])
     d["sku_code"] = extract_code(d["Article"])
     d["Vtes A hecto"] = pd.to_numeric(d.get("Vtes A hecto", 0.0), errors="coerce").fillna(0.0)
@@ -399,14 +438,11 @@ def build_2026_jan_nov_week_weights() -> pd.DataFrame:
     Calcule le prorata exact des jours calendaires 2026 par semaine ISO sur Janvier–Novembre.
     S49-2026 dans le fichier Jan–Nov correspond uniquement au lundi 30 novembre (poids 100 % sur Nov).
     """
-    rows = []
-    dt = datetime.date(2026, 1, 1)
-    while dt <= datetime.date(2026, 11, 30):
-        _, iso_w, _ = dt.isocalendar()
-        rows.append({"w_num": iso_w, "month": dt.month})
-        dt += datetime.timedelta(days=1)
-
-    cal = pd.DataFrame(rows)
+    dates = pd.date_range("2026-01-01", "2026-11-30", freq="D")
+    cal = pd.DataFrame({
+        "w_num": dates.isocalendar().week.to_numpy(dtype=int),
+        "month": dates.month.to_numpy(dtype=int),
+    })
     w_m = cal.groupby(["w_num", "month"]).size().reset_index(name="days")
     w_tot = cal.groupby("w_num").size().reset_index(name="total_days")
     weights = w_m.merge(w_tot, on="w_num")
@@ -422,7 +458,6 @@ def compute_2026_coefficients(d35: pd.DataFrame, d_dec: pd.DataFrame):
     """
     w_weights = build_2026_jan_nov_week_weights()
 
-    # Réalisé Jan–Nov par SKU et par mois (les semaines 1..49 présentes dans d35 sont proratisées sur les mois 1..11)
     sku_w = d35.groupby(["sku_code", "w_num"])["Vtes A hecto"].sum().reset_index()
     sku_m = sku_w.merge(w_weights, on="w_num", how="inner")
     sku_m["vol_m"] = sku_m["Vtes A hecto"] * sku_m["weight"]
@@ -432,12 +467,9 @@ def compute_2026_coefficients(d35: pd.DataFrame, d_dec: pd.DataFrame):
             real_sku_m[m] = 0.0
     real_sku_m = real_sku_m[list(range(1, 12))]
 
-    # Prévision Décembre 2026 prise comme réalisé pour le mois 12
     dec_sku = d_dec.groupby("sku_code")["PV sem"].sum()
-
     all_skus = sorted(set(real_sku_m.index).union(set(dec_sku.index)))
 
-    # Profil saisonnier national 2026 (fallback)
     nat_monthly_2026 = np.zeros(12)
     for m in range(1, 12):
         nat_monthly_2026[m - 1] = float(real_sku_m[m].sum())
@@ -469,17 +501,18 @@ def compute_2026_coefficients(d35: pd.DataFrame, d_dec: pd.DataFrame):
 
 @st.cache_data(show_spinner=False)
 def load_and_prepare_data(
-    file_hist,
-    file_2026,
-    file_rup,
-    file_dec_pv,
+    bytes_hist: bytes,
+    bytes_2026: bytes,
+    bytes_rup: bytes,
+    bytes_dec_pv: bytes,
     cutoff_week: int = 48,
     exclude_2025_seasonality: bool = True,
     use_2026_coeffs_for_sarr: bool = True,
     active_lookback_weeks: int = 13,
 ):
     # --- A. Historique mensuel 2023–2025 (Coefficients historiques) ---
-    df_h_raw = pd.read_excel(file_hist)
+    df_h_raw = pd.read_excel(io.BytesIO(bytes_hist))
+    df_h_raw.columns = df_h_raw.columns.astype(str).str.strip()
     dh = df_h_raw[
         (df_h_raw["Année - mois"] != "Nom agence")
         & (df_h_raw["Année - mois"] != "Total")
@@ -521,17 +554,16 @@ def load_and_prepare_data(
             sku_coeff_hist_src[sku] = "National Hist."
 
     # --- B. Réalisé & Prévision 2026 (hebdomadaire Jan–Nov) ---
-    df35 = pd.read_excel(file_2026)
+    df35 = pd.read_excel(io.BytesIO(bytes_2026))
     d35 = clean_weekly_sales_df(df35)
 
     # --- C. Prévisions Décembre 2026 (4e upload) ---
-    df_dec = pd.read_excel(file_dec_pv)
+    df_dec = pd.read_excel(io.BytesIO(bytes_dec_pv))
     d_dec = clean_weekly_sales_df(df_dec)
 
-    # Calcul des coefficients saisonniers 2026 (Réalisé Jan–Nov + Prév Déc)
     nat_coeff_2026, sku_coeff_2026_map, sku_coeff_2026_src = compute_2026_coefficients(d35, d_dec)
 
-    max_w = int(d35["w_num"].max())
+    max_w = int(d35["w_num"].max()) if not d35.empty else cutoff_week
     active_start = max(1, max_w - active_lookback_weeks + 1)
     active_skus = set(
         d35[d35["w_num"] >= active_start]
@@ -544,11 +576,12 @@ def load_and_prepare_data(
     d35_cut = d35[d35["w_num"] <= cutoff_week].copy()
 
     # --- D. Ruptures hebdomadaires 2026 ---
-    df36 = pd.read_excel(file_rup)
+    df36 = pd.read_excel(io.BytesIO(bytes_rup))
+    df36.columns = df36.columns.astype(str).str.strip()
     d36 = df36[
-        (df36["Semaine"] != "Total")
-        & (df36["Agence"] != "Total")
-        & (df36["Produit"] != "Total")
+        (df36["Semaine"].astype(str).str.strip() != "Total")
+        & (df36["Agence"].astype(str).str.strip() != "Total")
+        & (df36["Produit"].astype(str).str.strip() != "Total")
         & (df36["Produit"].notna())
     ].copy()
     d36["w_num"] = extract_week_num(d36["Semaine"])
@@ -559,7 +592,7 @@ def load_and_prepare_data(
     d36["Rup Hl"] = pd.to_numeric(d36["Rup Hl"], errors="coerce").fillna(0.0)
     d36_cut = d36[d36["w_num"] <= cutoff_week].copy()
 
-    # --- E. Agrégation & Calcul SARR SKU × Agence ---
+    # --- E. Agrégation & Calcul SARR vectorisé SKU × Agence ---
     pairs_sales = (
         d35_cut.groupby(["ag_code", "nom agence", "sku_code", "Article"])[
             ["Vtes A hecto", "PV sem"]
@@ -582,44 +615,36 @@ def load_and_prepare_data(
     active_src_map = sku_coeff_2026_src if use_2026_coeffs_for_sarr else sku_coeff_hist_src
     default_src = "National 2026" if use_2026_coeffs_for_sarr else "National Hist."
 
-    def compute_sarr_row(r):
-        sku = r["sku_code"]
-        coeffs = active_coeff_map.get(sku, active_nat_coeff)
-        sum_c_ytd = float(coeffs[:months_covered].sum())
-        c_dec = float(coeffs[11])
-        real = float(r["Vtes A hecto"])
-        pv = float(r["PV sem"])
-        rup = float(r["Rup Hl"])
-        dem_nc = real + rup
+    sum_c_ytd = df_res["sku_code"].map(
+        lambda s: float(active_coeff_map.get(s, active_nat_coeff)[:months_covered].sum())
+    )
+    c_dec = df_res["sku_code"].map(
+        lambda s: float(active_coeff_map.get(s, active_nat_coeff)[11])
+    )
 
-        sarr_c = real / sum_c_ytd if sum_c_ytd > 0 else 0.0
-        sarr_nc = dem_nc / sum_c_ytd if sum_c_ytd > 0 else 0.0
-        proj_dec_nc = sarr_nc * c_dec
-        baseline_2027 = sarr_nc * 12.0
-        ecart_pv_hl = real - pv
-        ecart_pv_pct = (real / pv - 1.0) * 100.0 if pv > 0 else np.nan
-        tx_rup = (rup / dem_nc) * 100.0 if dem_nc > 0 else 0.0
-        pv_annualise = (pv / sum_c_ytd) * 12.0 if sum_c_ytd > 0 else 0.0
-        ajust_hl = baseline_2027 - pv_annualise
-        ajust_pct = (baseline_2027 / pv_annualise - 1.0) * 100.0 if pv_annualise > 0 else np.nan
+    real = df_res["Vtes A hecto"].astype(float)
+    pv = df_res["PV sem"].astype(float)
+    rup = df_res["Rup Hl"].astype(float)
+    dem_nc = real + rup
 
-        return pd.Series({
-            "Demande_NC_hl": dem_nc,
-            "Tx_Rupture_%": tx_rup,
-            "Ecart_PV_hl": ecart_pv_hl,
-            "Ecart_PV_%": ecart_pv_pct,
-            "SARR_Contraint_hl_m": sarr_c,
-            "SARR_NC_hl_m": sarr_nc,
-            "Proj_Dec_NC_hl": proj_dec_nc,
-            "PV_Annualise_2026_hl": pv_annualise,
-            "Baseline_2027_NC_hl": baseline_2027,
-            "Ajustement_2027_hl": ajust_hl,
-            "Ajustement_2027_%": ajust_pct,
-            "Source_Saisonnalite": active_src_map.get(sku, default_src),
-        })
-
-    sarr_cols = df_res.apply(compute_sarr_row, axis=1)
-    df_res = pd.concat([df_res, sarr_cols], axis=1)
+    df_res["Demande_NC_hl"] = dem_nc
+    df_res["Tx_Rupture_%"] = np.where(dem_nc > 0, (rup / dem_nc) * 100.0, 0.0)
+    df_res["Ecart_PV_hl"] = real - pv
+    df_res["Ecart_PV_%"] = np.where(pv > 0, (real / pv - 1.0) * 100.0, np.nan)
+    df_res["SARR_Contraint_hl_m"] = np.where(sum_c_ytd > 0, real / sum_c_ytd, 0.0)
+    df_res["SARR_NC_hl_m"] = np.where(sum_c_ytd > 0, dem_nc / sum_c_ytd, 0.0)
+    df_res["Proj_Dec_NC_hl"] = df_res["SARR_NC_hl_m"] * c_dec
+    df_res["PV_Annualise_2026_hl"] = np.where(sum_c_ytd > 0, (pv / sum_c_ytd) * 12.0, 0.0)
+    df_res["Baseline_2027_NC_hl"] = df_res["SARR_NC_hl_m"] * 12.0
+    df_res["Ajustement_2027_hl"] = df_res["Baseline_2027_NC_hl"] - df_res["PV_Annualise_2026_hl"]
+    df_res["Ajustement_2027_%"] = np.where(
+        df_res["PV_Annualise_2026_hl"] > 0,
+        (df_res["Baseline_2027_NC_hl"] / df_res["PV_Annualise_2026_hl"] - 1.0) * 100.0,
+        np.nan,
+    )
+    df_res["Source_Saisonnalite"] = df_res["sku_code"].map(
+        lambda s: active_src_map.get(s, default_src)
+    )
 
     return (
         df_res,
@@ -672,28 +697,41 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
     if df_in.empty:
         st.warning("Aucune ligne à afficher avec les filtres sélectionnés.")
         return
+
     d_disp = df_in.head(max_rows).copy()
-    headers_html = "".join(f"<th>{col}</th>" for col in d_disp.columns)
+    headers_html = "".join(f"<th>{html.escape(str(col))}</th>" for col in d_disp.columns)
     rows_html_list = []
+
     for _, r in d_disp.iterrows():
         cells = []
         for col in d_disp.columns:
             val = r[col]
+            is_num = False
             if pd.isna(val):
                 txt = "—"
             elif isinstance(val, (int, np.integer)):
                 txt = f"{int(val):,}".replace(",", " ")
+                is_num = True
             elif isinstance(val, (float, np.floating)):
+                is_num = True
+                col_l = str(col).lower()
                 if "%" in col:
-                    txt = f"{float(val):+.2f}%" if "Ecart" in col or "Ajustement" in col else f"{float(val):.2f}%"
-                elif "hl" in col.lower() or "pv" in col.lower() or "rup" in col.lower() or "vtes" in col.lower() or "baseline" in col.lower() or "demande" in col.lower():
+                    txt = (
+                        f"{float(val):+.2f}%"
+                        if ("ecart" in col_l or "ajustement" in col_l)
+                        else f"{float(val):.2f}%"
+                    )
+                elif any(k in col_l for k in ("hl", "pv", "rup", "vtes", "baseline", "demande")):
                     txt = f"{float(val):,.1f}".replace(",", " ")
                 else:
                     txt = f"{float(val):.3f}"
             else:
                 txt = str(val)
-            cells.append(f"<td>{txt}</td>")
+
+            cls_attr = ' class="num"' if is_num else ""
+            cells.append(f"<td{cls_attr}>{html.escape(txt)}</td>")
         rows_html_list.append("<tr>" + "".join(cells) + "</tr>")
+
     html_tbl = (
         '<div class="sop-table-wrap">'
         '<table class="sop-grid-table">'
@@ -703,12 +741,11 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
     )
     st.markdown(html_tbl, unsafe_allow_html=True)
     if len(df_in) > max_rows:
-        st.caption(f"Affichage des {max_rows} premières lignes sur {len(df_in)} (export complet disponible dans l'onglet Export).")
+        st.caption(
+            f"Affichage des {max_rows} premières lignes sur {len(df_in)} "
+            "(export complet disponible dans l'onglet Export)."
+        )
 
-
-# ==============================================================================
-# ONGLETS D'ANALYSE
-# ==============================================================================
 
 # ==============================================================================
 # 2. INTERFACE STREAMLIT
@@ -717,7 +754,7 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
 st.markdown(
     """
     <div class="sop-hero">
-        <div class="sop-eyebrow">● OUtil S&amp;OP</div>
+        <div class="sop-eyebrow">● Outil S&OP</div>
         <h1 class="sop-hero-title">Pilotage des volumes.</h1>
         <p class="sop-hero-sub">
             Méthodologie SARR (Seasonally Adjusted Run Rate)
@@ -758,27 +795,31 @@ if not (up_hist and up_2026 and up_rup and up_dec_pv):
 use_2026_sarr = coeff_mode.startswith("2026")
 hist_label = "2023–2024" if excl_2025 else "2023–2025"
 
-(
-    df_res,
-    d35,
-    d36,
-    dh,
-    d_dec,
-    nat_coeff_hist,
-    sku_coeff_hist_map,
-    nat_coeff_2026,
-    sku_coeff_2026_map,
-) = load_and_prepare_data(
-    up_hist,
-    up_2026,
-    up_rup,
-    up_dec_pv,
-    cutoff_week=cutoff_week,
-    exclude_2025_seasonality=excl_2025,
-    use_2026_coeffs_for_sarr=use_2026_sarr,
-)
-df_res["Action_SOP"] = df_res.apply(tag_sop_action, axis=1)
+try:
+    (
+        df_res,
+        d35,
+        d36,
+        dh,
+        d_dec,
+        nat_coeff_hist,
+        sku_coeff_hist_map,
+        nat_coeff_2026,
+        sku_coeff_2026_map,
+    ) = load_and_prepare_data(
+        up_hist.getvalue(),
+        up_2026.getvalue(),
+        up_rup.getvalue(),
+        up_dec_pv.getvalue(),
+        cutoff_week=cutoff_week,
+        exclude_2025_seasonality=excl_2025,
+        use_2026_coeffs_for_sarr=use_2026_sarr,
+    )
+except Exception as exc:
+    st.error(f"Erreur lors du chargement des fichiers Excel : {exc}")
+    st.stop()
 
+df_res["Action_SOP"] = df_res.apply(tag_sop_action, axis=1)
 df_view = df_res[df_res["Actif_3M"]].copy() if only_active else df_res.copy()
 
 # Filtres transversaux
@@ -808,19 +849,19 @@ tot_ajust = df_view["Ajustement_2027_hl"].sum()
 k1.metric(
     "Réalisé YTD (hl)",
     f"{tot_real:,.0f}".replace(",", " "),
-    f"{(tot_real / tot_pv - 1) * 100:+.2f}% vs PV" if tot_pv else None,
+    f"{(tot_real / tot_pv - 1) * 100:+.2f}% vs PV" if tot_pv > 0 else None,
 )
 k2.metric(
     "Ruptures (hl)",
     f"{tot_rup:,.0f}".replace(",", " "),
-    f"{tot_rup / (tot_real + tot_rup) * 100:.2f}% demande" if (tot_real + tot_rup) else None,
+    f"{tot_rup / (tot_real + tot_rup) * 100:.2f}% demande" if (tot_real + tot_rup) > 0 else None,
 )
 k3.metric("SARR Non Contraint", f"{df_view['SARR_NC_hl_m'].sum():,.0f} hl/m".replace(",", " "))
 k4.metric("Baseline 2027 (hl)", f"{tot_base27:,.0f}".replace(",", " "))
 k5.metric("Ajustement 2027 net", f"{tot_ajust:+,.0f} hl".replace(",", " "))
 
 # ==============================================================================
-# ONGLETS D'ANALYSE
+# 3. ONGLETS D'ANALYSE
 # ==============================================================================
 tab1, tab2, tab3 = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
@@ -836,7 +877,7 @@ with tab1:
         "SARR_NC_hl_m", "Baseline_2027_NC_hl", "Ajustement_2027_hl", "Ajustement_2027_%", "Action_SOP"
     ]
     render_sop_table(
-        df_view[cols_show].sort_values("Ajustement_2027_hl", key=abs, ascending=False),
+        df_view[cols_show].sort_values("Ajustement_2027_hl", key=lambda s: s.abs(), ascending=False),
         max_rows=500,
     )
 
@@ -852,15 +893,6 @@ with tab1:
     x_min_val = float(max(-x_zoom_lim, df_quad["Ecart_PV_%"].quantile(0.01) - 5)) if not df_quad.empty else -x_zoom_lim
     x_max_val = float(min(x_zoom_lim, df_quad["Ecart_PV_%"].quantile(0.99) + 5)) if not df_quad.empty else x_zoom_lim
 
-    color_map_sop = {
-        "ALIGNÉ : Reconduire SARR": "#6EE7B7",
-        "CRITIQUE OFFRE : Sécuriser capacité/stock + Rehausser PV": "#38BDF8",
-        "SOUS-PRÉVISION : Rehausser PV 2027": "#BEF264",
-        "SUR-PRÉVISION : Raboter PV 2027": "#FB7185",
-        "TENSION MODÉRÉE : Réintégrer ruptures": "#FBBF24",
-        "INACTIF (Purger 2027)": "#94A3B8",
-    }
-
     fig_quad = px.scatter(
         df_quad,
         x="Ecart_PV_%",
@@ -868,7 +900,7 @@ with tab1:
         size="Vtes A hecto",
         size_max=34,
         color="Action_SOP",
-        color_discrete_map=color_map_sop,
+        color_discrete_map=COLOR_MAP_SOP,
         opacity=0.88,
         hover_data={
             "nom agence": True,
@@ -896,6 +928,7 @@ with tab1:
     fig_quad.add_hrect(y0=5.0, y1=y_zoom_lim, fillcolor="rgba(251, 113, 133, 0.08)", line_width=0)
     if y_min_delim < 0:
         fig_quad.add_hrect(y0=float(y_min_delim), y1=0.0, fillcolor="rgba(239, 68, 68, 0.06)", line_width=0)
+
     fig_quad.update_layout(
         template="plotly_dark",
         paper_bgcolor="rgba(11, 43, 38, 0.55)",
@@ -944,8 +977,9 @@ with tab2:
         ag_options = sorted(df_view[df_view["Article"] == sku_sel]["nom agence"].unique())
         ag_sel = c2.selectbox("Sélectionner une Agence", ag_options)
 
-        ag_code_sel = ag_sel.split("-")[0].strip()
-        sku_code_sel = sku_sel.split("-")[0].strip()
+        pair_sel = df_view[(df_view["Article"] == sku_sel) & (df_view["nom agence"] == ag_sel)].iloc[0]
+        ag_code_sel = pair_sel["ag_code"]
+        sku_code_sel = pair_sel["sku_code"]
 
         w_sales = d35[(d35["ag_code"] == ag_code_sel) & (d35["sku_code"] == sku_code_sel)].sort_values("w_num")
         w_rup = (
@@ -994,7 +1028,6 @@ with tab2:
         fig_w = style_plotly_readable(fig_w)
         st.plotly_chart(fig_w, use_container_width=True)
 
-        # Coefficients saisonniers côte à côte : Historique vs 2026
         coeffs_hist = sku_coeff_hist_map.get(sku_code_sel, nat_coeff_hist)
         coeffs_2026 = sku_coeff_2026_map.get(sku_code_sel, nat_coeff_2026)
 
@@ -1053,7 +1086,6 @@ with tab2:
         fig_c = style_plotly_readable(fig_c)
         st.plotly_chart(fig_c, use_container_width=True)
 
-        # Tableau comparatif des coefficients du SKU sélectionné
         df_coef_comp = pd.DataFrame({
             "Mois": MOIS_LBL,
             f"Coef {hist_label}": np.round(coeffs_hist, 3),
@@ -1071,7 +1103,6 @@ with tab3:
     )
     render_sop_table(fmt_tbl)
 
-    # Table consolidée des coefficients saisonniers (Hist vs 2026) pour export
     all_sku_codes = sorted(set(sku_coeff_hist_map.keys()).union(set(sku_coeff_2026_map.keys())))
     coef_rows = []
     for sc in all_sku_codes:
