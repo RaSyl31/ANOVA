@@ -1601,7 +1601,7 @@ with tab2:
         sku_codes_sel = set(df_pair_scope["sku_code"].unique())
 
         d35_sub = d35[d35["ag_code"].isin(ag_codes_sel) & d35["sku_code"].isin(sku_codes_sel)].copy()
-        d35_sub["Real_w"] = np.where(d35_sub["Vtes A hecto"] > 0, d35_sub["Vtes A hecto"], d35_sub["PV sem"])
+        d35_sub["Real_w"] = d35_sub["Vtes A hecto"]
         w_real_jan_nov = d35_sub.groupby("w_num")[["Real_w", "PV sem"]].sum().reset_index()
 
         w_real_dec = (
@@ -2058,7 +2058,7 @@ with tab3:
                 )
             else:
                 d35_27 = d35[d35["ag_code"].isin(ag_codes_27) & d35["sku_code"].isin(sku_codes_27)].copy()
-                d35_27["Real_26_w"] = np.where(d35_27["Vtes A hecto"] > 0, d35_27["Vtes A hecto"], d35_27["PV sem"])
+                d35_27["Real_26_w"] = d35_27["Vtes A hecto"]
                 r_jan_nov = d35_27.groupby("w_num", as_index=False)["Real_26_w"].sum()
                 d_dec_27 = d_dec[d_dec["ag_code"].isin(ag_codes_27) & d_dec["sku_code"].isin(sku_codes_27)].copy()
                 r_dec = d_dec_27.groupby("w_num", as_index=False)["PV sem"].sum().rename(columns={"PV sem": "Real_26_w"})
