@@ -804,6 +804,11 @@ def load_and_prepare_data(
     apply_market_growth: bool = True,
     min_market_growth_pct: float = 1.0,
     active_lookback_weeks: int = 13,
+    apply_sop_actions: bool = True,
+    sop_rehausse_critique_pct: float = 5.0,
+    sop_rehausse_sous_prev_pct: float = 5.0,
+    sop_rabot_sur_prev_pct: float = -5.0,
+    sop_purge_inactive: bool = True,
 ):
     # --- A. Historique mensuel 2023–2025 (Coefficients historiques) ---
     df_h_raw = pd.read_excel(io.BytesIO(bytes_hist))
@@ -1113,7 +1118,36 @@ def load_and_prepare_data(
     )
     growth_factor_2027 = 1.0 + market_growth_info["applied_rate"]
 
-    df_res["Baseline_2027_NC_hl"] = df_res["SARR_NC_hl_m"] * 12.0 * growth_factor_2027
+    baseline_27_raw = df_res["SARR_NC_hl_m"] * 12.0 * growth_factor_2027
+    df_res["Ajustement_2027_hl"] = baseline_27_raw - df_res["PV_Annualise_2026_hl"]
+    df_res["Action_SOP"] = df_res.apply(tag_sop_action, axis=1)
+
+    if apply_sop_actions and not df_res.empty:
+        act_series = df_res["Action_SOP"].astype(str)
+        coef_action = np.ones(len(df_res), dtype=float)
+        if sop_purge_inactive:
+            coef_action = np.where(act_series.str.startswith("INACTIF"), 0.0, coef_action)
+        coef_action = np.where(
+            act_series.str.startswith("CRITIQUE OFFRE"),
+            1.0 + sop_rehausse_critique_pct / 100.0,
+            coef_action,
+        )
+        coef_action = np.where(
+            act_series.str.startswith("SOUS-PRÉVISION"),
+            1.0 + sop_rehausse_sous_prev_pct / 100.0,
+            coef_action,
+        )
+        coef_action = np.where(
+            act_series.str.startswith("SUR-PRÉVISION"),
+            np.maximum(0.0, 1.0 + sop_rabot_sur_prev_pct / 100.0),
+            coef_action,
+        )
+    else:
+        coef_action = np.ones(len(df_res), dtype=float)
+
+    df_res["Coef_Action_SOP"] = coef_action
+    df_res["Impact_Action_SOP_%"] = (coef_action - 1.0) * 100.0
+    df_res["Baseline_2027_NC_hl"] = baseline_27_raw * coef_action
     df_res["Rupture_2027_hl"] = df_res["Baseline_2027_NC_hl"] * tx_rup_ratio
     df_res["Prev_2027_Contrainte_hl"] = df_res["Baseline_2027_NC_hl"] - df_res["Rupture_2027_hl"]
     df_res["Ajustement_2027_hl"] = df_res["Baseline_2027_NC_hl"] - df_res["PV_Annualise_2026_hl"]
@@ -1125,7 +1159,7 @@ def load_and_prepare_data(
     df_res["Source_Saisonnalite"] = src_series
 
     # --- H. Prévisions mensuelles 2027 ---
-    sarr_nc_2027_arr = (df_res["SARR_NC_hl_m"].to_numpy(dtype=float) * growth_factor_2027)[:, None]
+    sarr_nc_2027_arr = (df_res["SARR_NC_hl_m"].to_numpy(dtype=float) * growth_factor_2027 * coef_action)[:, None]
     pred_2027_nc_m = sarr_nc_2027_arr * coeff_matrix if not df_res.empty else np.empty((0, 12))
     pred_2027_rup_m = pred_2027_nc_m * tx_rup_ratio[:, None] if not df_res.empty else np.empty((0, 12))
     pred_2027_net_m = pred_2027_nc_m - pred_2027_rup_m if not df_res.empty else np.empty((0, 12))
@@ -1317,6 +1351,22 @@ with st.sidebar:
     )
     only_active = st.checkbox("Filtrer uniquement les SKU actifs (3 derniers mois)", value=True)
 
+    with st.expander("Ajustements Actions S&OP 2027", expanded=True):
+        apply_sop_actions = st.checkbox(
+            "Appliquer les actions S&OP du tableau dans la prévision 2027",
+            value=True,
+        )
+        sop_rehausse_critique = st.number_input(
+            "Rehausse CRITIQUE OFFRE (%)", min_value=0.0, max_value=30.0, value=5.0, step=1.0
+        )
+        sop_rehausse_sous_prev = st.number_input(
+            "Rehausse SOUS-PRÉVISION (%)", min_value=0.0, max_value=30.0, value=5.0, step=1.0
+        )
+        sop_rabot_sur_prev = st.number_input(
+            "Rabot SUR-PRÉVISION (%)", min_value=-30.0, max_value=0.0, value=-5.0, step=1.0
+        )
+        sop_purge_inactive = st.checkbox("Purger les couples INACTIF à 0 hl", value=True)
+
     st.header("3. Calendrier 2027 (Lun → Sam)")
     holidays_raw = st.text_area(
         "Jours fériés 2027 (AAAA-MM-JJ)",
@@ -1366,12 +1416,15 @@ try:
         use_2026_coeffs_for_sarr=use_2026_sarr,
         apply_market_growth=apply_mkt_growth,
         min_market_growth_pct=float(min_mkt_growth_pct),
+        apply_sop_actions=apply_sop_actions,
+        sop_rehausse_critique_pct=float(sop_rehausse_critique),
+        sop_rehausse_sous_prev_pct=float(sop_rehausse_sous_prev),
+        sop_rabot_sur_prev_pct=float(sop_rabot_sur_prev),
+        sop_purge_inactive=sop_purge_inactive,
     )
 except Exception as exc:
     st.error(f"Erreur lors du chargement des fichiers Excel : {exc}")
     st.stop()
-
-df_res["Action_SOP"] = df_res.apply(tag_sop_action, axis=1)
 df_view = df_res[df_res["Actif_3M"]].copy() if only_active else df_res.copy()
 
 # Filtres transversaux
