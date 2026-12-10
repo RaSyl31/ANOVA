@@ -2640,10 +2640,9 @@ with tab5:
                             cmin=min(-5.0, float(growth_vals.min())),
                             cmax=max(15.0, float(growth_vals.max())),
                             colorbar=dict(
-                                title="Hausse (%)",
+                                title=dict(text="Hausse (%)", font=dict(color="#E6F2EC")),
                                 ticksuffix="%",
                                 tickfont=dict(color="#E6F2EC"),
-                                titlefont=dict(color="#E6F2EC"),
                             ),
                             line=dict(width=1.4, color="#051F20"),
                             opacity=0.92,
