@@ -531,6 +531,37 @@ def clean_weekly_sales_df(df: pd.DataFrame) -> pd.DataFrame:
 
     ag_col = "nom agence" if "nom agence" in df.columns else "Agence"
     art_col = "Article" if "Article" in df.columns else "Produit"
+
+    if "Jour" in df.columns and "Semaine" not in df.columns:
+        missing_cols = [c for c in (ag_col, art_col, "Jour") if c not in df.columns]
+        if missing_cols:
+            raise ValueError(f"Colonnes manquantes dans le fichier journalier : {', '.join(missing_cols)}")
+
+        d = df[
+            (df[ag_col].astype(str).str.strip() != "Total")
+            & (df[art_col].astype(str).str.strip() != "Total")
+            & (df[art_col].notna())
+            & (df["Jour"].notna())
+        ].copy()
+        jour_dt = pd.to_datetime(d["Jour"], errors="coerce")
+        d = d[jour_dt.notna()].copy()
+        jour_dt = jour_dt.loc[d.index]
+        d["month"] = jour_dt.dt.month.astype(int)
+        d["w_num"] = jour_dt.dt.isocalendar().week.to_numpy(dtype=int)
+        d["nom agence"] = d[ag_col].astype(str).str.strip()
+        d["Article"] = d[art_col].astype(str).str.strip()
+        d["ag_code"] = extract_code(d["nom agence"])
+        d["sku_code"] = extract_code(d["Article"])
+        d["Vtes A hecto"] = pd.to_numeric(d.get("Vtes A hecto", 0.0), errors="coerce").fillna(0.0)
+        d["PV sem"] = pd.to_numeric(d.get("PV sem", 0.0), errors="coerce").fillna(0.0)
+        d = (
+            d.groupby(["ag_code", "nom agence", "sku_code", "Article", "w_num", "month"], as_index=False)[
+                ["Vtes A hecto", "PV sem"]
+            ]
+            .sum()
+        )
+        return d
+
     missing_cols = [c for c in (ag_col, art_col, "Semaine") if c not in df.columns]
     if missing_cols:
         raise ValueError(f"Colonnes manquantes dans le fichier hebdomadaire : {', '.join(missing_cols)}")
@@ -625,6 +656,45 @@ def parse_demand_plan_upload(bytes_dp: bytes, ref_df: pd.DataFrame) -> pd.DataFr
     )
 
 
+def parse_real_mois_2026(bytes_rm: bytes, ref_df: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
+    """
+    Lit le fichier optionnel 'Réal mois 2026.xlsx' (Mois année, Articles, Toutes agences)
+    et retourne :
+    - un DataFrame par (sku_code, month, Real_M_hl)
+    - un vecteur national sur 12 mois (index 0..10 = Jan..Nov) issu des lignes Total.
+    """
+    df_rm = pd.read_excel(io.BytesIO(bytes_rm))
+    col_m = df_rm.columns[0]
+    col_a = df_rm.columns[1]
+    col_v = df_rm.columns[2]
+
+    ref_valid = ref_df.dropna(subset=["Article"]).copy()
+    ref_valid["art_norm"] = (
+        ref_valid["Article"].astype(str).str.split("-", n=1).str[-1].str.strip().str.lower()
+    )
+    art_to_sku = ref_valid.drop_duplicates("art_norm").set_index("art_norm")["sku_code"].to_dict()
+
+    d_valid = df_rm[df_rm[col_m].astype(str).str.match(r"^\d{2}\s+2026$")].copy()
+    d_valid["month"] = d_valid[col_m].astype(str).str.slice(0, 2).astype(int)
+    d_valid["val"] = pd.to_numeric(d_valid[col_v], errors="coerce").fillna(0.0)
+
+    nat_vec = np.zeros(12, dtype=float)
+    d_tot = d_valid[d_valid[col_a].astype(str).str.strip() == "Total"]
+    for _, r in d_tot.iterrows():
+        m_idx = int(r["month"]) - 1
+        if 0 <= m_idx < 12:
+            nat_vec[m_idx] = float(r["val"])
+
+    d_sku = d_valid[
+        (d_valid[col_a].astype(str).str.strip() != "Total") & d_valid[col_a].notna()
+    ].copy()
+    d_sku["art_norm"] = d_sku[col_a].astype(str).str.strip().str.lower()
+    d_sku["sku_code"] = d_sku["art_norm"].map(art_to_sku)
+    d_sku = d_sku[d_sku["sku_code"].notna()].copy()
+    d_sku = d_sku.groupby(["sku_code", "month"], as_index=False)["val"].sum().rename(columns={"val": "Real_M_hl"})
+    return d_sku, nat_vec
+
+
 def build_2026_jan_nov_week_weights() -> pd.DataFrame:
     """
     Calcule le prorata exact des jours calendaires 2026 par semaine ISO sur Janvier–Novembre.
@@ -642,21 +712,34 @@ def build_2026_jan_nov_week_weights() -> pd.DataFrame:
     return weights[["w_num", "month", "weight"]]
 
 
-def compute_2026_coefficients(d35: pd.DataFrame, d_dec: pd.DataFrame, d_dp: pd.DataFrame | None = None):
+def compute_2026_coefficients(
+    d35: pd.DataFrame,
+    d_dec: pd.DataFrame,
+    d_dp: pd.DataFrame | None = None,
+    d_rm: pd.DataFrame | None = None,
+    nat_rm: np.ndarray | None = None,
+):
     """
     Calcule les coefficients saisonniers 2026 à partir :
     - des réalisés 2026 Jan–Oct ('Vtes A hecto' dans d35, ventilés par mois au prorata calendaire 2026)
     - du Demand Plan réel Nov & Déc 2026 si fourni (sinon 'PV sem' de d35 pour Nov et d_dec pour Déc).
     """
-    w_weights = build_2026_jan_nov_week_weights()
-
-    sku_w = d35.groupby(["sku_code", "w_num"])[["Vtes A hecto", "PV sem"]].sum().reset_index()
-    sku_m = sku_w.merge(w_weights, on="w_num", how="inner")
-    sku_m["vol_m"] = np.where(
-        (sku_m["month"] <= 10) | (sku_m["Vtes A hecto"] > 0),
-        sku_m["Vtes A hecto"] * sku_m["weight"],
-        sku_m["PV sem"] * sku_m["weight"],
-    )
+    if "month" in d35.columns:
+        sku_m = d35.groupby(["sku_code", "month"], as_index=False)[["Vtes A hecto", "PV sem"]].sum()
+        sku_m["vol_m"] = np.where(
+            (sku_m["month"] <= 10) | (sku_m["Vtes A hecto"] > 0),
+            sku_m["Vtes A hecto"],
+            sku_m["PV sem"],
+        )
+    else:
+        w_weights = build_2026_jan_nov_week_weights()
+        sku_w = d35.groupby(["sku_code", "w_num"])[["Vtes A hecto", "PV sem"]].sum().reset_index()
+        sku_m = sku_w.merge(w_weights, on="w_num", how="inner")
+        sku_m["vol_m"] = np.where(
+            (sku_m["month"] <= 10) | (sku_m["Vtes A hecto"] > 0),
+            sku_m["Vtes A hecto"] * sku_m["weight"],
+            sku_m["PV sem"] * sku_m["weight"],
+        )
     real_sku_m = sku_m.groupby(["sku_code", "month"])["vol_m"].sum().unstack(fill_value=0.0)
     for m in range(1, 12):
         if m not in real_sku_m.columns:
@@ -679,12 +762,24 @@ def compute_2026_coefficients(d35: pd.DataFrame, d_dec: pd.DataFrame, d_dp: pd.D
         dp_dec_sku = pd.Series(dtype=float)
         all_skus = sorted(set(real_sku_m.index).union(set(dec_sku.index)))
 
+    if d_rm is not None and not d_rm.empty:
+        rm_piv = d_rm.groupby(["sku_code", "month"])["Real_M_hl"].sum().unstack(fill_value=0.0)
+        for m in range(1, 12):
+            if m in rm_piv.columns:
+                real_sku_m[m] = rm_piv[m].reindex(real_sku_m.index, fill_value=0.0)
+
     nat_monthly_2026 = np.zeros(12)
     for m in range(1, 11):
-        nat_monthly_2026[m - 1] = float(real_sku_m[m].sum())
-    nat_monthly_2026[10] = (
-        float(dp_nov_sku.sum()) if (d_dp is not None and not dp_nov_sku.empty) else float(real_sku_m[11].sum())
-    )
+        if nat_rm is not None and nat_rm[m - 1] > 0:
+            nat_monthly_2026[m - 1] = float(nat_rm[m - 1])
+        else:
+            nat_monthly_2026[m - 1] = float(real_sku_m[m].sum())
+    if d_dp is not None and not dp_nov_sku.empty:
+        nat_monthly_2026[10] = float(dp_nov_sku.sum())
+    elif nat_rm is not None and nat_rm[10] > 0:
+        nat_monthly_2026[10] = float(nat_rm[10])
+    else:
+        nat_monthly_2026[10] = float(real_sku_m[11].sum())
     nat_monthly_2026[11] = (
         float(dp_dec_sku.sum()) if (d_dp is not None and not dp_dec_sku.empty) else float(dec_sku.sum())
     )
@@ -797,6 +892,7 @@ def load_and_prepare_data(
     bytes_dec_pv: bytes,
     bytes_dp_nov_dec: bytes | None,
     holidays_2027_iso: tuple[str, ...],
+    bytes_real_mois: bytes | None = None,
     use_dp_as_real_nov_dec: bool = False,
     cutoff_week: int = 49,
     exclude_2025_seasonality: bool = True,
@@ -877,8 +973,16 @@ def load_and_prepare_data(
     else:
         d_dp = pd.DataFrame(columns=["ag_code", "nom agence", "sku_code", "Article", "w_num", "month", "DP_hl"])
 
+    ref_for_rm = pd.concat(
+        [d35[["sku_code", "Article"]], d_dec[["sku_code", "Article"]]], ignore_index=True
+    )
+    if bytes_real_mois is not None:
+        d_rm, nat_rm = parse_real_mois_2026(bytes_real_mois, ref_for_rm)
+    else:
+        d_rm, nat_rm = None, None
+
     nat_coeff_2026, sku_coeff_2026_map, sku_coeff_2026_src = compute_2026_coefficients(
-        d35, d_dec, d_dp if has_dp else None
+        d35, d_dec, d_dp if has_dp else None, d_rm=d_rm, nat_rm=nat_rm
     )
 
     all_2026_skus = (
@@ -924,12 +1028,21 @@ def load_and_prepare_data(
     d36_cut = d36[d36["w_num"] <= cutoff_week].copy()
 
     # --- F. Agrégation sans double comptage : Jan–Oct + Nov (F2) + Déc (F4) / DP (F5) ---
-    pair_w = (
-        d35_cut.groupby(["ag_code", "nom agence", "sku_code", "Article", "w_num"])[["Vtes A hecto", "PV sem"]]
-        .sum()
-        .reset_index()
-    )
-    pair_m = pair_w.merge(w_weights, on="w_num", how="inner")
+    if "month" in d35_cut.columns:
+        pair_m = (
+            d35_cut.groupby(["ag_code", "nom agence", "sku_code", "Article", "month"], as_index=False)[
+                ["Vtes A hecto", "PV sem"]
+            ]
+            .sum()
+        )
+        pair_m["weight"] = 1.0
+    else:
+        pair_w = (
+            d35_cut.groupby(["ag_code", "nom agence", "sku_code", "Article", "w_num"])[["Vtes A hecto", "PV sem"]]
+            .sum()
+            .reset_index()
+        )
+        pair_m = pair_w.merge(w_weights, on="w_num", how="inner")
 
     jan_oct_m = pair_m[pair_m["month"] <= 10].copy()
     jan_oct_m["Real_JanOct_w"] = jan_oct_m["Vtes A hecto"] * jan_oct_m["weight"]
@@ -968,6 +1081,23 @@ def load_and_prepare_data(
     )
 
     # Réalisé / Prév Déc 2026 (issu de PV sem du fichier 4)
+    if d_rm is not None and not d_rm.empty:
+        rm_jan_oct = d_rm[d_rm["month"] <= 10].groupby("sku_code")["Real_M_hl"].sum()
+        w_jan_oct = pairs_jan_oct.groupby("sku_code")["Real_JanOct_hl"].sum()
+        ratio_jo = {
+            k: (float(rm_jan_oct[k]) / float(w_jan_oct[k])) if (k in rm_jan_oct.index and w_jan_oct[k] > 0) else 1.0
+            for k in w_jan_oct.index
+        }
+        pairs_jan_oct["Real_JanOct_hl"] = pairs_jan_oct["Real_JanOct_hl"] * pairs_jan_oct["sku_code"].map(ratio_jo).fillna(1.0)
+
+        rm_nov = d_rm[d_rm["month"] == 11].groupby("sku_code")["Real_M_hl"].sum()
+        w_nov = real_nov_df.groupby("sku_code")["Real_Nov_hl"].sum()
+        ratio_nov = {
+            k: (float(rm_nov[k]) / float(w_nov[k])) if (k in rm_nov.index and w_nov[k] > 0) else 1.0
+            for k in w_nov.index
+        }
+        real_nov_df["Real_Nov_hl"] = real_nov_df["Real_Nov_hl"] * real_nov_df["sku_code"].map(ratio_nov).fillna(1.0)
+
     real_dec_df = (
         d_dec.groupby(["ag_code", "sku_code"], as_index=False)
         .agg(Real_Dec_hl=("PV sem", "sum"), nom_ag_dec=("nom agence", "first"), art_dec=("Article", "first"))
@@ -1062,7 +1192,7 @@ def load_and_prepare_data(
         rup_dec = np.zeros_like(real_jan_oct)
         real_2026_full = real_jan_oct + real_nov_sel + real_dec_sel
         rup_2026_full = rup_jan_nov
-        pv_2026_full = pv_jan_oct + dp_nov + dp_dec
+        pv_2026_full = real_jan_oct + dp_nov + dp_dec
     elif has_dp:
         # Option 1 : Réalisé à fin novembre (Fichier 2) + Prév Décembre (Fichier 4), écart vs Fichier 5 = ruptures
         real_nov_sel = real_nov_f2
@@ -1071,7 +1201,7 @@ def load_and_prepare_data(
         rup_dec = np.maximum(0.0, dp_dec - real_dec_sel)
         real_2026_full = real_jan_oct + real_nov_sel + real_dec_sel
         rup_2026_full = rup_jan_oct + rup_nov + rup_dec
-        pv_2026_full = pv_jan_oct + dp_nov + dp_dec
+        pv_2026_full = real_jan_oct + dp_nov + dp_dec
     else:
         # Sans fichier 5 : Réalisé à fin novembre (Fichier 2) + Prév Décembre (Fichier 4)
         real_nov_sel = real_nov_f2
@@ -1083,7 +1213,7 @@ def load_and_prepare_data(
         pv_2026_full = pv_jan_oct + pv_nov_f2 + real_dec_f4
 
     dem_nc_full = real_2026_full + rup_2026_full
-    tx_rup_ratio = np.where(dem_nc_full > 0, rup_2026_full / dem_nc_full, 0.0)
+    tx_rup_ratio = np.divide(rup_2026_full, dem_nc_full, out=np.zeros_like(dem_nc_full, dtype=float), where=dem_nc_full > 0)
     sarr_contraint_m = np.where(sum_c_base > 0, real_2026_full / sum_c_base, 0.0)
     sarr_nc_m = np.where(sum_c_base > 0, dem_nc_full / sum_c_base, 0.0)
     pv_annualise_2026 = pv_2026_full
@@ -1098,7 +1228,7 @@ def load_and_prepare_data(
     df_res["Tx_Rupture_%"] = tx_rup_ratio * 100.0
 
     df_res["Ecart_PV_hl"] = real_2026_full - pv_2026_full
-    df_res["Ecart_PV_%"] = np.where(pv_2026_full > 0, (real_2026_full / pv_2026_full - 1.0) * 100.0, np.nan)
+    df_res["Ecart_PV_%"] = np.divide(real_2026_full - pv_2026_full, pv_2026_full, out=np.full_like(pv_2026_full, np.nan, dtype=float), where=pv_2026_full > 0) * 100.0
 
     df_res["SARR_Contraint_hl_m"] = sarr_contraint_m
     df_res["SARR_NC_hl_m"] = sarr_nc_m
@@ -1310,10 +1440,11 @@ st.markdown(
 with st.sidebar:
     st.header("1. Sources de données")
     up_hist = st.file_uploader("1. Historique mensuel (2023–2025)", type=["xlsx"])
-    up_2026 = st.file_uploader("2. Réalisé Jan–Oct & Réalisé Nov 2026 (PV sem)", type=["xlsx"])
+    up_2026 = st.file_uploader("2. Réalisé & Prévision 2026 (PV vs real 2026 ou hebdo)", type=["xlsx"])
     up_rup = st.file_uploader("3. Ruptures hebdo 2026 (Jan–Oct)", type=["xlsx"])
     up_dec_pv = st.file_uploader("4. Réalisé Décembre 2026 (PV sem)", type=["xlsx"])
     up_dp_nov_dec = st.file_uploader("5. Vrai Demand Plan Nov & Déc 2026 (hebdo)", type=["xlsx"])
+    up_real_mois = st.file_uploader("6. Réalisé mensuel 2026 (optionnel : Réal mois 2026)", type=["xlsx"])
 
     real_nov_dec_choice = st.radio(
         "Source des réalisés Nov & Déc 2026",
@@ -1409,6 +1540,7 @@ try:
         up_rup.getvalue(),
         up_dec_pv.getvalue(),
         up_dp_nov_dec.getvalue() if up_dp_nov_dec is not None else None,
+        bytes_real_mois=up_real_mois.getvalue() if up_real_mois is not None else None,
         holidays_2027_iso=holidays_2027_iso,
         use_dp_as_real_nov_dec=use_dp_as_real,
         cutoff_week=cutoff_week,
@@ -1627,7 +1759,7 @@ with tab2:
                 .reset_index()
             )
             w_sales_all = w_sales_all.merge(dp_sub, on="w_num", how="outer").fillna(0.0)
-            w_sales_all["PV_plot"] = np.where(w_sales_all["w_num"] >= 45, w_sales_all["DP_hl"], w_sales_all["PV sem"])
+            w_sales_all["PV_plot"] = np.where(w_sales_all["w_num"] >= 45, w_sales_all["DP_hl"], w_sales_all["Real_w"])
             if use_dp_as_real:
                 w_sales_all["Real_w"] = np.where(w_sales_all["w_num"] >= 45, w_sales_all["DP_hl"], w_sales_all["Real_w"])
         else:
