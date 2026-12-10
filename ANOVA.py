@@ -1594,7 +1594,7 @@ k2.metric(
     f"{tot_rup_26:,.0f}".replace(",", " "),
     f"{tot_rup_26 / tot_dem_nc_26 * 100:.2f}% de la réalisation" if tot_dem_nc_26 > 0 else None,
 )
-k3.metric("SARR Non Contraint", f"{df_view['SARR_NC_hl_m'].sum():,.0f} hl/m".replace(",", " "))
+k3.metric("SARR Contraint", f"{df_view['SARR_NC_hl_m'].sum():,.0f} hl/m".replace(",", " "))
 k4.metric(
     "Baseline 2027 (hl)",
     f"{tot_base27:,.0f}".replace(",", " "),
