@@ -1525,7 +1525,7 @@ with st.sidebar:
         "Hausse minimale marché 2027 (%)",
         min_value=0.1,
         max_value=20.0,
-        value=1.0,
+        value=4.5,
         step=0.5,
     )
     only_active = st.checkbox("Filtrer uniquement les SKU actifs (3 derniers mois)", value=True)
@@ -1539,7 +1539,7 @@ with st.sidebar:
             "Rehausse CRITIQUE OFFRE (%)", min_value=0.0, max_value=30.0, value=5.0, step=1.0
         )
         sop_rehausse_sous_prev = st.number_input(
-            "Rehausse SOUS-PRÉVISION (%)", min_value=0.0, max_value=30.0, value=5.0, step=1.0
+            "Rehausse SOUS-PRÉVISION (%)", min_value=0.0, max_value=30.0, value=10.0, step=1.0
         )
         sop_rabot_sur_prev = st.number_input(
             "Rabot SUR-PRÉVISION (%)", min_value=-30.0, max_value=0.0, value=-5.0, step=1.0
