@@ -393,22 +393,22 @@ COLOR_MAP_SOP = {
 }
 
 MADAGASCAR_AGENCIES_GEO = {
-    "00-Siege": {"ville": "Antananarivo (Siège)", "lat": -18.8950, "lon": 47.5210, "region": "Analamanga"},
-    "01-Agence Tanjombato": {"ville": "Tanjombato (Tana)", "lat": -18.9560, "lon": 47.5280, "region": "Analamanga"},
-    "11-Agence Andranomahery": {"ville": "Andranomahery (Tana)", "lat": -18.8420, "lon": 47.4920, "region": "Analamanga"},
-    "03-Agence-Usine-Diego": {"ville": "Antsiranana (Diego)", "lat": -12.2787, "lon": 49.2917, "region": "Diana"},
-    "04-Agence Tulear": {"ville": "Toliara (Tuléar)", "lat": -23.3500, "lon": 43.6667, "region": "Atsimo-Andrefana"},
-    "05-Agence Fianarantsoa": {"ville": "Fianarantsoa", "lat": -21.4527, "lon": 47.0857, "region": "Haute Matsiatra"},
-    "06-Agence Ihosy": {"ville": "Ihosy", "lat": -22.4000, "lon": 46.1333, "region": "Ihorombe"},
-    "07-Agence Majunga": {"ville": "Mahajanga (Majunga)", "lat": -15.7167, "lon": 46.3167, "region": "Boeny"},
-    "08-Agence Manakara": {"ville": "Manakara", "lat": -22.1486, "lon": 48.0106, "region": "Fitovinany"},
-    "09-Agence Tamatave": {"ville": "Toamasina (Tamatave)", "lat": -18.1492, "lon": 49.4023, "region": "Atsinanana"},
-    "12-Agence Antsirabe": {"ville": "Antsirabe", "lat": -19.8659, "lon": 47.0333, "region": "Vakinankaratra"},
-    "18-Agence Ambanja": {"ville": "Ambanja", "lat": -13.6833, "lon": 48.4500, "region": "Diana"},
-    "19-Agence Sambava": {"ville": "Sambava", "lat": -14.2667, "lon": 50.1667, "region": "Sava"},
-    "21-Agence Nosy-Be": {"ville": "Nosy Be", "lat": -13.3800, "lon": 48.2600, "region": "Diana"},
-    "23-Agence Morondava": {"ville": "Morondava", "lat": -20.2833, "lon": 44.2833, "region": "Menabe"},
-    "24-Agence Fort-Dauphin": {"ville": "Tôlanaro (Fort-Dauphin)", "lat": -25.0325, "lon": 46.9922, "region": "Anosy"},
+    "00-Siege": {"ville": "Siège (Tana)", "lat": -18.8950, "lon": 47.5210, "region": "Analamanga", "textpos": "middle right"},
+    "01-Agence Tanjombato": {"ville": "Tanjombato", "lat": -18.9560, "lon": 47.5280, "region": "Analamanga", "textpos": "bottom left"},
+    "11-Agence Andranomahery": {"ville": "Andranomahery", "lat": -18.8420, "lon": 47.4920, "region": "Analamanga", "textpos": "top left"},
+    "03-Agence-Usine-Diego": {"ville": "Diego", "lat": -12.2787, "lon": 49.2917, "region": "Diana", "textpos": "top right"},
+    "04-Agence Tulear": {"ville": "Tuléar", "lat": -23.3500, "lon": 43.6667, "region": "Atsimo-Andrefana", "textpos": "middle left"},
+    "05-Agence Fianarantsoa": {"ville": "Fianarantsoa", "lat": -21.4527, "lon": 47.0857, "region": "Haute Matsiatra", "textpos": "middle left"},
+    "06-Agence Ihosy": {"ville": "Ihosy", "lat": -22.4000, "lon": 46.1333, "region": "Ihorombe", "textpos": "bottom left"},
+    "07-Agence Majunga": {"ville": "Majunga", "lat": -15.7167, "lon": 46.3167, "region": "Boeny", "textpos": "middle left"},
+    "08-Agence Manakara": {"ville": "Manakara", "lat": -22.1486, "lon": 48.0106, "region": "Fitovinany", "textpos": "middle right"},
+    "09-Agence Tamatave": {"ville": "Tamatave", "lat": -18.1492, "lon": 49.4023, "region": "Atsinanana", "textpos": "middle right"},
+    "12-Agence Antsirabe": {"ville": "Antsirabe", "lat": -19.8659, "lon": 47.0333, "region": "Vakinankaratra", "textpos": "bottom right"},
+    "18-Agence Ambanja": {"ville": "Ambanja", "lat": -13.6833, "lon": 48.4500, "region": "Diana", "textpos": "bottom right"},
+    "19-Agence Sambava": {"ville": "Sambava", "lat": -14.2667, "lon": 50.1667, "region": "Sava", "textpos": "middle right"},
+    "21-Agence Nosy-Be": {"ville": "Nosy-Be", "lat": -13.3800, "lon": 48.2600, "region": "Diana", "textpos": "top left"},
+    "23-Agence Morondava": {"ville": "Morondava", "lat": -20.2833, "lon": 44.2833, "region": "Menabe", "textpos": "middle left"},
+    "24-Agence Fort-Dauphin": {"ville": "Fort-Dauphin", "lat": -25.0325, "lon": 46.9922, "region": "Anosy", "textpos": "bottom right"},
 }
 
 
@@ -2565,6 +2565,7 @@ with tab5:
         df_ag_map["Region"] = geo_records.apply(lambda g: g["region"] if g else "-")
         df_ag_map["lat"] = geo_records.apply(lambda g: g["lat"] if g else np.nan)
         df_ag_map["lon"] = geo_records.apply(lambda g: g["lon"] if g else np.nan)
+        df_ag_map["textpos"] = geo_records.apply(lambda g: g.get("textpos", "top right") if g else "top right")
 
         df_geo_ok = df_ag_map.dropna(subset=["lat", "lon"]).copy()
         df_geo_missing = df_ag_map[df_ag_map["lat"].isna()]
@@ -2586,156 +2587,104 @@ with tab5:
                 + ", ".join(df_geo_missing["nom agence"].tolist())
             )
 
-        col_map_viz, col_map_tbl = st.columns([1.3, 1.0])
-        with col_map_viz:
-            if not df_geo_ok.empty:
-                max_v27 = max(float(df_geo_ok["Vol_2027_hl"].max()), 1.0)
-                sizes = 12.0 + 34.0 * np.sqrt(np.maximum(df_geo_ok["Vol_2027_hl"], 0.0) / max_v27)
-                growth_vals = df_geo_ok["Hausse_%"].fillna(0.0)
-                text_labels = [
-                    f"{v} ({g:+.1f}%)" if pd.notna(g) else f"{v}"
-                    for v, g in zip(df_geo_ok["Ville"], df_geo_ok["Hausse_%"])
-                ]
-                hover_texts = [
-                    (
-                        f"<b>{ag}</b><br>"
-                        f"Ville / Région : {ville} ({reg})<br>"
-                        f"Réalisé 2026 : {v26:,.0f} hl<br>"
-                        f"Prévision 2027 : {v27:,.0f} hl<br>"
-                        f"Hausse : {hl_diff:+,.0f} hl ({pct_diff:+.2f}%)<br>"
-                        f"Part 2027 : {part:.1f}% | Rupture 2026 : {rup:.2f}%"
-                    ).replace(",", " ")
-                    for ag, ville, reg, v26, v27, hl_diff, pct_diff, part, rup in zip(
-                        df_geo_ok["nom agence"],
-                        df_geo_ok["Ville"],
-                        df_geo_ok["Region"],
-                        df_geo_ok["Real_2026_hl"],
-                        df_geo_ok["Vol_2027_hl"],
-                        df_geo_ok["Hausse_hl"],
-                        df_geo_ok["Hausse_%"].fillna(0.0),
-                        df_geo_ok["Part_2027_%"],
-                        df_geo_ok["Tx_Rupture_2026_%"],
-                    )
-                ]
+        if not df_geo_ok.empty:
+            max_v27 = max(float(df_geo_ok["Vol_2027_hl"].max()), 1.0)
+            sizes = 14.0 + 36.0 * np.sqrt(np.maximum(df_geo_ok["Vol_2027_hl"], 0.0) / max_v27)
+            growth_vals = df_geo_ok["Hausse_%"].fillna(0.0)
 
-                fig_mdg = go.Figure(
-                    go.Scattergeo(
-                        lat=df_geo_ok["lat"],
-                        lon=df_geo_ok["lon"],
-                        mode="markers+text" if show_map_labels else "markers",
-                        text=text_labels if show_map_labels else None,
-                        textposition="top right",
-                        textfont=dict(size=10, color="#FFFFFF"),
-                        hovertext=hover_texts,
-                        hoverinfo="text",
-                        marker=dict(
-                            size=sizes,
-                            color=growth_vals,
-                            colorscale=[
-                                [0.0, "#FB7185"],
-                                [0.35, "#FBBF24"],
-                                [0.65, "#6EE7B7"],
-                                [1.0, "#BEF264"],
-                            ],
-                            cmin=min(-5.0, float(growth_vals.min())),
-                            cmax=max(15.0, float(growth_vals.max())),
-                            colorbar=dict(
-                                title=dict(text="Hausse (%)", font=dict(color="#E6F2EC")),
-                                ticksuffix="%",
-                                tickfont=dict(color="#E6F2EC"),
-                            ),
-                            line=dict(width=1.4, color="#051F20"),
-                            opacity=0.92,
+            def _fmt_vol_k(v):
+                if v >= 1000:
+                    return f"{v / 1000.0:.1f}k"
+                return f"{v:.0f}"
+
+            text_labels = [
+                (
+                    f"<b>{v}</b><br>26: {_fmt_vol_k(v26)} → 27: {_fmt_vol_k(v27)} ({g:+.1f}%)"
+                    if pd.notna(g)
+                    else f"<b>{v}</b><br>26: {_fmt_vol_k(v26)} → 27: {_fmt_vol_k(v27)}"
+                )
+                for v, v26, v27, g in zip(
+                    df_geo_ok["Ville"],
+                    df_geo_ok["Real_2026_hl"],
+                    df_geo_ok["Vol_2027_hl"],
+                    df_geo_ok["Hausse_%"],
+                )
+            ]
+            hover_texts = [
+                (
+                    f"<b>{ag}</b><br>"
+                    f"Ville / Région : {ville} ({reg})<br>"
+                    f"Réalisé 2026 : {v26:,.0f} hl<br>"
+                    f"Prévision 2027 : {v27:,.0f} hl<br>"
+                    f"Hausse : {hl_diff:+,.0f} hl ({pct_diff:+.2f}%)<br>"
+                    f"Part 2027 : {part:.1f}% | Rupture 2026 : {rup:.2f}%"
+                ).replace(",", " ")
+                for ag, ville, reg, v26, v27, hl_diff, pct_diff, part, rup in zip(
+                    df_geo_ok["nom agence"],
+                    df_geo_ok["Ville"],
+                    df_geo_ok["Region"],
+                    df_geo_ok["Real_2026_hl"],
+                    df_geo_ok["Vol_2027_hl"],
+                    df_geo_ok["Hausse_hl"],
+                    df_geo_ok["Hausse_%"].fillna(0.0),
+                    df_geo_ok["Part_2027_%"],
+                    df_geo_ok["Tx_Rupture_2026_%"],
+                )
+            ]
+
+            fig_mdg = go.Figure(
+                go.Scattergeo(
+                    lat=df_geo_ok["lat"],
+                    lon=df_geo_ok["lon"],
+                    mode="markers+text" if show_map_labels else "markers",
+                    text=text_labels if show_map_labels else None,
+                    textposition=df_geo_ok["textpos"].tolist() if show_map_labels else None,
+                    textfont=dict(size=12, color="#FFFFFF"),
+                    hovertext=hover_texts,
+                    hoverinfo="text",
+                    marker=dict(
+                        size=sizes,
+                        color=growth_vals,
+                        colorscale=[
+                            [0.0, "#FB7185"],
+                            [0.35, "#FBBF24"],
+                            [0.65, "#6EE7B7"],
+                            [1.0, "#BEF264"],
+                        ],
+                        cmin=min(-5.0, float(growth_vals.min())),
+                        cmax=max(15.0, float(growth_vals.max())),
+                        colorbar=dict(
+                            title=dict(text="Hausse (%)", font=dict(color="#E6F2EC")),
+                            ticksuffix="%",
+                            tickfont=dict(color="#E6F2EC"),
                         ),
-                    )
+                        line=dict(width=1.5, color="#051F20"),
+                        opacity=0.92,
+                    ),
                 )
-                fig_mdg.update_geos(
-                    resolution=50,
-                    scope="africa",
-                    showcoastlines=True,
-                    coastlinecolor="#6EE7B7",
-                    coastlinewidth=1.2,
-                    showland=True,
-                    landcolor="#0E3833",
-                    showocean=True,
-                    oceancolor="#051F20",
-                    showcountries=True,
-                    countrycolor="#8EB69B",
-                    lataxis_range=[-26.0, -11.5],
-                    lonaxis_range=[42.8, 51.0],
-                    bgcolor="#051F20",
-                )
-                fig_mdg.update_layout(
-                    title="Implantation des agences à Madagascar (taille = Volume 2027, couleur = Hausse %)",
-                    height=680,
-                    margin=dict(l=10, r=10, t=50, b=10),
-                    paper_bgcolor="#051F20",
-                    plot_bgcolor="#051F20",
-                    font=dict(color="#FFFFFF"),
-                )
-                st.plotly_chart(fig_mdg, use_container_width=True)
-
-        with col_map_tbl:
-            df_ag_disp = (
-                df_ag_map[
-                    [
-                        "nom agence",
-                        "Ville",
-                        "Real_2026_hl",
-                        "Vol_2027_hl",
-                        "Hausse_hl",
-                        "Hausse_%",
-                        "Part_2027_%",
-                    ]
-                ]
-                .rename(
-                    columns={
-                        "nom agence": "Agence",
-                        "Real_2026_hl": "Vol_2026_hl",
-                    }
-                )
-                .sort_values("Vol_2027_hl", ascending=False)
             )
-            render_sop_table(df_ag_disp, max_rows=50)
-
-            buf_ag_map = io.BytesIO()
-            with pd.ExcelWriter(buf_ag_map, engine="openpyxl") as writer_ag:
-                df_ag_disp.to_excel(writer_ag, sheet_name="Synthese_Agences_2026_2027", index=False)
-            st.download_button(
-                label="📥 Télécharger la synthèse par Agence (.xlsx)",
-                data=buf_ag_map.getvalue(),
-                file_name="Synthese_Agences_Madagascar_2026_2027.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="dl_tab5_ag_map_xlsx",
+            fig_mdg.update_geos(
+                resolution=50,
+                scope="africa",
+                showcoastlines=True,
+                coastlinecolor="#6EE7B7",
+                coastlinewidth=1.3,
+                showland=True,
+                landcolor="#0E3833",
+                showocean=True,
+                oceancolor="#051F20",
+                showcountries=True,
+                countrycolor="#8EB69B",
+                lataxis_range=[-26.3, -11.2],
+                lonaxis_range=[40.8, 53.6],
+                bgcolor="#051F20",
             )
-
-        # Comparatif barres groupées 2026 vs 2027 par agence
-        df_ag_bar = df_ag_map.sort_values("Vol_2027_hl", ascending=False)
-        fig_ag_bar = go.Figure()
-        fig_ag_bar.add_trace(
-            go.Bar(
-                x=df_ag_bar["nom agence"],
-                y=df_ag_bar["Real_2026_hl"],
-                name="Réalisé 2026 (hl)",
-                marker_color="#14B8A6",
+            fig_mdg.update_layout(
+                title="Implantation des agences à Madagascar (taille = Volume 2027, couleur = Hausse %)",
+                height=820,
+                margin=dict(l=10, r=10, t=50, b=10),
+                paper_bgcolor="#051F20",
+                plot_bgcolor="#051F20",
+                font=dict(color="#FFFFFF"),
             )
-        )
-        fig_ag_bar.add_trace(
-            go.Bar(
-                x=df_ag_bar["nom agence"],
-                y=df_ag_bar["Vol_2027_hl"],
-                name="Prévision 2027 (hl)",
-                marker_color="#BEF264",
-                text=[f"{g:+.1f}%" if pd.notna(g) else "" for g in df_ag_bar["Hausse_%"]],
-                textposition="outside",
-            )
-        )
-        fig_ag_bar.update_layout(
-            barmode="group",
-            title="Comparatif Volume 2026 vs Prévision 2027 par Agence (hl & Hausse %)",
-            xaxis_title="Agence",
-            yaxis_title="Volume (hl)",
-            height=430,
-        )
-        fig_ag_bar = style_plotly_readable(fig_ag_bar)
-        st.plotly_chart(fig_ag_bar, use_container_width=True)
+            st.plotly_chart(fig_mdg, use_container_width=True)
