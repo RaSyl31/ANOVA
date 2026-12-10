@@ -30,7 +30,7 @@ st.markdown(
             --text-soft: #E6F2EC;
             --text-dark: #000000;
             --text-dark-muted: #000000;
-            --accent-mint: #6EE7B7;
+            --accent-mint: #6EE7B7;s
             --accent-lime: #BEF264;
             --accent-teal: #14B8A6;
         }
@@ -1465,7 +1465,7 @@ def style_plotly_readable(fig: go.Figure) -> go.Figure:
     return fig
 
 
-def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
+def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500, float_decimals: int | None = None):
     if df_in.empty:
         st.warning("Aucune ligne à afficher avec les filtres sélectionnés.")
         return
@@ -1487,7 +1487,9 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500):
             elif isinstance(val, (float, np.floating)):
                 is_num = True
                 col_l = str(col).lower()
-                if "%" in col:
+                if float_decimals is not None:
+                    txt = f"{float(val):,.{int(float_decimals)}f}".replace(",", " ")
+                elif "%" in col:
                     txt = (
                         f"{float(val):+.2f}%"
                         if ("ecart" in col_l or "ajustement" in col_l or "vs" in col_l)
@@ -2064,20 +2066,33 @@ with tab2:
         fig_c = style_plotly_readable(fig_c)
         st.plotly_chart(fig_c, use_container_width=True)
 
+        nb_dec_coef = int(
+            st.number_input(
+                "Nombre de décimales à afficher (tableau des coefficients)",
+                min_value=0,
+                max_value=6,
+                value=3,
+                step=1,
+                key="nb_dec_coef_tbl",
+            )
+        )
         if has_hist:
             df_coef_comp = pd.DataFrame({
                 "Mois": MOIS_LBL,
-                f"Coef {hist_label}": np.round(coeffs_hist, 3),
-                "Coef 2026": np.round(coeffs_2026, 3),
-                "Écart (2026 - Hist)": np.round(coeffs_2026 - coeffs_hist, 3),
+                f"Coef {hist_label}": np.round(coeffs_hist, nb_dec_coef),
+                "Coef 2026": np.round(coeffs_2026, nb_dec_coef),
+                "Écart (2026 - Hist)": np.round(coeffs_2026 - coeffs_hist, nb_dec_coef),
             })
         else:
             df_coef_comp = pd.DataFrame({
                 "Mois": MOIS_LBL,
                 f"Coef {hist_label}": np.zeros(12),
-                "Coef 2026": np.round(coeffs_2026, 3),
+                "Coef 2026": np.round(coeffs_2026, nb_dec_coef),
             })
-        render_sop_table(df_coef_comp.set_index("Mois").T.reset_index().rename(columns={"index": "Indicateur"}))
+        render_sop_table(
+            df_coef_comp.set_index("Mois").T.reset_index().rename(columns={"index": "Indicateur"}),
+            float_decimals=nb_dec_coef,
+        )
 
 with tab3:
     st.subheader("Prévisions complètes 2027 — Mois & Semaines (Lun → Sam hors fériés)")
