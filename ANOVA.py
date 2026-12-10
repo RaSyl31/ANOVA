@@ -1591,7 +1591,7 @@ with st.sidebar:
             value=True,
         )
         sop_rehausse_critique = st.number_input(
-            "Rehausse CRITIQUE OFFRE (%)", min_value=0.0, max_value=30.0, value=5.0, step=1.0
+            "Rehausse CRITIQUE OFFRE (%)", min_value=0.0, max_value=30.0, value=6.0, step=1.0
         )
         sop_rehausse_sous_prev = st.number_input(
             "Rehausse SOUS-PRÉVISION (%)", min_value=0.0, max_value=30.0, value=10.0, step=1.0
