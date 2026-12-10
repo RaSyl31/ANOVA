@@ -2528,23 +2528,22 @@ with tab5:
                 key="map_show_labels",
             )
 
-        col_2027_target = (
-            "Prev_2027_Contrainte_hl"
-            if mode_vol_2027.startswith("Prévision 2027 Net")
-            else "Baseline_2027_NC_hl"
-        )
+        is_net_mode = mode_vol_2027.startswith("Prévision 2027 Net")
+        col_2027_target = "Prev_2027_Contrainte_hl" if is_net_mode else "Baseline_2027_NC_hl"
 
         df_ag_map = (
             df_view.groupby("nom agence", as_index=False)[
-                ["Real_2026_hl", "Baseline_2027_NC_hl", "Prev_2027_Contrainte_hl", "Rup_Total_2026_hl", "Demande_NC_hl"]
+                ["Real_2026_hl", "SARR_NC_hl_m", "Baseline_2027_NC_hl", "Prev_2027_Contrainte_hl", "Rup_Total_2026_hl", "Demande_NC_hl"]
             ]
             .sum()
         )
+        df_ag_map["DP_Prv_2026_hl"] = df_ag_map["SARR_NC_hl_m"] * 12.0
+        df_ag_map["Vol_2026_ref_hl"] = df_ag_map["Real_2026_hl"] if is_net_mode else df_ag_map["DP_Prv_2026_hl"]
         df_ag_map["Vol_2027_hl"] = df_ag_map[col_2027_target]
-        df_ag_map["Hausse_hl"] = df_ag_map["Vol_2027_hl"] - df_ag_map["Real_2026_hl"]
+        df_ag_map["Hausse_hl"] = df_ag_map["Vol_2027_hl"] - df_ag_map["Vol_2026_ref_hl"]
         df_ag_map["Hausse_%"] = np.where(
-            df_ag_map["Real_2026_hl"] > 0,
-            (df_ag_map["Vol_2027_hl"] / df_ag_map["Real_2026_hl"] - 1.0) * 100.0,
+            df_ag_map["Vol_2026_ref_hl"] > 0,
+            (df_ag_map["Vol_2027_hl"] / df_ag_map["Vol_2026_ref_hl"] - 1.0) * 100.0,
             np.nan,
         )
         df_ag_map["Tx_Rupture_2026_%"] = np.where(
@@ -2553,7 +2552,7 @@ with tab5:
             0.0,
         )
         tot_2027_map = df_ag_map["Vol_2027_hl"].sum()
-        tot_2026_map = df_ag_map["Real_2026_hl"].sum()
+        tot_2026_map = df_ag_map["Vol_2026_ref_hl"].sum()
         df_ag_map["Part_2027_%"] = np.where(
             tot_2027_map > 0,
             df_ag_map["Vol_2027_hl"] / tot_2027_map * 100.0,
@@ -2572,7 +2571,8 @@ with tab5:
 
         mk1, mk2, mk3, mk4 = st.columns(4)
         mk1.metric("Agences cartographiées", f"{len(df_geo_ok)} / {len(df_ag_map)}")
-        mk2.metric("Volume 2026 total (hl)", f"{tot_2026_map:,.0f}".replace(",", " "))
+        lbl_2026_map = "Volume 2026 total (hl)" if is_net_mode else "Demand Plan / Prév 2026 (hl)"
+        mk2.metric(lbl_2026_map, f"{tot_2026_map:,.0f}".replace(",", " "))
         mk3.metric("Prévision 2027 totale (hl)", f"{tot_2027_map:,.0f}".replace(",", " "))
         glob_growth = (tot_2027_map / tot_2026_map - 1.0) * 100.0 if tot_2026_map > 0 else 0.0
         mk4.metric(
@@ -2605,16 +2605,17 @@ with tab5:
                 )
                 for v, v26, v27, g in zip(
                     df_geo_ok["Ville"],
-                    df_geo_ok["Real_2026_hl"],
+                    df_geo_ok["Vol_2026_ref_hl"],
                     df_geo_ok["Vol_2027_hl"],
                     df_geo_ok["Hausse_%"],
                 )
             ]
+            lbl_hover_26 = "Réalisé 2026" if is_net_mode else "Demand Plan / Prév 2026"
             hover_texts = [
                 (
                     f"<b>{ag}</b><br>"
                     f"Ville / Région : {ville} ({reg})<br>"
-                    f"Réalisé 2026 : {v26:,.0f} hl<br>"
+                    f"{lbl_hover_26} : {v26:,.0f} hl<br>"
                     f"Prévision 2027 : {v27:,.0f} hl<br>"
                     f"Hausse : {hl_diff:+,.0f} hl ({pct_diff:+.2f}%)<br>"
                     f"Part 2027 : {part:.1f}% | Rupture 2026 : {rup:.2f}%"
@@ -2623,7 +2624,7 @@ with tab5:
                     df_geo_ok["nom agence"],
                     df_geo_ok["Ville"],
                     df_geo_ok["Region"],
-                    df_geo_ok["Real_2026_hl"],
+                    df_geo_ok["Vol_2026_ref_hl"],
                     df_geo_ok["Vol_2027_hl"],
                     df_geo_ok["Hausse_hl"],
                     df_geo_ok["Hausse_%"].fillna(0.0),
