@@ -1759,7 +1759,7 @@ with tab2:
                 .reset_index()
             )
             w_sales_all = w_sales_all.merge(dp_sub, on="w_num", how="outer").fillna(0.0)
-            w_sales_all["PV_plot"] = np.where(w_sales_all["w_num"] >= 45, w_sales_all["DP_hl"], w_sales_all["Real_w"])
+            w_sales_all["PV_plot"] = np.where(w_sales_all["w_num"] >= 45, w_sales_all["DP_hl"], w_sales_all["PV sem"])
             if use_dp_as_real:
                 w_sales_all["Real_w"] = np.where(w_sales_all["w_num"] >= 45, w_sales_all["DP_hl"], w_sales_all["Real_w"])
         else:
@@ -1784,7 +1784,7 @@ with tab2:
             w_merged["Rup_plot"] = w_merged["Rup Hl"]
 
         real_scope_tot = float(w_merged["Real_w"].sum())
-        pv_scope_tot = float(w_merged["PV_plot"].sum())
+        pv_scope_tot = float(df_pair_scope["SARR_NC_hl_m"].sum() * 12.0)
         ecart_scope_hl = real_scope_tot - pv_scope_tot
         ecart_scope_pct = ((real_scope_tot / pv_scope_tot) - 1.0) * 100.0 if pv_scope_tot > 0 else np.nan
 
@@ -1845,10 +1845,13 @@ with tab2:
             )
         )
 
+        w_pv_tot = float(w_merged["PV_plot"].sum())
+        w_ecart_hl = real_scope_tot - w_pv_tot
+        w_ecart_pct = ((real_scope_tot / w_pv_tot) - 1.0) * 100.0 if w_pv_tot > 0 else np.nan
         ecart_badge = (
-            f"Écart Réalisé vs Prév : <b>{ecart_scope_hl:+,.1f} hl</b> (<b>{ecart_scope_pct:+.2f}%</b>)"
-            if pd.notna(ecart_scope_pct)
-            else f"Écart Réalisé vs Prév : <b>{ecart_scope_hl:+,.1f} hl</b>"
+            f"Écart Réalisé vs Prév : <b>{w_ecart_hl:+,.1f} hl</b> (<b>{w_ecart_pct:+.2f}%</b>)"
+            if pd.notna(w_ecart_pct)
+            else f"Écart Réalisé vs Prév : <b>{w_ecart_hl:+,.1f} hl</b>"
         ).replace(",", " ")
 
         fig_w.add_annotation(
@@ -2067,15 +2070,17 @@ with tab3:
         if not df_27.empty:
             tot_net_m = df_27[net_cols].sum()
             tot_rup_m = df_27[rup_cols].sum()
+            tot_nc_m = df_27[nc_cols].sum()
             y_net_vals = [float(tot_net_m[f"Net_2027_{m}"]) for m in MOIS_LBL]
             y_rup_vals = [float(tot_rup_m[f"Rup_2027_{m}"]) for m in MOIS_LBL]
+            y_nc_vals = [float(tot_nc_m[f"Prev_2027_{m}"]) for m in MOIS_LBL]
 
             fig_2027 = go.Figure()
             fig_2027.add_trace(
                 go.Bar(
                     x=MOIS_LBL,
                     y=y_net_vals,
-                    name="Ventes prévues 2027 (nettes de ruptures)",
+                    name="Demande contrainte 2027 (nette)",
                     marker_color="#6EE7B7",
                     text=[f"{v:,.0f}".replace(",", " ") for v in y_net_vals],
                     textposition="inside",
@@ -2089,12 +2094,29 @@ with tab3:
                     name="Ruptures potentielles 2027 (taux 2026)",
                     marker_color="#FB7185",
                     text=[f"{v:,.0f}".replace(",", " ") if v > 0 else "" for v in y_rup_vals],
-                    textposition="outside",
-                    textfont=dict(color="#FCA5A5", size=11),
-                    cliponaxis=False,
+                    textposition="inside",
+                    textfont=dict(color="#FFFFFF", size=10),
                 )
             )
-            max_27 = max((n + r for n, r in zip(y_net_vals, y_rup_vals)), default=1.0)
+            fig_2027.add_trace(
+                go.Scatter(
+                    x=MOIS_LBL,
+                    y=y_nc_vals,
+                    name="Prévision Non Contrainte 2027 (hl)",
+                    mode="lines+markers+text",
+                    line=dict(color="#BEF264", width=2.8),
+                    marker=dict(size=7, color="#BEF264"),
+                    text=[f"{v:,.0f}".replace(",", " ") for v in y_nc_vals],
+                    textposition="top center",
+                    textfont=dict(color="#BEF264", size=11),
+                    cliponaxis=False,
+                    hovertemplate="<b>%{x}</b><br>Prévision Non Contrainte : %{y:,.0f} hl<extra></extra>",
+                )
+            )
+            max_27 = max(
+                max((n + r for n, r in zip(y_net_vals, y_rup_vals)), default=1.0),
+                max(y_nc_vals, default=1.0),
+            )
             fig_2027.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="rgba(11, 43, 38, 0.55)",
@@ -2103,7 +2125,7 @@ with tab3:
                 barmode="stack",
                 height=440,
                 margin=dict(t=80, b=45, l=65, r=25),
-                title="Prévision mensuelle 2027 : Ventes nettes + Ruptures potentielles (hl)",
+                title="Prévision mensuelle 2027 : Demande contrainte + Ruptures vs Prévision Non Contrainte (hl)",
                 xaxis_title="Mois 2027",
                 yaxis=dict(
                     title="Volume (hl)",
