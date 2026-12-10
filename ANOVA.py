@@ -784,7 +784,7 @@ def compute_2026_coefficients(
         float(dp_dec_sku.sum()) if (d_dp is not None and not dp_dec_sku.empty) else float(dec_sku.sum())
     )
 
-    nat_coeff_2026 = (
+    nat_coeff_2026_base = (
         nat_monthly_2026 / nat_monthly_2026.mean()
         if nat_monthly_2026.mean() > 0
         else np.ones(12)
@@ -792,6 +792,8 @@ def compute_2026_coefficients(
 
     sku_coeff_2026_map = {}
     sku_coeff_2026_src = {}
+    sku_vol_list = []
+    sku_c_list = []
     for sku in all_skus:
         m_vals = np.zeros(12)
         if sku in real_sku_m.index:
@@ -808,11 +810,32 @@ def compute_2026_coefficients(
         )
 
         if m_vals.sum() > 100 and (m_vals > 0).sum() >= 10:
-            sku_coeff_2026_map[sku] = m_vals / m_vals.mean()
+            c_sku = m_vals / m_vals.mean()
+            sku_coeff_2026_map[sku] = c_sku
             sku_coeff_2026_src[sku] = "SKU 2026"
         else:
-            sku_coeff_2026_map[sku] = nat_coeff_2026
+            c_sku = nat_coeff_2026_base
+            sku_coeff_2026_map[sku] = c_sku
             sku_coeff_2026_src[sku] = "National 2026"
+
+        sku_vol_list.append(m_vals)
+        sku_c_list.append(c_sku)
+
+    if sku_vol_list:
+        v_mat = np.vstack(sku_vol_list)
+        c_mat = np.vstack(sku_c_list)
+        tot_m = v_mat.sum(axis=0)
+        w_mat = np.divide(v_mat, tot_m[None, :], out=np.zeros_like(v_mat), where=tot_m[None, :] > 0)
+        raw_weighted = (w_mat * c_mat).sum(axis=0)
+        nat_coeff_2026 = (
+            raw_weighted / raw_weighted.mean() if raw_weighted.mean() > 0 else nat_coeff_2026_base
+        )
+    else:
+        nat_coeff_2026 = nat_coeff_2026_base
+
+    for sku, src in sku_coeff_2026_src.items():
+        if src == "National 2026":
+            sku_coeff_2026_map[sku] = nat_coeff_2026
 
     return nat_coeff_2026, sku_coeff_2026_map, sku_coeff_2026_src
 
@@ -928,7 +951,7 @@ def load_and_prepare_data(
     for m in range(1, 13):
         cols_m = [f"{y} {m:02d}" for y in base_years if f"{y} {m:02d}" in dh.columns]
         nat_monthly_hist[m - 1] = dh[cols_m].sum().sum() / max(len(cols_m), 1)
-    nat_coeff_hist = (
+    nat_coeff_hist_base = (
         nat_monthly_hist / nat_monthly_hist.mean()
         if nat_monthly_hist.mean() > 0
         else np.ones(12)
@@ -937,6 +960,8 @@ def load_and_prepare_data(
     sku_hist = dh.groupby("sku_code")[m_cols].sum()
     sku_coeff_hist_map = {}
     sku_coeff_hist_src = {}
+    hist_vol_list = []
+    hist_c_list = []
     for sku, row in sku_hist.iterrows():
         m_vals = np.zeros(12)
         for m in range(1, 13):
@@ -945,14 +970,37 @@ def load_and_prepare_data(
 
         # Si aucun volume historique sur la période de référence -> coefficients à 0
         if m_vals.sum() <= 0:
-            sku_coeff_hist_map[sku] = np.zeros(12)
+            c_sku_h = np.zeros(12)
+            sku_coeff_hist_map[sku] = c_sku_h
             sku_coeff_hist_src[sku] = "Sans hist. (0)"
         elif m_vals.sum() > 100 and (m_vals > 0).sum() >= 10:
-            sku_coeff_hist_map[sku] = m_vals / m_vals.mean()
+            c_sku_h = m_vals / m_vals.mean()
+            sku_coeff_hist_map[sku] = c_sku_h
             sku_coeff_hist_src[sku] = "SKU Hist."
+            hist_vol_list.append(m_vals)
+            hist_c_list.append(c_sku_h)
         else:
-            sku_coeff_hist_map[sku] = nat_coeff_hist
+            c_sku_h = nat_coeff_hist_base
+            sku_coeff_hist_map[sku] = c_sku_h
             sku_coeff_hist_src[sku] = "National Hist."
+            hist_vol_list.append(m_vals)
+            hist_c_list.append(c_sku_h)
+
+    if hist_vol_list:
+        vh_mat = np.vstack(hist_vol_list)
+        ch_mat = np.vstack(hist_c_list)
+        toth_m = vh_mat.sum(axis=0)
+        wh_mat = np.divide(vh_mat, toth_m[None, :], out=np.zeros_like(vh_mat), where=toth_m[None, :] > 0)
+        raw_hist_w = (wh_mat * ch_mat).sum(axis=0)
+        nat_coeff_hist = (
+            raw_hist_w / raw_hist_w.mean() if raw_hist_w.mean() > 0 else nat_coeff_hist_base
+        )
+    else:
+        nat_coeff_hist = nat_coeff_hist_base
+
+    for sku, src in sku_coeff_hist_src.items():
+        if src == "National Hist.":
+            sku_coeff_hist_map[sku] = nat_coeff_hist
 
     # --- B. Réalisé Jan–Oct & Réalisé Nov 2026 (fichier 2) ---
     df35 = pd.read_excel(io.BytesIO(bytes_2026))
@@ -1594,7 +1642,7 @@ k2.metric(
     f"{tot_rup_26:,.0f}".replace(",", " "),
     f"{tot_rup_26 / tot_dem_nc_26 * 100:.2f}% de la réalisation" if tot_dem_nc_26 > 0 else None,
 )
-k3.metric("SARR Contraint", f"{df_view['SARR_NC_hl_m'].sum():,.0f} hl/m".replace(",", " "))
+k3.metric("SARR Non Contraint", f"{df_view['SARR_NC_hl_m'].sum():,.0f} hl/m".replace(",", " "))
 k4.metric(
     "Baseline 2027 (hl)",
     f"{tot_base27:,.0f}".replace(",", " "),
