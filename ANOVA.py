@@ -696,6 +696,89 @@ def add_custom_new_products_2027(
     return df_out
 
 
+def apply_other_constraints_2027(
+    df_in: pd.DataFrame,
+    constraints_list: list[dict],
+    week_labels: list[str],
+) -> pd.DataFrame:
+    if df_in.empty or not constraints_list:
+        return df_in
+    df_out = df_in.copy()
+    if "Autre_Contrainte_hl" not in df_out.columns:
+        df_out["Autre_Contrainte_hl"] = 0.0
+    if "Commentaire_Contrainte" not in df_out.columns:
+        df_out["Commentaire_Contrainte"] = ""
+
+    w_net_cols = [f"W_Net_{w}" for w in week_labels if f"W_Net_{w}" in df_out.columns]
+    old_row_net = df_out["Prev_2027_Contrainte_hl"].to_numpy(dtype=float).copy()
+
+    for item in constraints_list:
+        ag = str(item.get("Agence", "Toutes les agences") or "Toutes les agences").strip()
+        sku = str(item.get("SKU", "Tous les SKU") or "Tous les SKU").strip()
+        mois = str(item.get("Mois", "Tous les mois") or "Tous les mois").strip()
+        mode = str(item.get("Mode", "Ajustement (%)") or "Ajustement (%)").strip()
+        val = float(item.get("Valeur", 0.0) or 0.0)
+        comment = str(item.get("Commentaire", "") or "").strip()
+
+        mask = pd.Series(True, index=df_out.index)
+        if ag != "Toutes les agences":
+            mask = mask & (df_out["nom agence"].astype(str) == ag)
+        if sku != "Tous les SKU":
+            mask = mask & (df_out["Article"].astype(str) == sku)
+        if not mask.any():
+            continue
+
+        target_months = MOIS_LBL if mois == "Tous les mois" else ([mois] if mois in MOIS_LBL else [])
+        if not target_months:
+            continue
+
+        for m_lbl in target_months:
+            col_net = f"Net_2027_{m_lbl}"
+            if col_net not in df_out.columns:
+                continue
+            cur = df_out.loc[mask, col_net].to_numpy(dtype=float)
+            if mode == "Ajustement (%)":
+                new_v = np.maximum(0.0, cur * (1.0 + val / 100.0))
+            elif mode == "Ajustement (hl)":
+                tot_cur = float(cur.sum())
+                if tot_cur > 0:
+                    shares = cur / tot_cur
+                else:
+                    shares = np.ones(len(cur), dtype=float) / max(len(cur), 1)
+                new_v = np.maximum(0.0, cur + val * shares)
+            elif mode == "Plafond max (hl)":
+                tot_cur = float(cur.sum())
+                if val >= 0 and tot_cur > val and tot_cur > 0:
+                    new_v = cur * (val / tot_cur)
+                else:
+                    new_v = cur
+            else:
+                new_v = cur
+
+            delta = new_v - cur
+            df_out.loc[mask, col_net] = new_v
+            df_out.loc[mask, "Autre_Contrainte_hl"] = df_out.loc[mask, "Autre_Contrainte_hl"] + delta
+
+        if comment:
+            prev_c = df_out.loc[mask, "Commentaire_Contrainte"].astype(str)
+            df_out.loc[mask, "Commentaire_Contrainte"] = np.where(
+                prev_c.str.len() > 0,
+                prev_c + " | " + comment,
+                comment,
+            )
+
+    net_m_cols = [f"Net_2027_{m}" for m in MOIS_LBL if f"Net_2027_{m}" in df_out.columns]
+    if net_m_cols:
+        new_row_net = df_out[net_m_cols].sum(axis=1).to_numpy(dtype=float)
+        df_out["Prev_2027_Contrainte_hl"] = new_row_net
+        if w_net_cols:
+            ratios = np.where(old_row_net > 0, new_row_net / old_row_net, 1.0)
+            df_out[w_net_cols] = df_out[w_net_cols].to_numpy(dtype=float) * ratios[:, None]
+
+    return df_out
+
+
+
 
 
 
@@ -1945,6 +2028,18 @@ if st.session_state["new_sku_apply_enabled"]:
         week_meta_2027,
     )
 
+if "other_constraints_2027" not in st.session_state:
+    st.session_state["other_constraints_2027"] = []
+if "other_constraints_general_comment" not in st.session_state:
+    st.session_state["other_constraints_general_comment"] = ""
+
+if st.session_state["other_constraints_2027"]:
+    df_res = apply_other_constraints_2027(
+        df_res,
+        st.session_state["other_constraints_2027"],
+        week_labels_2027,
+    )
+
 df_view = df_res[df_res["Actif_3M"]].copy() if only_active else df_res.copy()
 if filter_active_2027_list:
     custom_norms = {norm_article_name(x.get("Article", "")) for x in st.session_state["custom_new_products_2027"]}
@@ -2002,10 +2097,11 @@ k5.metric("Ajustement 2027 net", f"{tot_ajust:+,.0f} hl".replace(",", " "))
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab6, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab6, tab_contraintes, tab3, tab4, tab5 = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "🆕 Nouveaux SKU 2027 (Saisie volumes)",
+    "⚠️ Contraintes 2027 (Hors ruptures)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "🏭 Synthèse Formats & Export 2027",
     "🗺️ Carte Madagascar (Agences)",
@@ -3167,4 +3263,104 @@ with tab6:
     if changed:
         st.session_state["new_sku_overrides_map"] = new_map_updated
         st.session_state["custom_new_products_2027"] = new_custom_list
+        st.rerun()
+
+with tab_contraintes:
+    st.subheader("Contraintes 2027 hors ruptures (SKU × Mois × Agence)")
+    st.caption(
+        "Ajoutez ici les contraintes opérationnelles, industrielles, logistiques ou commerciales "
+        "autres que les ruptures 2026 (ex. arrêt ligne, capacité transport, allocation, événement), "
+        "puis cliquez sur « Valider les contraintes »."
+    )
+
+    ag_options = ["Toutes les agences"] + sorted(df_res["nom agence"].dropna().astype(str).unique().tolist())
+    sku_options = ["Tous les SKU"] + sorted(df_res["Article"].dropna().astype(str).unique().tolist())
+    mois_options = ["Tous les mois"] + MOIS_LBL
+    mode_options = ["Ajustement (%)", "Ajustement (hl)", "Plafond max (hl)"]
+
+    if st.session_state["other_constraints_2027"]:
+        df_c_init = pd.DataFrame(st.session_state["other_constraints_2027"])
+    else:
+        df_c_init = pd.DataFrame(
+            columns=["Agence", "SKU", "Mois", "Mode", "Valeur", "Commentaire"]
+        )
+
+    # Afficher un aperçu de l'impact déjà validé
+    if st.session_state["other_constraints_2027"]:
+        tot_imp_c = float(df_res["Autre_Contrainte_hl"].sum()) if "Autre_Contrainte_hl" in df_res.columns else 0.0
+        ck1, ck2 = st.columns(2)
+        ck1.metric("Contraintes validées actives", f"{len(st.session_state['other_constraints_2027'])}")
+        ck2.metric("Impact net sur Prévision 2027 Contrainte", f"{tot_imp_c:+,.1f} hl".replace(",", " "))
+
+    with st.form("form_contraintes_2027", clear_on_submit=False):
+        edited_constraints = st.data_editor(
+            df_c_init,
+            use_container_width=True,
+            hide_index=True,
+            num_rows="dynamic",
+            column_config={
+                "Agence": st.column_config.SelectboxColumn(
+                    "Agence", options=ag_options, default="Toutes les agences", required=True
+                ),
+                "SKU": st.column_config.SelectboxColumn(
+                    "SKU", options=sku_options, default="Tous les SKU", required=True
+                ),
+                "Mois": st.column_config.SelectboxColumn(
+                    "Mois", options=mois_options, default="Jan", required=True
+                ),
+                "Mode": st.column_config.SelectboxColumn(
+                    "Type de contrainte", options=mode_options, default="Ajustement (%)", required=True
+                ),
+                "Valeur": st.column_config.NumberColumn(
+                    "Valeur (% ou hl)", step=1.0, format="%.1f", default=0.0, required=True
+                ),
+                "Commentaire": st.column_config.TextColumn(
+                    "Commentaire", width="large", default=""
+                ),
+            },
+            key="editor_other_constraints_2027",
+        )
+
+        gen_comment = st.text_area(
+            "Commentaires généraux sur les contraintes 2027",
+            value=st.session_state["other_constraints_general_comment"],
+            height=90,
+            placeholder="Ex. Hypothèses capacité usine, contraintes logistiques régionales, arbitrages S&OP...",
+            key="txt_general_constraints_comment",
+        )
+
+        col_btn_c1, col_btn_c2 = st.columns([1.2, 1.0])
+        with col_btn_c1:
+            submit_constraints = st.form_submit_button("✅ Valider les contraintes", type="primary")
+        with col_btn_c2:
+            reset_constraints = st.form_submit_button("🗑️ Effacer toutes les contraintes")
+
+    if submit_constraints:
+        clean_rows = []
+        for _, cr in edited_constraints.iterrows():
+            ag_v = str(cr.get("Agence", "") or "").strip()
+            sku_v = str(cr.get("SKU", "") or "").strip()
+            mois_v = str(cr.get("Mois", "") or "").strip()
+            mode_v = str(cr.get("Mode", "") or "").strip()
+            val_raw = cr.get("Valeur", 0.0)
+            com_v = str(cr.get("Commentaire", "") or "").strip()
+            if not ag_v or not sku_v or not mois_v or not mode_v:
+                continue
+            val_f = float(val_raw) if pd.notna(val_raw) else 0.0
+            clean_rows.append({
+                "Agence": ag_v,
+                "SKU": sku_v,
+                "Mois": mois_v,
+                "Mode": mode_v,
+                "Valeur": val_f,
+                "Commentaire": com_v,
+            })
+        st.session_state["other_constraints_2027"] = clean_rows
+        st.session_state["other_constraints_general_comment"] = gen_comment
+        st.success(f"{len(clean_rows)} contrainte(s) validée(s) et appliquée(s) aux prévisions 2027.")
+        st.rerun()
+
+    if reset_constraints:
+        st.session_state["other_constraints_2027"] = []
+        st.session_state["other_constraints_general_comment"] = ""
         st.rerun()
