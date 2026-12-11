@@ -144,7 +144,7 @@ def _repondre(client, historique, df):
 
 
 def render_chatbot(df_view: pd.DataFrame):
-    st.subheader("Chargé S&OP 😎")
+    st.subheader("Chargé S&OP")
     st.caption("Répond sur le périmètre filtré à l'écran.")
     cle = _cle_api()
     if not cle:
