@@ -446,6 +446,160 @@ def resolve_agency_geo(agence_name: str):
             return MADAGASCAR_AGENCIES_GEO[ref_key]
     return None
 
+ACTIVE_SKUS_2027 = [
+    "Booster Appel-Mix 50CL VER",
+    "Booster Tornado 50CL VER VER",
+    "Caprice Ananas 100 cl VER",
+    "Caprice Ananas 150 cl PET",
+    "Caprice Ananas 30 cl VER",
+    "Caprice Bonbon Anglais 100 cl VER",
+    "Caprice Bonbon Anglais 150 cl PET",
+    "Caprice Bonbon Anglais 30 cl VER",
+    "Caprice Bonbon Anglais 35 cl PET",
+    "Caprice Bonbon Anglais 50 cl PET",
+    "Caprice Grenadine 100 cl VER",
+    "Caprice Grenadine 150 cl PET",
+    "Caprice Grenadine 30 cl VER",
+    "Caprice Grenadine 33 cl CAN",
+    "Caprice Grenadine 35 cl PET",
+    "Caprice Grenadine 50 cl PET",
+    "Caprice Orange 100 cl VER",
+    "Caprice Orange 150 cl PET",
+    "Caprice Orange 30 cl VER",
+    "Caprice Orange 33 cl CAN",
+    "Caprice Orange 35 cl PET",
+    "Caprice Orange 50 cl PET",
+    "Caprice Bonbon Anglais 33 cl CAN",
+    "Caprice Citron 100 cl VER",
+    "Caprice Citron 150 cl PET",
+    "Caprice Citron 30 cl VER",
+    "Caprice Citron 50 cl PET",
+    "Tonic 100 cl VER",
+    "Tonic 30 cl VER",
+    "World Cola 100cl VER",
+    "World Cola 100cl WOCO VER",
+    "World Cola 150cl PET",
+    "World Cola 30cl VER",
+    "World Cola 30cl WOCO VER",
+    "World Cola 33 cl CAN",
+    "World Cola 35cl PET",
+    "World Cola 50cl PET",
+    "Beaufort 33 CL CAN",
+    "Beaufort 33CL VER",
+    "FRESH 33 cl CAN",
+    "THB Fresh 33 cl VER",
+    "THB Fresh 65 cl VER",
+    "Gold 8 50 cl CAN",
+    "Gold 8 50 cl VER",
+    "Gold Blanche 33cl VER",
+    "Gold Blanche 50 cl CAN",
+    "Gold Blanche 50 cl VER",
+    "Gold Blonde 33 cl VER",
+    "Gold Blonde 50 cl CAN",
+    "Gold Blonde 50 cl VER",
+    "Gold Blonde 65 cl VER",
+    "Queen s 65 cl VER",
+    "THB Pilsener 33 cl VER",
+    "THB Pilsener 50 cl CAN",
+    "THB Pilsener 65 cl VER",
+    "Cristal 100 cl VER",
+    "Cristal 150 cl PET",
+    "Cristal 30 cl VER",
+    "Cristal 50 cl VER",
+    "Cristalline 100 cl PET",
+    "Cristalline 200 cl PET",
+    "Eau vive 150 cl PET",
+    "Eau vive 50 cl PET",
+    "Eau vive 50 cl VER",
+    "FOSA 50 cl CAN",
+    "XXL 30cl BOB VER",
+    "XXL 30cl VER",
+    "XXL 33 cl CAN",
+    "XXL 35cl PET",
+]
+ACTIVE_SKUS_2027_NORM = {s.strip().lower() for s in ACTIVE_SKUS_2027}
+
+DEFAULT_NEW_SKU_VOLUMES_2027 = {
+    "caprice grenadine 33 cl can": 2693.7,
+    "caprice orange 33 cl can": 3447.2,
+    "caprice bonbon anglais 33 cl can": 4513.6,
+    "caprice citron 100 cl ver": 5589.9,
+    "caprice citron 150 cl pet": 29901.8,
+    "caprice citron 30 cl ver": 4026.7,
+    "caprice citron 50 cl pet": 12739.1,
+    "world cola 33 cl can": 2800.7,
+    "beaufort 33 cl can": 12347.1,
+    "eau vive 50 cl ver": 998.2,
+    "fosa 50 cl can": 15000.0,
+    "xxl 33 cl can": 3079.4,
+}
+
+
+def norm_article_name(article: str) -> str:
+    s = str(article).strip()
+    return (s.split("-", 1)[1] if "-" in s else s).strip().lower()
+
+
+def get_hist_zero_sku_codes(dh_df: pd.DataFrame) -> set[str]:
+    if dh_df is None or dh_df.empty:
+        return set()
+    m_cols = [c for c in dh_df.columns if re.match(r"^(2023|2024|2025)\s+\d{2}$", str(c))]
+    if not m_cols:
+        return set()
+    tmp = dh_df[["sku_code"] + m_cols].copy()
+    for c in m_cols:
+        tmp[c] = pd.to_numeric(tmp[c], errors="coerce").fillna(0.0)
+    tot_sku = tmp.groupby("sku_code")[m_cols].sum().sum(axis=1)
+    return set(tot_sku[tot_sku > 0].index)
+
+
+def apply_new_sku_volume_overrides(
+    df_in: pd.DataFrame,
+    overrides_map: dict[str, float],
+    target_mode: str,
+    week_labels: list[str],
+    only_active_scope: bool = True,
+) -> pd.DataFrame:
+    if df_in.empty or not overrides_map:
+        return df_in
+    df_out = df_in.copy()
+    art_norm_ser = df_out["Article"].astype(str).apply(norm_article_name)
+    target_col = "Baseline_2027_NC_hl" if target_mode.startswith("Baseline") else "Prev_2027_Contrainte_hl"
+
+    scale_cols = (
+        ["SARR_NC_hl_m", "Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl"]
+        + [f"Prev_2027_{m}" for m in MOIS_LBL]
+        + [f"Rup_2027_{m}" for m in MOIS_LBL]
+        + [f"Net_2027_{m}" for m in MOIS_LBL]
+        + [f"W_NC_{w}" for w in week_labels]
+        + [f"W_Net_{w}" for w in week_labels]
+    )
+    scale_cols = [c for c in scale_cols if c in df_out.columns]
+
+    for k_norm, target_vol in overrides_map.items():
+        if target_vol is None or pd.isna(target_vol):
+            continue
+        mask_sku = art_norm_ser == k_norm
+        if not mask_sku.any():
+            continue
+        mask_denom = (mask_sku & df_out["Actif_3M"]) if only_active_scope else mask_sku
+        if not mask_denom.any():
+            mask_denom = mask_sku
+        cur_tot = float(df_out.loc[mask_denom, target_col].sum())
+        if cur_tot <= 0:
+            continue
+        ratio = float(target_vol) / cur_tot
+        df_out.loc[mask_sku, scale_cols] = df_out.loc[mask_sku, scale_cols] * ratio
+
+    df_out["Ajustement_2027_hl"] = df_out["Baseline_2027_NC_hl"] - df_out["PV_Annualise_2026_hl"]
+    df_out["Ajustement_2027_%"] = np.where(
+        df_out["PV_Annualise_2026_hl"] > 0,
+        (df_out["Baseline_2027_NC_hl"] / df_out["PV_Annualise_2026_hl"] - 1.0) * 100.0,
+        np.nan,
+    )
+    return df_out
+
+
 
 
 # ==============================================================================
@@ -1586,6 +1740,11 @@ with st.sidebar:
         step=0.5,
     )
     only_active = st.checkbox("Filtrer uniquement les SKU actifs (3 derniers mois)", value=True)
+    filter_active_2027_list = st.checkbox(
+        "Filtrer sur le portefeuille actif 2027 (69 SKU)",
+        value=True,
+        help="Conserve uniquement la liste des 69 SKU encore actifs validés pour 2027.",
+    )
 
     with st.expander("Ajustements Actions S&OP 2027", expanded=True):
         apply_sop_actions = st.checkbox(
@@ -1662,7 +1821,27 @@ try:
 except Exception as exc:
     st.error(f"Erreur lors du chargement des fichiers Excel : {exc}")
     st.stop()
+df_res_base = df_res.copy()
+
+if "new_sku_overrides_map" not in st.session_state:
+    st.session_state["new_sku_overrides_map"] = dict(DEFAULT_NEW_SKU_VOLUMES_2027)
+if "new_sku_apply_enabled" not in st.session_state:
+    st.session_state["new_sku_apply_enabled"] = True
+if "new_sku_target_mode" not in st.session_state:
+    st.session_state["new_sku_target_mode"] = "Baseline 2027 Non Contrainte (Demande brute)"
+
+if st.session_state["new_sku_apply_enabled"]:
+    df_res = apply_new_sku_volume_overrides(
+        df_res,
+        st.session_state["new_sku_overrides_map"],
+        st.session_state["new_sku_target_mode"],
+        week_labels_2027,
+        only_active_scope=only_active,
+    )
+
 df_view = df_res[df_res["Actif_3M"]].copy() if only_active else df_res.copy()
+if filter_active_2027_list:
+    df_view = df_view[df_view["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM)].copy()
 
 # Filtres transversaux
 col_f1, col_f2, col_f3, col_f4 = st.columns(4)
@@ -1714,12 +1893,13 @@ k5.metric("Ajustement 2027 net", f"{tot_ajust:+,.0f} hl".replace(",", " "))
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "🏭 Synthèse Formats & Export 2027",
     "🗺️ Carte Madagascar (Agences)",
+    "🆕 Nouveaux SKU 2027 (Saisie volumes)",
 ])
 
 with tab1:
@@ -2704,3 +2884,133 @@ with tab5:
                 font=dict(color="#FFFFFF"),
             )
             st.plotly_chart(fig_mdg, use_container_width=True)
+
+with tab6:
+    st.subheader("Saisie des volumes 2027 — Nouveaux SKU (sans historique < 2026)")
+
+    col_ns1, col_ns2, col_ns3 = st.columns([1.4, 1.8, 0.8])
+    with col_ns1:
+        apply_ns_chk = st.checkbox(
+            "Appliquer ces volumes saisis aux prévisions 2027",
+            value=st.session_state["new_sku_apply_enabled"],
+            key="chk_apply_new_sku_2027",
+        )
+    with col_ns2:
+        mode_ns_target = st.radio(
+            "Cible des volumes saisis",
+            ["Baseline 2027 Non Contrainte (Demande brute)", "Prévision 2027 Net (Contrainte)"],
+            index=0 if st.session_state["new_sku_target_mode"].startswith("Baseline") else 1,
+            horizontal=True,
+            key="radio_new_sku_target_mode",
+        )
+    with col_ns3:
+        if st.button("↺ Réinitialiser défauts", key="btn_reset_new_skus"):
+            st.session_state["new_sku_overrides_map"] = dict(DEFAULT_NEW_SKU_VOLUMES_2027)
+            st.session_state["new_sku_apply_enabled"] = True
+            st.rerun()
+
+    if (
+        apply_ns_chk != st.session_state["new_sku_apply_enabled"]
+        or mode_ns_target != st.session_state["new_sku_target_mode"]
+    ):
+        st.session_state["new_sku_apply_enabled"] = apply_ns_chk
+        st.session_state["new_sku_target_mode"] = mode_ns_target
+        st.rerun()
+
+    hist_codes_ok = get_hist_zero_sku_codes(dh)
+    df_ns_scope = df_res_base[df_res_base["Actif_3M"]].copy() if only_active else df_res_base.copy()
+    if filter_active_2027_list:
+        df_ns_scope = df_ns_scope[
+            df_ns_scope["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM)
+        ].copy()
+
+    df_ns_agg = (
+        df_ns_scope.groupby(["sku_code", "Article", "Format"], as_index=False)[
+            ["Real_2026_hl", "Baseline_2027_NC_hl", "Prev_2027_Contrainte_hl"]
+        ]
+        .sum()
+    )
+    df_ns_agg["art_norm"] = df_ns_agg["Article"].astype(str).apply(norm_article_name)
+    df_ns_agg["Sans_Histo_Pre_2026"] = ~df_ns_agg["sku_code"].isin(hist_codes_ok)
+    df_ns_agg["Est_Defaut_Liste"] = df_ns_agg["art_norm"].isin(DEFAULT_NEW_SKU_VOLUMES_2027.keys())
+    df_ns_list = df_ns_agg[df_ns_agg["Sans_Histo_Pre_2026"] | df_ns_agg["Est_Defaut_Liste"]].copy()
+
+    if df_ns_list.empty:
+        st.info("Aucun nouveau SKU sans historique < 2026 détecté dans le périmètre actuel.")
+    else:
+        base_col_ref = (
+            "Baseline_2027_NC_hl"
+            if st.session_state["new_sku_target_mode"].startswith("Baseline")
+            else "Prev_2027_Contrainte_hl"
+        )
+        df_ns_list["Statut"] = np.where(
+            df_ns_list["Est_Defaut_Liste"],
+            "Défaut paramétré",
+            "Sans histo < 2026",
+        )
+        df_ns_list["Volume_Saisi_2027_hl"] = [
+            round(
+                float(
+                    st.session_state["new_sku_overrides_map"].get(
+                        an,
+                        DEFAULT_NEW_SKU_VOLUMES_2027.get(an, ref_v),
+                    )
+                ),
+                1,
+            )
+            for an, ref_v in zip(df_ns_list["art_norm"], df_ns_list[base_col_ref])
+        ]
+        df_ns_list["Ecart_vs_2026_%"] = np.where(
+            df_ns_list["Real_2026_hl"] > 0,
+            (df_ns_list["Volume_Saisi_2027_hl"] / df_ns_list["Real_2026_hl"] - 1.0) * 100.0,
+            np.nan,
+        )
+        df_ns_list = df_ns_list.sort_values(
+            ["Est_Defaut_Liste", "Volume_Saisi_2027_hl"],
+            ascending=[False, False],
+        ).reset_index(drop=True)
+
+        nk1, nk2, nk3, nk4 = st.columns(4)
+        nk1.metric("Nouveaux SKU listés", f"{len(df_ns_list)}")
+        nk2.metric("Réalisé 2026 cumulé (hl)", f"{df_ns_list['Real_2026_hl'].sum():,.1f}".replace(",", " "))
+        nk3.metric("Prévision SARR auto 2027 (hl)", f"{df_ns_list[base_col_ref].sum():,.1f}".replace(",", " "))
+        nk4.metric("Volume saisi 2027 (hl)", f"{df_ns_list['Volume_Saisi_2027_hl'].sum():,.1f}".replace(",", " "))
+
+        df_editor_in = df_ns_list[
+            ["Article", "Format", "Statut", "Real_2026_hl", base_col_ref, "Volume_Saisi_2027_hl", "Ecart_vs_2026_%"]
+        ].rename(columns={base_col_ref: "Prev_SARR_2027_hl"})
+
+        edited_ns = st.data_editor(
+            df_editor_in,
+            use_container_width=True,
+            hide_index=True,
+            disabled=["Article", "Format", "Statut", "Real_2026_hl", "Prev_SARR_2027_hl", "Ecart_vs_2026_%"],
+            column_config={
+                "Real_2026_hl": st.column_config.NumberColumn("Réalisé 2026 (hl)", format="%.1f"),
+                "Prev_SARR_2027_hl": st.column_config.NumberColumn("Prévision SARR auto (hl)", format="%.1f"),
+                "Volume_Saisi_2027_hl": st.column_config.NumberColumn(
+                    "Volume 2027 à retenir (hl)",
+                    min_value=0.0,
+                    step=10.0,
+                    format="%.1f",
+                ),
+                "Ecart_vs_2026_%": st.column_config.NumberColumn("Écart vs 2026 (%)", format="%+.2f%%"),
+            },
+            key="editor_new_skus_2027",
+        )
+
+        new_map_updated = dict(st.session_state["new_sku_overrides_map"])
+        changed = False
+        for art_val, vol_val in zip(edited_ns["Article"], edited_ns["Volume_Saisi_2027_hl"]):
+            an = norm_article_name(art_val)
+            if pd.notna(vol_val):
+                v_new = round(float(vol_val), 1)
+                v_old = new_map_updated.get(an)
+                if v_old is None or abs(v_new - float(v_old)) > 1e-2:
+                    # Ne stocker que si l'utilisateur a modifié ou si c'est dans la liste par défaut
+                    if an in DEFAULT_NEW_SKU_VOLUMES_2027 or abs(v_new - float(df_editor_in.loc[df_editor_in["Article"] == art_val, "Prev_SARR_2027_hl"].iloc[0])) > 0.15:
+                        new_map_updated[an] = v_new
+                        changed = True
+        if changed:
+            st.session_state["new_sku_overrides_map"] = new_map_updated
+            st.rerun()
