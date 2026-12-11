@@ -3243,24 +3243,22 @@ def _render_dynamic_bg(selected_segments: list | None = None):
         st.markdown(
             f"""
             <style>
-                @keyframes fosaBgMove {{
+                @keyframes heroBgFloat {{
                     0%, 100% {{
-                        background-position: 0% 0%, 0% 0%, 0% 0%, center 56%;
+                        background-position: 0 0, right 2.4rem center;
                     }}
                     50% {{
-                        background-position: 0% 0%, 0% 0%, 0% 0%, center 50%;
+                        background-position: 0 0, right 3.1rem center;
                     }}
                 }}
-                .stApp {{
+                .sop-hero {{
                     background-image:
-                        radial-gradient(circle at 82% 14%, rgba(20, 184, 166, 0.15) 0%, rgba(5, 31, 32, 0.0) 42%),
-                        radial-gradient(circle at 12% 88%, rgba(190, 242, 100, 0.07) 0%, rgba(5, 31, 32, 0.0) 45%),
-                        linear-gradient(180deg, rgba(4, 25, 26, 0.84) 0%, rgba(5, 31, 32, 0.82) 52%, rgba(7, 38, 39, 0.86) 100%),
+                        linear-gradient(95deg, rgba(11, 43, 38, 0.96) 0%, rgba(5, 31, 32, 0.88) 48%, rgba(5, 31, 32, 0.28) 76%, rgba(5, 31, 32, 0.14) 100%),
                         url("data:image/png;base64,{bg_b64}") !important;
-                    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat !important;
-                    background-size: 100% 100%, 100% 100%, 100% 100%, min(38vw, 440px) auto !important;
-                    background-attachment: fixed, fixed, fixed, fixed !important;
-                    animation: fosaBgMove 12s ease-in-out infinite;
+                    background-repeat: no-repeat, no-repeat !important;
+                    background-size: 100% 100%, auto 92% !important;
+                    background-position: 0 0, right 2.4rem center !important;
+                    animation: heroBgFloat 10s ease-in-out infinite;
                 }}
             </style>
             """,
