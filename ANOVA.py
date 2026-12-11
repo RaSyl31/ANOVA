@@ -176,20 +176,6 @@ st.markdown(
             position: relative;
             overflow: hidden;
             box-shadow: 0 20px 50px rgba(0, 0, 0, 0.38);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 1.5rem;
-        }
-        .sop-hero-logo {
-            height: 138px;
-            width: auto;
-            margin-right: 1.75rem;
-            border-radius: 14px;
-            border: 1px solid rgba(190, 242, 100, 0.28);
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-            object-fit: contain;
-            flex-shrink: 0;
         }
 
         .sop-eyebrow {
@@ -2038,23 +2024,62 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500, float_decimals: i
 # 3. INTERFACE STREAMLIT
 # ==============================================================================
 
-_fosa_logo_html = ""
-_fosa_path = Path(__file__).resolve().parent / "FOSA.jpg"
-if _fosa_path.exists():
-    _fosa_b64 = base64.b64encode(_fosa_path.read_bytes()).decode("ascii")
-    _fosa_logo_html = f'<img src="data:image/jpeg;base64,{_fosa_b64}" alt="FOSA Energy" class="sop-hero-logo" />'
+_fosa_bg_path = Path(__file__).resolve().parent / "FOSA_.png"
+if _fosa_bg_path.exists():
+    _fosa_bg_b64 = base64.b64encode(_fosa_bg_path.read_bytes()).decode("ascii")
+    st.markdown(
+        f"""
+        <style>
+            @keyframes fosaBgFloat {{
+                0%, 100% {{
+                    transform: translate3d(0, 0px, 0) scale(1);
+                    opacity: 0.13;
+                }}
+                50% {{
+                    transform: translate3d(0, -14px, 0) scale(1.025);
+                    opacity: 0.17;
+                }}
+            }}
+            .stApp {{
+                position: relative;
+            }}
+            .stApp::before {{
+                content: "";
+                position: fixed;
+                inset: 0;
+                background-image: url("data:image/png;base64,{_fosa_bg_b64}");
+                background-repeat: no-repeat;
+                background-position: center 54%;
+                background-size: min(36vw, 420px) auto;
+                opacity: 0.14;
+                filter: drop-shadow(0 0 36px rgba(190, 242, 100, 0.18));
+                pointer-events: none;
+                z-index: 0;
+                animation: fosaBgFloat 14s ease-in-out infinite;
+                will-change: transform, opacity;
+            }}
+            [data-testid="stAppViewContainer"] > .main,
+            .stApp > header {{
+                position: relative;
+                z-index: 1;
+            }}
+            [data-testid="stSidebar"] {{
+                position: relative;
+                z-index: 2;
+            }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 st.markdown(
-    f"""
+    """
     <div class="sop-hero">
-        <div>
-            <div class="sop-eyebrow">● Outil S&OP</div>
-            <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
-            <p class="sop-hero-sub">
-                Méthodologie SARR (Seasonally Adjusted Run Rate)
-            </p>
-        </div>
-        {_fosa_logo_html}
+        <div class="sop-eyebrow">● Outil S&OP</div>
+        <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
+        <p class="sop-hero-sub">
+            Méthodologie SARR (Seasonally Adjusted Run Rate)
+        </p>
     </div>
     """,
     unsafe_allow_html=True,
