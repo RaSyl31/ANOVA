@@ -2030,42 +2030,24 @@ if _fosa_bg_path.exists():
     st.markdown(
         f"""
         <style>
-            @keyframes fosaBgFloat {{
+            @keyframes fosaBgMove {{
                 0%, 100% {{
-                    transform: translate3d(0, 0px, 0) scale(1);
-                    opacity: 0.13;
+                    background-position: 0% 0%, 0% 0%, 0% 0%, center 56%;
                 }}
                 50% {{
-                    transform: translate3d(0, -14px, 0) scale(1.025);
-                    opacity: 0.17;
+                    background-position: 0% 0%, 0% 0%, 0% 0%, center 50%;
                 }}
             }}
             .stApp {{
-                position: relative;
-            }}
-            .stApp::before {{
-                content: "";
-                position: fixed;
-                inset: 0;
-                background-image: url("data:image/png;base64,{_fosa_bg_b64}");
-                background-repeat: no-repeat;
-                background-position: center 54%;
-                background-size: min(36vw, 420px) auto;
-                opacity: 0.14;
-                filter: drop-shadow(0 0 36px rgba(190, 242, 100, 0.18));
-                pointer-events: none;
-                z-index: 0;
-                animation: fosaBgFloat 14s ease-in-out infinite;
-                will-change: transform, opacity;
-            }}
-            [data-testid="stAppViewContainer"] > .main,
-            .stApp > header {{
-                position: relative;
-                z-index: 1;
-            }}
-            [data-testid="stSidebar"] {{
-                position: relative;
-                z-index: 2;
+                background-image:
+                    radial-gradient(circle at 82% 14%, rgba(20, 184, 166, 0.15) 0%, rgba(5, 31, 32, 0.0) 42%),
+                    radial-gradient(circle at 12% 88%, rgba(190, 242, 100, 0.07) 0%, rgba(5, 31, 32, 0.0) 45%),
+                    linear-gradient(180deg, rgba(4, 25, 26, 0.84) 0%, rgba(5, 31, 32, 0.82) 52%, rgba(7, 38, 39, 0.86) 100%),
+                    url("data:image/png;base64,{_fosa_bg_b64}") !important;
+                background-repeat: no-repeat, no-repeat, no-repeat, no-repeat !important;
+                background-size: 100% 100%, 100% 100%, 100% 100%, min(36vw, 420px) auto !important;
+                background-attachment: fixed, fixed, fixed, fixed !important;
+                animation: fosaBgMove 12s ease-in-out infinite;
             }}
         </style>
         """,
