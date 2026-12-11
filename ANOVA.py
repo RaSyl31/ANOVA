@@ -3447,7 +3447,7 @@ _render_dynamic_bg(st.session_state.get("filter_segment_top", []))
 st.markdown(
     """
     <div class="sop-hero">
-        <div class="sop-eyebrow">●  Departement performance commerciale  ●</div>
+        <div class="sop-eyebrow">● Outil S&OP</div>
         <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
         <p class="sop-hero-sub">
             Méthodologie SARR (Seasonally Adjusted Run Rate)
@@ -3763,7 +3763,7 @@ with col_ppt_dl:
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5 = st.tabs([
+tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5, tab_chat = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "📈 Momentum",
@@ -3771,6 +3771,7 @@ tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5 = st.tabs([
     "⚠️ Contraintes 2027 (Hors ruptures)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "🗺️ Carte Madagascar (Agences)",
+    "💬 Chargé S&OP 😎",
 ])
 
 with tab1:
@@ -5278,3 +5279,10 @@ with tab_momentum:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_momentum_xlsx",
         )
+
+with tab_chat:
+    try:
+        from chatbot_sop_cloud import render_chatbot
+        render_chatbot(df_view)
+    except Exception as exc:
+        st.error(f"Impossible de charger l'assistant S&OP : {exc}")
