@@ -2097,13 +2097,12 @@ k5.metric("Ajustement 2027 net", f"{tot_ajust:+,.0f} hl".replace(",", " "))
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab6, tab_contraintes, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab6, tab_contraintes, tab3, tab5 = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "🆕 Nouveaux SKU 2027 (Saisie volumes)",
     "⚠️ Contraintes 2027 (Hors ruptures)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
-    "🏭 Synthèse Formats & Export 2027",
     "🗺️ Carte Madagascar (Agences)",
 ])
 
@@ -2832,81 +2831,6 @@ with tab3:
             key="dl_tab27_w_xlsx",
         )
 
-with tab4:
-    st.subheader("Consolidation par Format & Export Excel")
-    fmt_tbl = (
-        df_view.groupby("Format")[
-            [
-                "Real_2026_hl", "PV_Annualise_2026_hl", "Rup_Total_2026_hl",
-                "Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Ajustement_2027_hl",
-            ]
-        ]
-        .sum()
-        .reset_index()
-    )
-    render_sop_table(fmt_tbl)
-
-    all_sku_codes = sorted(set(sku_coeff_hist_map.keys()).union(set(sku_coeff_2026_map.keys())))
-    coef_rows = []
-    for sc in all_sku_codes:
-        ch = sku_coeff_hist_map.get(sc, np.zeros(12))
-        c26 = sku_coeff_2026_map.get(sc, nat_coeff_2026)
-        row_h = {"sku_code": sc, "Source": f"Hist {hist_label}"}
-        row_26 = {"sku_code": sc, "Source": "2026 (Jan-Oct + Demand Plan Nov-Déc)"}
-        for i, m_lbl in enumerate(MOIS_LBL):
-            row_h[m_lbl] = round(float(ch[i]), 4)
-            row_26[m_lbl] = round(float(c26[i]), 4)
-        coef_rows.extend([row_h, row_26])
-    df_coefs_export = pd.DataFrame(coef_rows)
-
-    cols_2027_export = (
-        ["ag_code", "nom agence", "sku_code", "Article", "Format", "Actif_3M", "SARR_NC_hl_m", "Tx_Rupture_%"]
-        + [f"Net_2027_{m}" for m in MOIS_LBL]
-        + [
-            "Real_Nov_Sel_hl", "Proj_Nov_2026_NC_hl", "Rup_Nov_2026_hl",
-            "Real_Dec_Sel_hl", "Proj_Dec_NC_hl", "Rup_Dec_2026_hl",
-            "Rup_Total_2026_hl", "Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl",
-            "Vol_2026_hl", "Source_Saisonnalite", "Action_SOP",
-        ]
-    )
-    df_2027_export = df_res[cols_2027_export].rename(
-        columns={
-            **{f"Net_2027_{m}": f"{m}_Net" for m in MOIS_LBL},
-            "Proj_Nov_2026_NC_hl": "DP_Nov_2026_hl",
-            "Proj_Dec_NC_hl": "DP_Dec_2026_hl",
-            "Baseline_2027_NC_hl": "Total_2027_NC_hl",
-            "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
-        }
-    )
-
-    cols_2027_hebdo_export = (
-        ["ag_code", "nom agence", "sku_code", "Article", "Format", "Actif_3M", "Tx_Rupture_%"]
-        + [f"W_Net_{w}" for w in week_labels_2027]
-        + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl"]
-    )
-    df_2027_hebdo_export = df_res[cols_2027_hebdo_export].rename(
-        columns={
-            **{f"W_Net_{w}": w for w in week_labels_2027},
-            "Baseline_2027_NC_hl": "Total_2027_NC_hl",
-            "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
-        }
-    )
-
-    buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-        df_res.to_excel(writer, sheet_name="SARR_SKU_Agence_2027", index=False)
-        df_2027_export.to_excel(writer, sheet_name="Previsions_2027_Mensuelles", index=False)
-        df_2027_hebdo_export.to_excel(writer, sheet_name="Previsions_2027_Hebdo", index=False)
-        week_meta_2027.to_excel(writer, sheet_name="Calendrier_2027", index=False)
-        fmt_tbl.to_excel(writer, sheet_name="Synthese_Formats", index=False)
-        df_coefs_export.to_excel(writer, sheet_name="Coefficients_Saisonniers", index=False)
-    st.download_button(
-        label="📥 Télécharger la matrice complète & prévisions 2027 (.xlsx)",
-        data=buf.getvalue(),
-        file_name="Plan_Ajustement_SARR_2027_SKU_Agence.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-
 with tab5:
     st.subheader("Carte des Agences — Volumes 2026 vs Prévisions 2027 & Hausse (%)")
 
@@ -2953,6 +2877,11 @@ with tab5:
         )
         tot_2027_map = df_ag_map["Vol_2027_hl"].sum()
         tot_2026_map = df_ag_map["Vol_2026_ref_hl"].sum()
+        df_ag_map["Part_2026_%"] = np.where(
+            tot_2026_map > 0,
+            df_ag_map["Vol_2026_ref_hl"] / tot_2026_map * 100.0,
+            0.0,
+        )
         df_ag_map["Part_2027_%"] = np.where(
             tot_2027_map > 0,
             df_ag_map["Vol_2027_hl"] / tot_2027_map * 100.0,
@@ -2999,15 +2928,16 @@ with tab5:
 
             text_labels = [
                 (
-                    f"<b>{v}</b><br>26: {_fmt_vol_k(v26)} → 27: {_fmt_vol_k(v27)} ({g:+.1f}%)"
+                    f"<b>{v}</b> ({part:.1f}%)<br>26: {_fmt_vol_k(v26)} → 27: {_fmt_vol_k(v27)} ({g:+.1f}%)"
                     if pd.notna(g)
-                    else f"<b>{v}</b><br>26: {_fmt_vol_k(v26)} → 27: {_fmt_vol_k(v27)}"
+                    else f"<b>{v}</b> ({part:.1f}%)<br>26: {_fmt_vol_k(v26)} → 27: {_fmt_vol_k(v27)}"
                 )
-                for v, v26, v27, g in zip(
+                for v, v26, v27, g, part in zip(
                     df_geo_ok["Ville"],
                     df_geo_ok["Vol_2026_ref_hl"],
                     df_geo_ok["Vol_2027_hl"],
                     df_geo_ok["Hausse_%"],
+                    df_geo_ok["Part_2027_%"],
                 )
             ]
             lbl_hover_26 = "Réalisé 2026" if is_net_mode else "Demand Plan / Prév 2026"
@@ -3015,12 +2945,12 @@ with tab5:
                 (
                     f"<b>{ag}</b><br>"
                     f"Ville / Région : {ville} ({reg})<br>"
-                    f"{lbl_hover_26} : {v26:,.0f} hl<br>"
-                    f"Prévision 2027 : {v27:,.0f} hl<br>"
+                    f"{lbl_hover_26} : {v26:,.0f} hl (Poids 2026 : {part26:.1f}%)<br>"
+                    f"Prévision 2027 : {v27:,.0f} hl (Poids 2027 : {part:.1f}%)<br>"
                     f"Hausse : {hl_diff:+,.0f} hl ({pct_diff:+.2f}%)<br>"
-                    f"Part 2027 : {part:.1f}% | Rupture 2026 : {rup:.2f}%"
+                    f"Rupture 2026 : {rup:.2f}%"
                 ).replace(",", " ")
-                for ag, ville, reg, v26, v27, hl_diff, pct_diff, part, rup in zip(
+                for ag, ville, reg, v26, v27, hl_diff, pct_diff, part26, part, rup in zip(
                     df_geo_ok["nom agence"],
                     df_geo_ok["Ville"],
                     df_geo_ok["Region"],
@@ -3028,6 +2958,7 @@ with tab5:
                     df_geo_ok["Vol_2027_hl"],
                     df_geo_ok["Hausse_hl"],
                     df_geo_ok["Hausse_%"].fillna(0.0),
+                    df_geo_ok["Part_2026_%"],
                     df_geo_ok["Part_2027_%"],
                     df_geo_ok["Tx_Rupture_2026_%"],
                 )
