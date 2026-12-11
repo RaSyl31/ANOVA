@@ -104,7 +104,7 @@ def _repondre(client, historique, df):
 
 
 def render_chatbot(df_view):
-    st.subheader("Assistant S&OP")
+    st.subheader("Chargé S&OP 😎")
     cle = _cle_api()
     if not cle:
         st.warning("Ajoutez GEMINI_API_KEY dans les secrets Streamlit.")
