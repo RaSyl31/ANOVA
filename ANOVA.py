@@ -1,6 +1,8 @@
+import base64
 import datetime
 import html
 import io
+from pathlib import Path
 import re
 import numpy as np
 import pandas as pd
@@ -169,11 +171,24 @@ st.markdown(
             background: linear-gradient(125deg, rgba(11, 43, 38, 0.94) 0%, rgba(5, 31, 32, 0.90) 65%, rgba(20, 184, 166, 0.16) 100%);
             border: 1px solid var(--border-subtle);
             border-radius: 20px;
-            padding: 1.6rem 2rem;
+            padding: 1.4rem 2rem;
             margin-bottom: 1.25rem;
             position: relative;
             overflow: hidden;
             box-shadow: 0 20px 50px rgba(0, 0, 0, 0.38);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1.5rem;
+        }
+        .sop-hero-logo {
+            height: 112px;
+            width: auto;
+            border-radius: 12px;
+            border: 1px solid rgba(190, 242, 100, 0.28);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+            object-fit: contain;
+            flex-shrink: 0;
         }
 
         .sop-eyebrow {
@@ -2022,14 +2037,23 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500, float_decimals: i
 # 3. INTERFACE STREAMLIT
 # ==============================================================================
 
+_fosa_logo_html = ""
+_fosa_path = Path(__file__).resolve().parent / "FOSA.jpg"
+if _fosa_path.exists():
+    _fosa_b64 = base64.b64encode(_fosa_path.read_bytes()).decode("ascii")
+    _fosa_logo_html = f'<img src="data:image/jpeg;base64,{_fosa_b64}" alt="FOSA Energy" class="sop-hero-logo" />'
+
 st.markdown(
-    """
+    f"""
     <div class="sop-hero">
-        <div class="sop-eyebrow">● Outil S&OP</div>
-        <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
-        <p class="sop-hero-sub">
-            Méthodologie SARR (Seasonally Adjusted Run Rate)
-        </p>
+        <div>
+            <div class="sop-eyebrow">● Outil S&OP</div>
+            <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
+            <p class="sop-hero-sub">
+                Méthodologie SARR (Seasonally Adjusted Run Rate)
+            </p>
+        </div>
+        {_fosa_logo_html}
     </div>
     """,
     unsafe_allow_html=True,
