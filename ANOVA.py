@@ -1789,9 +1789,11 @@ def load_and_prepare_data(
         dem_nc_11 = (real_nov_sel + rup_nov)[:, None]
         dem_nc_1_11 = np.hstack([dem_nc_1_10, dem_nc_11])
 
-        c_1_11 = np.where(coeff_matrix[:, :11] > 0, coeff_matrix[:, :11], np.nan)
+        c_1_11 = np.where(coeff_matrix[:, :11] >= 0.15, coeff_matrix[:, :11], np.nan)
         sarr_m_1_11 = np.divide(dem_nc_1_11, c_1_11, out=np.zeros_like(dem_nc_1_11), where=np.isfinite(c_1_11))
         for m_i in range(11):
+            df_res[f"Dem_NC_2026_{MOIS_LBL[m_i]}"] = dem_nc_1_11[:, m_i]
+            df_res[f"Coef_Sais_2026_{MOIS_LBL[m_i]}"] = coeff_matrix[:, m_i]
             df_res[f"SARR_2026_{MOIS_LBL[m_i]}"] = sarr_m_1_11[:, m_i]
 
         sum_c_base_8 = coeff_matrix[:, :8].sum(axis=1)
@@ -3497,14 +3499,18 @@ with tab_momentum:
             """
         )
 
-    if df_view.empty or "Momentum_%" not in df_view.columns:
+    MOMENTUM_EXCLUDED_SKUS = {"132ANN"}
+    df_mom_scope = df_view[~df_view["sku_code"].astype(str).isin(MOMENTUM_EXCLUDED_SKUS)].copy()
+
+    if df_mom_scope.empty or "Momentum_%" not in df_mom_scope.columns:
         st.info("Aucune donnée de Momentum disponible pour la sélection actuelle.")
     else:
-        tot_base_8m = float(df_view["SARR_Base_8M_hl_m"].sum())
-        tot_rec_3m = float(df_view["SARR_Recent_3M_hl_m"].sum())
+        st.caption("Périmètre Momentum : hors anomalie `132ANN-Caprice Ananas 150 cl PET`.")
+        tot_base_8m = float(df_mom_scope["SARR_Base_8M_hl_m"].sum())
+        tot_rec_3m = float(df_mom_scope["SARR_Recent_3M_hl_m"].sum())
         glob_mom_pct = ((tot_rec_3m / tot_base_8m) - 1.0) * 100.0 if tot_base_8m > 0 else 0.0
-        nb_accel = int((df_view["Momentum_%"] >= 3.0).sum())
-        nb_decel = int((df_view["Momentum_%"] <= -3.0).sum())
+        nb_accel = int((df_mom_scope["Momentum_%"] >= 3.0).sum())
+        nb_decel = int((df_mom_scope["Momentum_%"] <= -3.0).sum())
 
         mk_m1, mk_m2, mk_m3, mk_m4 = st.columns(4)
         mk_m1.metric("Momentum global pondéré", f"{glob_mom_pct:+.2f}%")
@@ -3513,48 +3519,72 @@ with tab_momentum:
         mk_m4.metric("Couples Accél. / Ralent.", f"{nb_accel} 🚀  /  {nb_decel} 🔻")
 
         # Graphique 1 : Trajectoire mensuelle SARR désaisonnalisé (Jan -> Nov 2026)
-        sarr_m_cols = [f"SARR_2026_{m}" for m in MOIS_LBL[:11] if f"SARR_2026_{m}" in df_view.columns]
-        if len(sarr_m_cols) == 11:
-            sarr_curve = [float(df_view[c].sum()) for c in sarr_m_cols]
+        dem_m_cols = [f"Dem_NC_2026_{m}" for m in MOIS_LBL[:11] if f"Dem_NC_2026_{m}" in df_view.columns]
+        coef_m_cols = [f"Coef_Sais_2026_{m}" for m in MOIS_LBL[:11] if f"Coef_Sais_2026_{m}" in df_view.columns]
+        if len(dem_m_cols) == 11 and len(coef_m_cols) == 11:
+            wts_sarr = np.maximum(df_mom_scope["SARR_NC_hl_m"].to_numpy(dtype=float), 1e-9)
+            sarr_curve = []
+            for d_col, c_col in zip(dem_m_cols, coef_m_cols):
+                dem_tot_m = float(df_mom_scope[d_col].sum())
+                c_arr_m = df_mom_scope[c_col].to_numpy(dtype=float)
+                w_c_m = float(np.average(c_arr_m, weights=wts_sarr)) if wts_sarr.sum() > 0 else 1.0
+                sarr_curve.append(dem_tot_m / w_c_m if w_c_m > 0 else 0.0)
+
+            mois_x = MOIS_LBL[:11]
+            all_y = sarr_curve + [tot_base_8m, tot_rec_3m]
+            y_min = max(0.0, min(all_y) * 0.92)
+            y_max = max(all_y) * 1.08 if max(all_y) > 0 else 1.0
+
             fig_mom_tr = go.Figure()
             fig_mom_tr.add_trace(
                 go.Scatter(
-                    x=MOIS_LBL[:11],
+                    x=mois_x,
                     y=sarr_curve,
                     mode="lines+markers+text",
-                    name="Run Rate désaisonnalisé mensuel (hl/m)",
+                    name="Run Rate désaisonnalisé mensuel (Demande NC / Coef pondéré)",
                     line=dict(color="#6EE7B7", width=3),
-                    marker=dict(size=8, color="#BEF264"),
-                    text=[f"{v/1000:.0f}k" for v in sarr_curve],
+                    marker=dict(size=9, color="#BEF264"),
+                    text=[f"{v/1000:.1f}k" for v in sarr_curve],
                     textposition="top center",
                 )
             )
-            fig_mom_tr.add_hline(
-                y=tot_base_8m,
-                line_dash="dash",
-                line_color="#14B8A6",
-                annotation_text=f"SARR Base Jan–Août : {tot_base_8m:,.0f} hl/m".replace(",", " "),
-                annotation_position="bottom left",
+            fig_mom_tr.add_trace(
+                go.Scatter(
+                    x=mois_x,
+                    y=[tot_base_8m] * len(mois_x),
+                    mode="lines",
+                    name=f"SARR Base Jan–Août ({tot_base_8m:,.0f} hl/m)".replace(",", " "),
+                    line=dict(color="#14B8A6", width=2, dash="dash"),
+                )
             )
-            fig_mom_tr.add_hline(
-                y=tot_rec_3m,
-                line_dash="dot",
-                line_color="#BEF264",
-                annotation_text=f"SARR Récent Sep–Nov : {tot_rec_3m:,.0f} hl/m ({glob_mom_pct:+.2f}%)".replace(",", " "),
-                annotation_position="top right",
+            fig_mom_tr.add_trace(
+                go.Scatter(
+                    x=mois_x,
+                    y=[tot_rec_3m] * len(mois_x),
+                    mode="lines",
+                    name=f"SARR Récent Sep–Nov ({tot_rec_3m:,.0f} hl/m | {glob_mom_pct:+.2f}%)".replace(",", " "),
+                    line=dict(color="#FBBF24", width=2.5, dash="dot"),
+                )
             )
             fig_mom_tr.update_layout(
                 title="Trajectoire du Run Rate Désaisonnalisé 2026 (Janvier → Novembre)",
                 xaxis_title="Mois 2026",
                 yaxis_title="Run Rate désaisonnalisé (hl/mois)",
-                height=380,
+                yaxis=dict(range=[y_min, y_max], tickformat=",.0f"),
+                legend=dict(orientation="h", yanchor="bottom", y=1.03, xanchor="right", x=1),
+                height=420,
             )
             fig_mom_tr = style_plotly_readable(fig_mom_tr)
             st.plotly_chart(fig_mom_tr, use_container_width=True)
+            st.caption(
+                "Lecture : la courbe verte montre le rythme mensuel corrigé de la saisonnalité et des ruptures. "
+                "Lorsque les points de fin d'année (Sep–Nov, ligne jaune) se situent au-dessus de la base (Jan–Août, ligne turquoise), "
+                "le marché accélère réellement."
+            )
 
         # Graphique 2 : Top SKU Accélérations vs Ralentissements
         df_mom_sku = (
-            df_view.groupby("Article", as_index=False)[
+            df_mom_scope.groupby("Article", as_index=False)[
                 ["SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Real_2026_hl", "Prev_2027_Contrainte_hl"]
             ]
             .sum()
@@ -3565,7 +3595,7 @@ with tab_momentum:
             np.nan,
         )
         df_mom_valid = df_mom_sku[
-            df_mom_sku["Momentum_%"].notna() & (df_mom_sku["Real_2026_hl"] >= 500.0)
+            df_mom_sku["Momentum_%"].notna() & (df_mom_sku["Real_2026_hl"] >= 500.0) & (df_mom_sku["SARR_Base_8M_hl_m"] >= 50.0)
         ].copy()
 
         if not df_mom_valid.empty:
@@ -3594,10 +3624,10 @@ with tab_momentum:
         # Tableau détaillé Momentum SKU x Agence
         sel_sig_m = st.multiselect(
             "Filtrer par Signal Momentum",
-            sorted(df_view["Signal_Momentum"].dropna().unique().tolist()),
+            sorted(df_mom_scope["Signal_Momentum"].dropna().unique().tolist()),
             key="filter_sig_momentum",
         )
-        df_mom_tbl = df_view.copy()
+        df_mom_tbl = df_mom_scope.copy()
         if sel_sig_m:
             df_mom_tbl = df_mom_tbl[df_mom_tbl["Signal_Momentum"].isin(sel_sig_m)]
 
