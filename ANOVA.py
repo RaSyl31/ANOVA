@@ -2107,7 +2107,7 @@ def build_sop_pptx_report(
         pg_p = pg_tf.paragraphs[0]
         pg_p.alignment = PP_ALIGN.RIGHT
         pg_r = pg_p.add_run()
-        pg_r.text = f"{page_num}/11"
+        pg_r.text = f"{page_num}/12"
         pg_r.font.name = "Calibri"
         pg_r.font.size = Pt(11)
         pg_r.font.bold = True
@@ -2861,23 +2861,77 @@ def build_sop_pptx_report(
             right_align_cols={1, 2, 3, 4, 5},
         )
 
-        map_inserted = False
-        try:
-            import matplotlib
-            matplotlib.use("Agg")
-            import matplotlib.pyplot as plt
-            from matplotlib.colors import LinearSegmentedColormap
-            from matplotlib.patches import Polygon
+        top_ag_chart = df_ag.head(10).iloc[::-1]
+        cd_ag = CategoryChartData()
+        cd_ag.categories = [str(x).replace("Agence ", "")[:18] for x in top_ag_chart["nom agence"]]
+        cd_ag.add_series("Poids volume 2027 (%)", [round(float(x), 1) for x in top_ag_chart["Poids_%"]])
+        ch_ag = s7.shapes.add_chart(
+            XL_CHART_TYPE.BAR_CLUSTERED, Inches(8.35), Inches(1.28), Inches(4.48), Inches(3.85), cd_ag
+        ).chart
+        ch_ag.has_legend = False
+        ch_ag.has_title = True
+        ch_ag.chart_title.text_frame.text = "Top 10 Agences — Poids 2027 (%)"
+        ch_ag.chart_title.text_frame.paragraphs[0].font.size = Pt(11)
+        ch_ag.category_axis.tick_labels.font.size = Pt(8)
+        ch_ag.value_axis.tick_labels.font.size = Pt(8)
 
-            geo_rec = df_ag["nom agence"].apply(resolve_agency_geo)
-            df_map_p = df_ag.copy()
-            df_map_p["Ville"] = geo_rec.apply(lambda g: g["ville"] if g else "")
-            df_map_p["lat"] = geo_rec.apply(lambda g: g["lat"] if g else np.nan)
-            df_map_p["lon"] = geo_rec.apply(lambda g: g["lon"] if g else np.nan)
-            df_map_p["textpos"] = geo_rec.apply(lambda g: g.get("textpos", "top right") if g else "top right")
-            df_map_p = df_map_p.dropna(subset=["lat", "lon"]).copy()
+        top3_ag_w = float(df_ag.head(3)["Poids_%"].sum())
+        top1_ag_name = str(df_ag.iloc[0]["nom agence"]) if not df_ag.empty else "-"
+        _add_callout_box(
+            s7, 8.35, 5.3, 4.48, 1.83,
+            "Concentration territoriale",
+            [
+                f"Les 3 premières agences représentent {top3_ag_w:.1f}% du volume total 2027.",
+                f"Leader : {top1_ag_name} ({float(df_ag.iloc[0]['Poids_%']):.1f}%).",
+            ],
+            C_TEAL,
+        )
 
-            if not df_map_p.empty:
+    # --------------------------------------------------------------------------
+    # SLIDE 10 : CARTE MADAGASCAR — MOMENTUM (%) & VOLUMES PAR AGENCE
+    # --------------------------------------------------------------------------
+    s_map = prs.slides.add_slide(blank_layout)
+    _add_header(
+        s_map,
+        "Carte Madagascar : Momentum (%) & Poids des Volumes par Agence",
+        "Taille des bulles = Volume 2027 (hl)  |  Couleur & étiquettes = Momentum (%) Sep–Nov vs Jan–Août (hors 132ANN)",
+        10,
+    )
+
+    if not df_view.empty:
+        df_ag_mom = (
+            df_mom_scope.groupby("nom agence", as_index=False)[
+                ["SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Real_2026_hl", "Prev_2027_Contrainte_hl"]
+            ]
+            .sum()
+            if has_mom
+            else df_view.groupby("nom agence", as_index=False)[["Real_2026_hl", "Prev_2027_Contrainte_hl"]].sum()
+        )
+        if has_mom:
+            df_ag_mom["Momentum_%"] = np.where(
+                df_ag_mom["SARR_Base_8M_hl_m"] > 0,
+                (df_ag_mom["SARR_Recent_3M_hl_m"] / df_ag_mom["SARR_Base_8M_hl_m"] - 1.0) * 100.0,
+                0.0,
+            )
+            df_ag_mom["Delta_hl_m"] = df_ag_mom["SARR_Recent_3M_hl_m"] - df_ag_mom["SARR_Base_8M_hl_m"]
+        else:
+            df_ag_mom["Momentum_%"] = 0.0
+            df_ag_mom["Delta_hl_m"] = 0.0
+
+        geo_rec = df_ag_mom["nom agence"].apply(resolve_agency_geo)
+        df_ag_mom["Ville"] = geo_rec.apply(lambda g: g["ville"] if g else "")
+        df_ag_mom["lat"] = geo_rec.apply(lambda g: g["lat"] if g else np.nan)
+        df_ag_mom["lon"] = geo_rec.apply(lambda g: g["lon"] if g else np.nan)
+        df_map_ok = df_ag_mom.dropna(subset=["lat", "lon"]).copy()
+
+        if not df_map_ok.empty:
+            try:
+                import matplotlib
+                matplotlib.use("Agg")
+                import matplotlib.pyplot as plt
+                from matplotlib.colors import LinearSegmentedColormap
+                from matplotlib.patches import Polygon
+
                 mdg_poly = [
                     (49.28, -11.95), (49.55, -12.35), (49.95, -12.95), (50.02, -13.45),
                     (50.18, -14.25), (50.28, -14.90), (50.48, -15.35), (50.15, -15.65),
@@ -2891,86 +2945,111 @@ def build_sop_pptx_report(
                     (46.31, -15.72), (46.85, -15.15), (47.65, -14.60), (48.20, -13.85),
                     (48.45, -13.68), (48.85, -13.10), (49.05, -12.40), (49.28, -11.95),
                 ]
-                fig_mp, ax_mp = plt.subplots(figsize=(5.4, 5.2), dpi=220)
+                fig_mp, ax_mp = plt.subplots(figsize=(6.8, 6.1), dpi=240)
                 fig_mp.patch.set_facecolor("#051F20")
                 ax_mp.set_facecolor("#051F20")
-                ax_mp.add_patch(Polygon(mdg_poly, closed=True, facecolor="#0E3833", edgecolor="#6EE7B7", linewidth=1.2, zorder=1))
+                ax_mp.add_patch(Polygon(mdg_poly, closed=True, facecolor="#0E3833", edgecolor="#6EE7B7", linewidth=1.3, zorder=1))
 
-                max_v = max(float(df_map_p["Prev_2027_Contrainte_hl"].max()), 1.0)
-                sz = 45.0 + 340.0 * (np.maximum(df_map_p["Prev_2027_Contrainte_hl"], 0.0) / max_v)
-                gr = df_map_p["Croiss_%"].fillna(0.0).to_numpy(dtype=float)
-                cmap = LinearSegmentedColormap.from_list("sop_g", ["#FB7185", "#FBBF24", "#6EE7B7", "#BEF264"])
-                vmin = min(-2.0, float(np.nanmin(gr)))
-                vmax = max(14.0, float(np.nanmax(gr)))
+                max_v = max(float(df_map_ok["Prev_2027_Contrainte_hl"].max()), 1.0)
+                sz = 55.0 + 480.0 * (np.maximum(df_map_ok["Prev_2027_Contrainte_hl"], 0.0) / max_v)
+                mom_vals = df_map_ok["Momentum_%"].fillna(0.0).to_numpy(dtype=float)
+                cmap = LinearSegmentedColormap.from_list("sop_mom", ["#FB7185", "#FBBF24", "#6EE7B7", "#BEF264"])
+                abs_m = max(5.0, float(np.nanmax(np.abs(mom_vals))))
                 sc = ax_mp.scatter(
-                    df_map_p["lon"], df_map_p["lat"],
-                    s=sz, c=gr, cmap=cmap, vmin=vmin, vmax=vmax,
-                    edgecolors="#051F20", linewidths=1.0, alpha=0.94, zorder=3,
+                    df_map_ok["lon"], df_map_ok["lat"],
+                    s=sz, c=mom_vals, cmap=cmap, vmin=-abs_m, vmax=abs_m,
+                    edgecolors="#051F20", linewidths=1.1, alpha=0.94, zorder=3,
                 )
-                cbar = fig_mp.colorbar(sc, ax=ax_mp, fraction=0.045, pad=0.03, shrink=0.72)
-                cbar.set_label("Croiss. %", color="#E6F2EC", fontsize=8)
-                cbar.ax.yaxis.set_tick_params(color="#E6F2EC", labelsize=7)
+                cbar = fig_mp.colorbar(sc, ax=ax_mp, fraction=0.036, pad=0.02, shrink=0.58)
+                cbar.set_label("Momentum (%)", color="#E6F2EC", fontsize=8.5)
+                cbar.ax.yaxis.set_tick_params(color="#E6F2EC", labelsize=7.5)
                 plt.setp(cbar.ax.get_yticklabels(), color="#E6F2EC")
 
-                for _, mr in df_map_p.iterrows():
-                    tp = str(mr["textpos"])
-                    dx = -7 if "left" in tp else (7 if "right" in tp else 0)
-                    dy = 6 if "top" in tp else (-8 if "bottom" in tp else 0)
-                    ha = "right" if "left" in tp else ("left" if "right" in tp else "center")
-                    lbl = f"{mr['Ville']} ({mr['Poids_%']:.1f}%)"
+                # Offsets dédiés par ville pour des étiquettes aérées sans chevauchement
+                city_offsets = {
+                    "Diego": (14, 6, "left"),
+                    "Nosy-Be": (-16, 10, "right"),
+                    "Ambanja": (-18, -4, "right"),
+                    "Sambava": (16, 0, "left"),
+                    "Majunga": (-16, 5, "right"),
+                    "Tamatave": (16, 2, "left"),
+                    "Andranomahery": (-20, 14, "right"),
+                    "Tanjombato": (-20, -12, "right"),
+                    "Antsirabe": (18, -6, "left"),
+                    "Morondava": (-16, 0, "right"),
+                    "Fianarantsoa": (-16, 4, "right"),
+                    "Manakara": (15, -2, "left"),
+                    "Ihosy": (-16, -6, "right"),
+                    "Tuléar": (-14, -4, "right"),
+                    "Fort-Dauphin": (15, 0, "left"),
+                }
+                for _, mr in df_map_ok.iterrows():
+                    v_name = str(mr["Ville"])
+                    dx, dy, ha = city_offsets.get(v_name, (12, 4, "left"))
+                    lbl = f"{v_name} ({mr['Momentum_%']:+.1f}%)"
                     ax_mp.annotate(
-                        lbl, (mr["lon"], mr["lat"]),
-                        xytext=(dx, dy), textcoords="offset points",
-                        fontsize=6.5, color="#FFFFFF", fontweight="bold", ha=ha, va="center", zorder=4,
+                        lbl,
+                        (mr["lon"], mr["lat"]),
+                        xytext=(dx, dy),
+                        textcoords="offset points",
+                        fontsize=7.3,
+                        color="#FFFFFF",
+                        fontweight="bold",
+                        ha=ha,
+                        va="center",
+                        arrowprops=dict(arrowstyle="-", color="#8EB69B", lw=0.65, shrinkA=0, shrinkB=3),
+                        zorder=4,
                     )
 
-                ax_mp.set_xlim(42.5, 51.4)
-                ax_mp.set_ylim(-26.1, -11.4)
+                ax_mp.set_xlim(40.8, 53.0)
+                ax_mp.set_ylim(-26.4, -11.1)
                 ax_mp.set_aspect(1.06)
                 ax_mp.axis("off")
-                ax_mp.set_title("Madagascar — Poids 2027 (%) & Croissance", color="#FFFFFF", fontsize=10, fontweight="bold", pad=6)
 
                 img_buf = io.BytesIO()
-                fig_mp.savefig(img_buf, format="png", dpi=220, bbox_inches="tight", facecolor="#051F20")
+                fig_mp.savefig(img_buf, format="png", dpi=240, bbox_inches="tight", facecolor="#051F20")
                 plt.close(fig_mp)
                 img_buf.seek(0)
-                s7.shapes.add_picture(img_buf, Inches(8.20), Inches(1.25), width=Inches(4.65))
-                map_inserted = True
-        except Exception:
-            map_inserted = False
+                s_map.shapes.add_picture(img_buf, Inches(0.45), Inches(1.20), height=Inches(6.0))
+            except Exception:
+                pass
 
-        if not map_inserted:
-            top_ag_chart = df_ag.head(10).iloc[::-1]
-            cd_ag = CategoryChartData()
-            cd_ag.categories = [str(x).replace("Agence ", "")[:18] for x in top_ag_chart["nom agence"]]
-            cd_ag.add_series("Poids volume 2027 (%)", [round(float(x), 1) for x in top_ag_chart["Poids_%"]])
-            ch_ag = s7.shapes.add_chart(
-                XL_CHART_TYPE.BAR_CLUSTERED, Inches(8.35), Inches(1.28), Inches(4.48), Inches(3.85), cd_ag
-            ).chart
-            ch_ag.has_legend = False
-            ch_ag.has_title = True
-            ch_ag.chart_title.text_frame.text = "Top 10 Agences — Poids 2027 (%)"
-            ch_ag.chart_title.text_frame.paragraphs[0].font.size = Pt(11)
-            ch_ag.category_axis.tick_labels.font.size = Pt(8)
-            ch_ag.value_axis.tick_labels.font.size = Pt(8)
-
-        top3_ag_w = float(df_ag.head(3)["Poids_%"].sum())
-        top1_ag_name = str(df_ag.iloc[0]["nom agence"]) if not df_ag.empty else "-"
-        _add_callout_box(
-            s7, 8.20, 5.72, 4.65, 1.42,
-            "Concentration territoriale",
+        df_ag_mom_sorted = df_ag_mom.sort_values("Momentum_%", ascending=False)
+        mom_ag_rows = [
             [
-                f"Les 3 premières agences représentent {top3_ag_w:.1f}% du volume total 2027.",
-                f"Leader : {top1_ag_name} ({float(df_ag.iloc[0]['Poids_%']):.1f}%).",
+                str(r["Ville"] or r["nom agence"]),
+                _fmt_n(r["Prev_2027_Contrainte_hl"]),
+                _fmt_n(r["Delta_hl_m"], signed=True),
+                f"{r['Momentum_%']:+.1f}%",
+            ]
+            for _, r in df_ag_mom_sorted.head(15).iterrows()
+        ]
+        _style_table(
+            s_map, 7.15, 1.22, 5.70, 4.65,
+            ["Agence / Ville", "Prév. 2027 (hl)", "Mom. (hl/m)", "Momentum %"],
+            mom_ag_rows,
+            col_widths=[1.85, 1.35, 1.25, 1.25],
+            font_size=8.2,
+            right_align_cols={1, 2, 3},
+        )
+
+        best_ag = df_ag_mom_sorted.iloc[0] if not df_ag_mom_sorted.empty else None
+        worst_ag = df_ag_mom_sorted.iloc[-1] if not df_ag_mom_sorted.empty else None
+        _add_callout_box(
+            s_map, 7.15, 6.00, 5.70, 1.20,
+            "Lecture territoriale du Momentum",
+            [
+                f"Plus forte accélération : {best_ag['Ville'] or best_ag['nom agence']} ({best_ag['Momentum_%']:+.1f}%, {_fmt_n(best_ag['Delta_hl_m'], signed=True)} hl/m)." if best_ag is not None else "-",
+                f"Zone en retrait : {worst_ag['Ville'] or worst_ag['nom agence']} ({worst_ag['Momentum_%']:+.1f}%, {_fmt_n(worst_ag['Delta_hl_m'], signed=True)} hl/m)." if worst_ag is not None else "-",
             ],
             C_TEAL,
         )
 
     # --------------------------------------------------------------------------
-    # SLIDE 10 : RISQUES OPÉRATIONNELS 2027 — CONTRAINTES (HORS RUPTURES)
+    # SLIDE 11 : RISQUES OPÉRATIONNELS 2027 — CONTRAINTES (HORS RUPTURES)
     # --------------------------------------------------------------------------
     s8 = prs.slides.add_slide(blank_layout)
-    _add_header(s8, "Risques Opérationnels 2027 : Contraintes (Hors Ruptures)", "Synthèse des contraintes saisies et impact net sur la prévision 2027", 10)
+    _add_header(s8, "Risques Opérationnels 2027 : Contraintes (Hors Ruptures)", "Synthèse des contraintes saisies et impact net sur la prévision 2027", 11)
 
     c_rows_clean = constraints_rows or []
     tot_imp_c = float(df_view["Autre_Contrainte_hl"].sum()) if (not df_view.empty and "Autre_Contrainte_hl" in df_view.columns) else 0.0
@@ -3019,10 +3098,10 @@ def build_sop_pptx_report(
     )
 
     # --------------------------------------------------------------------------
-    # SLIDE 11 : DÉCISIONS & PLAN D'ACTION S&OP
+    # SLIDE 12 : DÉCISIONS & PLAN D'ACTION S&OP
     # --------------------------------------------------------------------------
     s9 = prs.slides.add_slide(blank_layout)
-    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 11)
+    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 12)
 
     _add_callout_box(
         s9, 0.5, 1.4, 6.0, 2.6,
