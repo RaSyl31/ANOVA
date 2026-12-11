@@ -778,6 +778,83 @@ def apply_other_constraints_2027(
     return df_out
 
 
+Q1_2027_TARGETS = {
+    "Jan": 333790.0,
+    "Fév": 274080.0,
+    "Mar": 346482.0,
+}
+
+
+def calibrate_q1_2027_targets(
+    df_in: pd.DataFrame,
+    targets: dict[str, float],
+    target_base: str,
+    holidays_iso: tuple[str, ...],
+    only_active_scope: bool = True,
+    filter_active_2027: bool = True,
+    custom_products: list[dict] | None = None,
+) -> pd.DataFrame:
+    if df_in.empty or not targets:
+        return df_in
+    df_out = df_in.copy()
+
+    mask_scope = df_out["Actif_3M"].copy() if only_active_scope else pd.Series(True, index=df_out.index)
+    if filter_active_2027:
+        custom_norms = {norm_article_name(x.get("Article", "")) for x in (custom_products or [])}
+        mask_scope = mask_scope & df_out["Article"].astype(str).apply(norm_article_name).isin(
+            ACTIVE_SKUS_2027_NORM | custom_norms
+        )
+    if not mask_scope.any():
+        mask_scope = pd.Series(True, index=df_out.index)
+
+    is_net = target_base.startswith("Ventes Nettes")
+    for m_lbl, target_val in targets.items():
+        ref_col = f"Net_2027_{m_lbl}" if is_net else f"Prev_2027_{m_lbl}"
+        if ref_col not in df_out.columns:
+            continue
+        cur_sum = float(df_out.loc[mask_scope, ref_col].sum())
+        if cur_sum <= 0:
+            continue
+        ratio = float(target_val) / cur_sum
+        for pref in ("Prev_2027_", "Rup_2027_", "Net_2027_"):
+            col_m = f"{pref}{m_lbl}"
+            if col_m in df_out.columns:
+                df_out[col_m] = df_out[col_m].to_numpy(dtype=float) * ratio
+
+    prev_cols = [f"Prev_2027_{m}" for m in MOIS_LBL if f"Prev_2027_{m}" in df_out.columns]
+    rup_cols = [f"Rup_2027_{m}" for m in MOIS_LBL if f"Rup_2027_{m}" in df_out.columns]
+    net_cols = [f"Net_2027_{m}" for m in MOIS_LBL if f"Net_2027_{m}" in df_out.columns]
+
+    if prev_cols:
+        df_out["Baseline_2027_NC_hl"] = df_out[prev_cols].sum(axis=1)
+    if rup_cols:
+        df_out["Rupture_2027_hl"] = df_out[rup_cols].sum(axis=1)
+    if net_cols:
+        df_out["Prev_2027_Contrainte_hl"] = df_out[net_cols].sum(axis=1)
+
+    df_out["Ajustement_2027_hl"] = df_out["Baseline_2027_NC_hl"] - df_out["PV_Annualise_2026_hl"]
+    df_out["Ajustement_2027_%"] = np.where(
+        df_out["PV_Annualise_2026_hl"] > 0,
+        (df_out["Baseline_2027_NC_hl"] / df_out["PV_Annualise_2026_hl"] - 1.0) * 100.0,
+        np.nan,
+    )
+
+    week_labels, W_mat, _ = build_2027_worked_days_weights(holidays_iso)
+    if len(prev_cols) == 12 and len(net_cols) == 12:
+        pred_nc_m = df_out[prev_cols].to_numpy(dtype=float)
+        pred_net_m = df_out[net_cols].to_numpy(dtype=float)
+        pred_nc_w = pred_nc_m @ W_mat
+        pred_net_w = pred_net_m @ W_mat
+        for j, w_lbl in enumerate(week_labels):
+            if f"W_NC_{w_lbl}" in df_out.columns:
+                df_out[f"W_NC_{w_lbl}"] = pred_nc_w[:, j]
+            if f"W_Net_{w_lbl}" in df_out.columns:
+                df_out[f"W_Net_{w_lbl}"] = pred_net_w[:, j]
+
+    return df_out
+
+
+
 
 
 
@@ -1925,6 +2002,19 @@ with st.sidebar:
         value=True,
         help="Conserve uniquement la liste des 69 SKU encore actifs validés pour 2027.",
     )
+    calibrate_q1_2027 = st.checkbox(
+        "Calibrer T1 2027 (Jan 333 790 / Fév 274 080 / Mar 346 482 hl)",
+        value=True,
+        help="Aligne proportionnellement la répartition de Janvier, Février et Mars 2027 sur les volumes cibles validés.",
+    )
+    q1_target_base = "Ventes Nettes (Contraintes)"
+    if calibrate_q1_2027:
+        q1_target_base = st.radio(
+            "Base de calibration T1 2027",
+            ["Ventes Nettes (Contraintes)", "Demande Brute (Non Contrainte)"],
+            index=0,
+            key="radio_q1_target_base",
+        )
 
     with st.expander("Ajustements Actions S&OP 2027", expanded=True):
         apply_sop_actions = st.checkbox(
@@ -2026,6 +2116,17 @@ if st.session_state["new_sku_apply_enabled"]:
         nat_coeff_2026,
         week_labels_2027,
         week_meta_2027,
+    )
+
+if calibrate_q1_2027:
+    df_res = calibrate_q1_2027_targets(
+        df_res,
+        Q1_2027_TARGETS,
+        q1_target_base,
+        holidays_2027_iso,
+        only_active_scope=only_active,
+        filter_active_2027=filter_active_2027_list,
+        custom_products=st.session_state["custom_new_products_2027"],
     )
 
 if "other_constraints_2027" not in st.session_state:
