@@ -2861,24 +2861,103 @@ def build_sop_pptx_report(
             right_align_cols={1, 2, 3, 4, 5},
         )
 
-        top_ag_chart = df_ag.head(10).iloc[::-1]
-        cd_ag = CategoryChartData()
-        cd_ag.categories = [str(x).replace("Agence ", "")[:18] for x in top_ag_chart["nom agence"]]
-        cd_ag.add_series("Poids volume 2027 (%)", [round(float(x), 1) for x in top_ag_chart["Poids_%"]])
-        ch_ag = s7.shapes.add_chart(
-            XL_CHART_TYPE.BAR_CLUSTERED, Inches(8.35), Inches(1.28), Inches(4.48), Inches(3.85), cd_ag
-        ).chart
-        ch_ag.has_legend = False
-        ch_ag.has_title = True
-        ch_ag.chart_title.text_frame.text = "Top 10 Agences — Poids 2027 (%)"
-        ch_ag.chart_title.text_frame.paragraphs[0].font.size = Pt(11)
-        ch_ag.category_axis.tick_labels.font.size = Pt(8)
-        ch_ag.value_axis.tick_labels.font.size = Pt(8)
+        map_inserted = False
+        try:
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+            from matplotlib.colors import LinearSegmentedColormap
+            from matplotlib.patches import Polygon
+
+            geo_rec = df_ag["nom agence"].apply(resolve_agency_geo)
+            df_map_p = df_ag.copy()
+            df_map_p["Ville"] = geo_rec.apply(lambda g: g["ville"] if g else "")
+            df_map_p["lat"] = geo_rec.apply(lambda g: g["lat"] if g else np.nan)
+            df_map_p["lon"] = geo_rec.apply(lambda g: g["lon"] if g else np.nan)
+            df_map_p["textpos"] = geo_rec.apply(lambda g: g.get("textpos", "top right") if g else "top right")
+            df_map_p = df_map_p.dropna(subset=["lat", "lon"]).copy()
+
+            if not df_map_p.empty:
+                mdg_poly = [
+                    (49.28, -11.95), (49.55, -12.35), (49.95, -12.95), (50.02, -13.45),
+                    (50.18, -14.25), (50.28, -14.90), (50.48, -15.35), (50.15, -15.65),
+                    (49.75, -15.45), (49.75, -15.95), (49.90, -16.75), (49.72, -17.35),
+                    (49.42, -18.15), (49.10, -19.05), (48.80, -19.90), (48.45, -20.75),
+                    (48.10, -21.65), (47.85, -22.45), (47.65, -23.35), (47.40, -24.25),
+                    (47.00, -25.03), (46.15, -25.25), (45.16, -25.60), (44.35, -25.20),
+                    (44.05, -24.55), (43.75, -23.80), (43.62, -23.25), (43.40, -22.25),
+                    (43.35, -21.75), (43.95, -20.85), (44.27, -20.29), (44.42, -19.35),
+                    (44.02, -18.06), (43.95, -17.35), (44.45, -16.30), (45.25, -15.95),
+                    (46.31, -15.72), (46.85, -15.15), (47.65, -14.60), (48.20, -13.85),
+                    (48.45, -13.68), (48.85, -13.10), (49.05, -12.40), (49.28, -11.95),
+                ]
+                fig_mp, ax_mp = plt.subplots(figsize=(5.4, 5.2), dpi=220)
+                fig_mp.patch.set_facecolor("#051F20")
+                ax_mp.set_facecolor("#051F20")
+                ax_mp.add_patch(Polygon(mdg_poly, closed=True, facecolor="#0E3833", edgecolor="#6EE7B7", linewidth=1.2, zorder=1))
+
+                max_v = max(float(df_map_p["Prev_2027_Contrainte_hl"].max()), 1.0)
+                sz = 45.0 + 340.0 * (np.maximum(df_map_p["Prev_2027_Contrainte_hl"], 0.0) / max_v)
+                gr = df_map_p["Croiss_%"].fillna(0.0).to_numpy(dtype=float)
+                cmap = LinearSegmentedColormap.from_list("sop_g", ["#FB7185", "#FBBF24", "#6EE7B7", "#BEF264"])
+                vmin = min(-2.0, float(np.nanmin(gr)))
+                vmax = max(14.0, float(np.nanmax(gr)))
+                sc = ax_mp.scatter(
+                    df_map_p["lon"], df_map_p["lat"],
+                    s=sz, c=gr, cmap=cmap, vmin=vmin, vmax=vmax,
+                    edgecolors="#051F20", linewidths=1.0, alpha=0.94, zorder=3,
+                )
+                cbar = fig_mp.colorbar(sc, ax=ax_mp, fraction=0.045, pad=0.03, shrink=0.72)
+                cbar.set_label("Croiss. %", color="#E6F2EC", fontsize=8)
+                cbar.ax.yaxis.set_tick_params(color="#E6F2EC", labelsize=7)
+                plt.setp(cbar.ax.get_yticklabels(), color="#E6F2EC")
+
+                for _, mr in df_map_p.iterrows():
+                    tp = str(mr["textpos"])
+                    dx = -7 if "left" in tp else (7 if "right" in tp else 0)
+                    dy = 6 if "top" in tp else (-8 if "bottom" in tp else 0)
+                    ha = "right" if "left" in tp else ("left" if "right" in tp else "center")
+                    lbl = f"{mr['Ville']} ({mr['Poids_%']:.1f}%)"
+                    ax_mp.annotate(
+                        lbl, (mr["lon"], mr["lat"]),
+                        xytext=(dx, dy), textcoords="offset points",
+                        fontsize=6.5, color="#FFFFFF", fontweight="bold", ha=ha, va="center", zorder=4,
+                    )
+
+                ax_mp.set_xlim(42.5, 51.4)
+                ax_mp.set_ylim(-26.1, -11.4)
+                ax_mp.set_aspect(1.06)
+                ax_mp.axis("off")
+                ax_mp.set_title("Madagascar — Poids 2027 (%) & Croissance", color="#FFFFFF", fontsize=10, fontweight="bold", pad=6)
+
+                img_buf = io.BytesIO()
+                fig_mp.savefig(img_buf, format="png", dpi=220, bbox_inches="tight", facecolor="#051F20")
+                plt.close(fig_mp)
+                img_buf.seek(0)
+                s7.shapes.add_picture(img_buf, Inches(8.20), Inches(1.25), width=Inches(4.65))
+                map_inserted = True
+        except Exception:
+            map_inserted = False
+
+        if not map_inserted:
+            top_ag_chart = df_ag.head(10).iloc[::-1]
+            cd_ag = CategoryChartData()
+            cd_ag.categories = [str(x).replace("Agence ", "")[:18] for x in top_ag_chart["nom agence"]]
+            cd_ag.add_series("Poids volume 2027 (%)", [round(float(x), 1) for x in top_ag_chart["Poids_%"]])
+            ch_ag = s7.shapes.add_chart(
+                XL_CHART_TYPE.BAR_CLUSTERED, Inches(8.35), Inches(1.28), Inches(4.48), Inches(3.85), cd_ag
+            ).chart
+            ch_ag.has_legend = False
+            ch_ag.has_title = True
+            ch_ag.chart_title.text_frame.text = "Top 10 Agences — Poids 2027 (%)"
+            ch_ag.chart_title.text_frame.paragraphs[0].font.size = Pt(11)
+            ch_ag.category_axis.tick_labels.font.size = Pt(8)
+            ch_ag.value_axis.tick_labels.font.size = Pt(8)
 
         top3_ag_w = float(df_ag.head(3)["Poids_%"].sum())
         top1_ag_name = str(df_ag.iloc[0]["nom agence"]) if not df_ag.empty else "-"
         _add_callout_box(
-            s7, 8.35, 5.3, 4.48, 1.83,
+            s7, 8.20, 5.72, 4.65, 1.42,
             "Concentration territoriale",
             [
                 f"Les 3 premières agences représentent {top3_ag_w:.1f}% du volume total 2027.",
