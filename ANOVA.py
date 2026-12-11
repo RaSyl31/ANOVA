@@ -3391,13 +3391,26 @@ with tab_contraintes:
     ag_options = ["Toutes les agences"] + sorted(df_res["nom agence"].dropna().astype(str).unique().tolist())
     sku_options = ["Tous les SKU"] + sorted(df_res["Article"].dropna().astype(str).unique().tolist())
     mois_options = ["Tous les mois"] + MOIS_LBL
+    type_contrainte_options = [
+        "capacité industrielle",
+        "capacité logistique",
+        "changement tariffaire",
+        "evennement macro economique/socio economique",
+        "meteo",
+        "action concurante",
+    ]
     mode_options = ["Ajustement (%)", "Ajustement (hl)", "Plafond max (hl)"]
 
     if st.session_state["other_constraints_2027"]:
         df_c_init = pd.DataFrame(st.session_state["other_constraints_2027"])
+        if "Type contrainte" not in df_c_init.columns:
+            df_c_init["Type contrainte"] = type_contrainte_options[0]
+        df_c_init = df_c_init[
+            ["Agence", "SKU", "Mois", "Type contrainte", "Mode", "Valeur", "Commentaire"]
+        ]
     else:
         df_c_init = pd.DataFrame(
-            columns=["Agence", "SKU", "Mois", "Mode", "Valeur", "Commentaire"]
+            columns=["Agence", "SKU", "Mois", "Type contrainte", "Mode", "Valeur", "Commentaire"]
         )
 
     # Afficher un aperçu de l'impact déjà validé
@@ -3423,8 +3436,14 @@ with tab_contraintes:
                 "Mois": st.column_config.SelectboxColumn(
                     "Mois", options=mois_options, default="Jan", required=True
                 ),
+                "Type contrainte": st.column_config.SelectboxColumn(
+                    "Type contrainte",
+                    options=type_contrainte_options,
+                    default="capacité industrielle",
+                    required=True,
+                ),
                 "Mode": st.column_config.SelectboxColumn(
-                    "Type de contrainte", options=mode_options, default="Ajustement (%)", required=True
+                    "Méthode (% / hl)", options=mode_options, default="Ajustement (%)", required=True
                 ),
                 "Valeur": st.column_config.NumberColumn(
                     "Valeur (% ou hl)", step=1.0, format="%.1f", default=0.0, required=True
@@ -3456,6 +3475,7 @@ with tab_contraintes:
             ag_v = str(cr.get("Agence", "") or "").strip()
             sku_v = str(cr.get("SKU", "") or "").strip()
             mois_v = str(cr.get("Mois", "") or "").strip()
+            type_c_v = str(cr.get("Type contrainte", "") or "").strip() or type_contrainte_options[0]
             mode_v = str(cr.get("Mode", "") or "").strip()
             val_raw = cr.get("Valeur", 0.0)
             com_v = str(cr.get("Commentaire", "") or "").strip()
@@ -3466,6 +3486,7 @@ with tab_contraintes:
                 "Agence": ag_v,
                 "SKU": sku_v,
                 "Mois": mois_v,
+                "Type contrainte": type_c_v,
                 "Mode": mode_v,
                 "Valeur": val_f,
                 "Commentaire": com_v,
