@@ -2231,6 +2231,9 @@ def build_sop_pptx_report(
                 cell.fill.solid()
                 cell.fill.fore_color.rgb = bg_c
                 cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                cell.margin_top = Inches(0.03)
+                cell.margin_bottom = Inches(0.03)
+                cell.text_frame.word_wrap = True
                 p = cell.text_frame.paragraphs[0]
                 p.alignment = PP_ALIGN.RIGHT if j in right_align_cols else PP_ALIGN.LEFT
                 r = p.add_run()
@@ -2430,7 +2433,7 @@ def build_sop_pptx_report(
         df_rup_sku["Tx_Rup_%"] = np.where(df_rup_sku["Demande_NC_hl"] > 0, df_rup_sku["Rup_Total_2026_hl"] / df_rup_sku["Demande_NC_hl"] * 100.0, 0.0)
         rup_rows = [
             [
-                str(r["Article"])[:34],
+                str(r["Article"]),
                 _fmt_n(r["Real_2026_hl"]),
                 _fmt_n(r["Rup_Total_2026_hl"]),
                 f"{r['Tx_Rup_%']:.1f}%",
@@ -2483,7 +2486,7 @@ def build_sop_pptx_report(
             "Priorités de sécurisation",
             [
                 f"Les 3 premiers SKU concentrent {top3_rup_share:.1f}% des ruptures totales.",
-                f"N°1 critique : {top1_rup_name[:30]} ({_fmt_n(top1_rup_val)} hl perdus).",
+                f"N°1 critique : {top1_rup_name} ({_fmt_n(top1_rup_val)} hl perdus).",
                 "Priorité : sécuriser l'approvisionnement avant les pics T4.",
             ],
             C_NEG,
@@ -2598,7 +2601,7 @@ def build_sop_pptx_report(
         top_up_vol = df_mom_valid.nlargest(10, "Delta_hl_m").copy()
         top_vol_rows = [
             [
-                str(r["Article"])[:32],
+                str(r["Article"]),
                 _fmt_n(r["Real_2026_hl"]),
                 _fmt_n(r["SARR_Base_8M_hl_m"]),
                 _fmt_n(r["SARR_Recent_3M_hl_m"]),
@@ -2611,7 +2614,7 @@ def build_sop_pptx_report(
             s5_vol, 0.5, 1.3, 7.65, 5.7,
             ["Top 10 SKU (Gain Volume)", "Réal. 26", "Base 8M", "Récent 3M", "Gain hl/m", "Momentum"],
             top_vol_rows,
-            col_widths=[2.95, 0.95, 0.9, 0.95, 0.95, 0.95],
+            col_widths=[3.25, 0.88, 0.85, 0.88, 0.90, 0.89],
             font_size=8.6,
             right_align_cols={1, 2, 3, 4, 5},
         )
@@ -2620,7 +2623,7 @@ def build_sop_pptx_report(
         pair_up_vol_rows = [
             [
                 str(r["nom agence"]).replace("Agence ", "")[:14],
-                str(r["Article"])[:22],
+                str(r["Article"]),
                 _fmt_n(r["Delta_hl_m"], signed=True),
             ]
             for _, r in top_pairs_up_vol.iterrows()
@@ -2656,7 +2659,7 @@ def build_sop_pptx_report(
         top_up = df_mom_valid.nlargest(10, "Momentum_%").copy()
         top_rows = [
             [
-                str(r["Article"])[:32],
+                str(r["Article"]),
                 _fmt_n(r["Real_2026_hl"]),
                 _fmt_n(r["SARR_Base_8M_hl_m"]),
                 _fmt_n(r["SARR_Recent_3M_hl_m"]),
@@ -2669,7 +2672,7 @@ def build_sop_pptx_report(
             s5, 0.5, 1.3, 7.65, 5.7,
             ["Top 10 SKU Accélération", "Réal. 26", "Base 8M", "Récent 3M", "Gain hl/m", "Momentum"],
             top_rows,
-            col_widths=[2.95, 0.95, 0.9, 0.95, 0.95, 0.95],
+            col_widths=[3.25, 0.88, 0.85, 0.88, 0.90, 0.89],
             font_size=8.6,
             right_align_cols={1, 2, 3, 4, 5},
         )
@@ -2678,7 +2681,7 @@ def build_sop_pptx_report(
         pair_up_rows = [
             [
                 str(r["nom agence"]).replace("Agence ", "")[:14],
-                str(r["Article"])[:22],
+                str(r["Article"]),
                 f"{r['Momentum_%']:+.1f}%",
             ]
             for _, r in top_pairs_up.iterrows()
@@ -2714,7 +2717,7 @@ def build_sop_pptx_report(
         top_dn_vol = df_mom_valid.nsmallest(10, "Delta_hl_m").copy()
         dn_vol_rows = [
             [
-                str(r["Article"])[:30],
+                str(r["Article"]),
                 _fmt_n(r["SARR_Base_8M_hl_m"]),
                 _fmt_n(r["SARR_Recent_3M_hl_m"]),
                 _fmt_n(r["Delta_hl_m"], signed=True),
@@ -2727,7 +2730,7 @@ def build_sop_pptx_report(
             s6_vol, 0.5, 1.3, 7.65, 5.7,
             ["Flop 10 SKU (Perte Volume)", "Base 8M", "Récent 3M", "Perte hl/m", "Momentum", "Tx Rup.26"],
             dn_vol_rows,
-            col_widths=[2.85, 0.9, 0.95, 1.0, 0.98, 0.97],
+            col_widths=[3.25, 0.84, 0.86, 0.92, 0.90, 0.88],
             font_size=8.6,
             right_align_cols={1, 2, 3, 4, 5},
         )
@@ -2736,7 +2739,7 @@ def build_sop_pptx_report(
         pair_dn_vol_rows = [
             [
                 str(r["nom agence"]).replace("Agence ", "")[:14],
-                str(r["Article"])[:22],
+                str(r["Article"]),
                 _fmt_n(r["Delta_hl_m"], signed=True),
             ]
             for _, r in top_pairs_dn_vol.iterrows()
@@ -2772,7 +2775,7 @@ def build_sop_pptx_report(
         top_dn = df_mom_valid.nsmallest(10, "Momentum_%").copy()
         dn_rows = [
             [
-                str(r["Article"])[:30],
+                str(r["Article"]),
                 _fmt_n(r["SARR_Base_8M_hl_m"]),
                 _fmt_n(r["SARR_Recent_3M_hl_m"]),
                 _fmt_n(r["Delta_hl_m"], signed=True),
@@ -2785,7 +2788,7 @@ def build_sop_pptx_report(
             s6, 0.5, 1.3, 7.65, 5.7,
             ["Flop 10 SKU Décélération", "Base 8M", "Récent 3M", "Perte hl/m", "Momentum", "Tx Rup.26"],
             dn_rows,
-            col_widths=[2.85, 0.9, 0.95, 1.0, 0.98, 0.97],
+            col_widths=[3.25, 0.84, 0.86, 0.92, 0.90, 0.88],
             font_size=8.6,
             right_align_cols={1, 2, 3, 4, 5},
         )
@@ -2794,7 +2797,7 @@ def build_sop_pptx_report(
         pair_dn_rows = [
             [
                 str(r["nom agence"]).replace("Agence ", "")[:14],
-                str(r["Article"])[:22],
+                str(r["Article"]),
                 f"{r['Momentum_%']:+.1f}%",
             ]
             for _, r in top_pairs_dn.iterrows()
@@ -2901,7 +2904,7 @@ def build_sop_pptx_report(
         c_tbl_rows = [
             [
                 str(r.get("Agence", ""))[:18],
-                str(r.get("SKU", ""))[:24],
+                str(r.get("SKU", "")),
                 str(r.get("Mois", "")),
                 str(r.get("Type contrainte", ""))[:24],
                 f"{r.get('Mode', '')}: {float(r.get('Valeur', 0.0)):+.1f}",
