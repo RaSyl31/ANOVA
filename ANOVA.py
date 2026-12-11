@@ -3243,22 +3243,40 @@ def _render_dynamic_bg(selected_segments: list | None = None):
         st.markdown(
             f"""
             <style>
-                @keyframes heroBgFloat {{
+                @keyframes heroImgDynamic {{
                     0%, 100% {{
-                        background-position: 0 0, right 2.4rem center;
+                        transform: translate3d(0, 0px, 0) scale(1);
+                        opacity: 0.90;
                     }}
                     50% {{
-                        background-position: 0 0, right 3.1rem center;
+                        transform: translate3d(-12px, -5px, 0) scale(1.06);
+                        opacity: 1.0;
                     }}
                 }}
                 .sop-hero {{
-                    background-image:
-                        linear-gradient(95deg, rgba(11, 43, 38, 0.96) 0%, rgba(5, 31, 32, 0.88) 48%, rgba(5, 31, 32, 0.28) 76%, rgba(5, 31, 32, 0.14) 100%),
-                        url("data:image/png;base64,{bg_b64}") !important;
-                    background-repeat: no-repeat, no-repeat !important;
-                    background-size: 100% 100%, auto 92% !important;
-                    background-position: 0 0, right 2.4rem center !important;
-                    animation: heroBgFloat 10s ease-in-out infinite;
+                    position: relative;
+                    overflow: hidden;
+                }}
+                .sop-hero > * {{
+                    position: relative;
+                    z-index: 1;
+                }}
+                .sop-hero::after {{
+                    content: "";
+                    position: absolute;
+                    top: 4%;
+                    right: 2.2rem;
+                    width: 42%;
+                    height: 92%;
+                    background-image: url("data:image/png;base64,{bg_b64}");
+                    background-repeat: no-repeat;
+                    background-position: right center;
+                    background-size: contain;
+                    pointer-events: none;
+                    z-index: 0;
+                    filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.45));
+                    animation: heroImgDynamic 7s ease-in-out infinite;
+                    will-change: transform, opacity;
                 }}
             </style>
             """,
