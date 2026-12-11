@@ -2007,11 +2007,11 @@ with st.sidebar:
         value=True,
         help="Aligne proportionnellement la répartition de Janvier, Février et Mars 2027 sur les volumes cibles validés.",
     )
-    q1_target_base = "Ventes Nettes (Contraintes)"
+    q1_target_base = "Demande Brute (Non Contrainte)"
     if calibrate_q1_2027:
         q1_target_base = st.radio(
             "Base de calibration T1 2027",
-            ["Ventes Nettes (Contraintes)", "Demande Brute (Non Contrainte)"],
+            ["Demande Brute (Non Contrainte)", "Ventes Nettes (Contraintes)"],
             index=0,
             key="radio_q1_target_base",
         )
