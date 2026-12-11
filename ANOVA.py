@@ -2211,8 +2211,12 @@ if calibrate_q1_2027:
         custom_products=st.session_state["custom_new_products_2027"],
     )
 
+df_res_before_constraints = df_res.copy()
+
 if "other_constraints_2027" not in st.session_state:
     st.session_state["other_constraints_2027"] = []
+if "simulated_constraints_2027" not in st.session_state:
+    st.session_state["simulated_constraints_2027"] = None
 if "other_constraints_general_comment" not in st.session_state:
     st.session_state["other_constraints_general_comment"] = ""
 
@@ -3384,12 +3388,12 @@ with tab_contraintes:
     st.subheader("Contraintes 2027 hors ruptures (SKU × Mois × Agence)")
     st.caption(
         "Ajoutez ici les contraintes opérationnelles, industrielles, logistiques ou commerciales "
-        "autres que les ruptures 2026 (ex. arrêt ligne, capacité transport, allocation, événement), "
-        "puis cliquez sur « Valider les contraintes »."
+        "autres que les ruptures 2026, cliquez sur « 🔍 Simuler l'impact » pour prévisualiser l'effet "
+        "sur le SKU, l'agence et le mois concerné, puis cliquez sur « ✅ Valider les contraintes »."
     )
 
-    ag_options = ["Toutes les agences"] + sorted(df_res["nom agence"].dropna().astype(str).unique().tolist())
-    sku_options = ["Tous les SKU"] + sorted(df_res["Article"].dropna().astype(str).unique().tolist())
+    ag_options = ["Toutes les agences"] + sorted(df_res_before_constraints["nom agence"].dropna().astype(str).unique().tolist())
+    sku_options = ["Tous les SKU"] + sorted(df_res_before_constraints["Article"].dropna().astype(str).unique().tolist())
     mois_options = ["Tous les mois"] + MOIS_LBL
     type_contrainte_options = [
         "capacité industrielle",
@@ -3401,8 +3405,13 @@ with tab_contraintes:
     ]
     mode_options = ["Ajustement (%)", "Ajustement (hl)", "Plafond max (hl)"]
 
-    if st.session_state["other_constraints_2027"]:
-        df_c_init = pd.DataFrame(st.session_state["other_constraints_2027"])
+    active_source_list = (
+        st.session_state["simulated_constraints_2027"]
+        if st.session_state["simulated_constraints_2027"] is not None
+        else st.session_state["other_constraints_2027"]
+    )
+    if active_source_list:
+        df_c_init = pd.DataFrame(active_source_list)
         if "Type contrainte" not in df_c_init.columns:
             df_c_init["Type contrainte"] = type_contrainte_options[0]
         df_c_init = df_c_init[
@@ -3413,12 +3422,11 @@ with tab_contraintes:
             columns=["Agence", "SKU", "Mois", "Type contrainte", "Mode", "Valeur", "Commentaire"]
         )
 
-    # Afficher un aperçu de l'impact déjà validé
     if st.session_state["other_constraints_2027"]:
         tot_imp_c = float(df_res["Autre_Contrainte_hl"].sum()) if "Autre_Contrainte_hl" in df_res.columns else 0.0
         ck1, ck2 = st.columns(2)
         ck1.metric("Contraintes validées actives", f"{len(st.session_state['other_constraints_2027'])}")
-        ck2.metric("Impact net sur Prévision 2027 Contrainte", f"{tot_imp_c:+,.1f} hl".replace(",", " "))
+        ck2.metric("Impact net validé sur Prévision 2027", f"{tot_imp_c:+,.1f} hl".replace(",", " "))
 
     with st.form("form_contraintes_2027", clear_on_submit=False):
         edited_constraints = st.data_editor(
@@ -3463,15 +3471,17 @@ with tab_contraintes:
             key="txt_general_constraints_comment",
         )
 
-        col_btn_c1, col_btn_c2 = st.columns([1.2, 1.0])
+        col_btn_c0, col_btn_c1, col_btn_c2 = st.columns([1.1, 1.1, 1.0])
+        with col_btn_c0:
+            simulate_constraints = st.form_submit_button("🔍 Simuler l'impact")
         with col_btn_c1:
             submit_constraints = st.form_submit_button("✅ Valider les contraintes", type="primary")
         with col_btn_c2:
             reset_constraints = st.form_submit_button("🗑️ Effacer toutes les contraintes")
 
-    if submit_constraints:
-        clean_rows = []
-        for _, cr in edited_constraints.iterrows():
+    def _extract_clean_constraints(df_ed):
+        rows = []
+        for _, cr in df_ed.iterrows():
             ag_v = str(cr.get("Agence", "") or "").strip()
             sku_v = str(cr.get("SKU", "") or "").strip()
             mois_v = str(cr.get("Mois", "") or "").strip()
@@ -3482,7 +3492,7 @@ with tab_contraintes:
             if not ag_v or not sku_v or not mois_v or not mode_v:
                 continue
             val_f = float(val_raw) if pd.notna(val_raw) else 0.0
-            clean_rows.append({
+            rows.append({
                 "Agence": ag_v,
                 "SKU": sku_v,
                 "Mois": mois_v,
@@ -3491,15 +3501,119 @@ with tab_contraintes:
                 "Valeur": val_f,
                 "Commentaire": com_v,
             })
+        return rows
+
+    if simulate_constraints:
+        st.session_state["simulated_constraints_2027"] = _extract_clean_constraints(edited_constraints)
+        st.session_state["other_constraints_general_comment"] = gen_comment
+        st.rerun()
+
+    if submit_constraints:
+        clean_rows = _extract_clean_constraints(edited_constraints)
         st.session_state["other_constraints_2027"] = clean_rows
+        st.session_state["simulated_constraints_2027"] = None
         st.session_state["other_constraints_general_comment"] = gen_comment
         st.success(f"{len(clean_rows)} contrainte(s) validée(s) et appliquée(s) aux prévisions 2027.")
         st.rerun()
 
     if reset_constraints:
         st.session_state["other_constraints_2027"] = []
+        st.session_state["simulated_constraints_2027"] = None
         st.session_state["other_constraints_general_comment"] = ""
         st.rerun()
+
+    # --- Panneau de simulation avant validation ---
+    sim_list = st.session_state["simulated_constraints_2027"]
+    if sim_list is not None:
+        st.markdown("### 🔍 Aperçu de la simulation (non encore validée)")
+        if not sim_list:
+            st.info("Aucune ligne à simuler. Ajoutez au moins une contrainte puis cliquez sur « 🔍 Simuler l'impact ».")
+        else:
+            df_sim_after = apply_other_constraints_2027(
+                df_res_before_constraints,
+                sim_list,
+                week_labels_2027,
+            )
+            sim_detail_rows = []
+            for item in sim_list:
+                ag = item["Agence"]
+                sku = item["SKU"]
+                mois = item["Mois"]
+                type_c = item["Type contrainte"]
+                com = item["Commentaire"]
+
+                mask_it = pd.Series(True, index=df_res_before_constraints.index)
+                if ag != "Toutes les agences":
+                    mask_it = mask_it & (df_res_before_constraints["nom agence"].astype(str) == ag)
+                if sku != "Tous les SKU":
+                    mask_it = mask_it & (df_res_before_constraints["Article"].astype(str) == sku)
+
+                target_ms = MOIS_LBL if mois == "Tous les mois" else ([mois] if mois in MOIS_LBL else [])
+                for m_lbl in target_ms:
+                    col_n = f"Net_2027_{m_lbl}"
+                    v_bef = float(df_res_before_constraints.loc[mask_it, col_n].sum()) if col_n in df_res_before_constraints.columns else 0.0
+                    v_aft = float(df_sim_after.loc[mask_it, col_n].sum()) if col_n in df_sim_after.columns else 0.0
+                    diff_v = v_aft - v_bef
+                    diff_pct = (diff_v / v_bef * 100.0) if v_bef > 0 else 0.0
+                    sim_detail_rows.append({
+                        "Agence": ag,
+                        "SKU": sku,
+                        "Mois": m_lbl,
+                        "Type contrainte": type_c,
+                        "Avant_Contrainte_hl": v_bef,
+                        "Simule_Apres_hl": v_aft,
+                        "Impact_hl": diff_v,
+                        "Impact_%": diff_pct,
+                        "Commentaire": com,
+                    })
+
+            df_sim_det = pd.DataFrame(sim_detail_rows)
+            if not df_sim_det.empty:
+                tot_bef_sim = float(df_sim_det["Avant_Contrainte_hl"].sum())
+                tot_aft_sim = float(df_sim_det["Simule_Apres_hl"].sum())
+                tot_diff_sim = tot_aft_sim - tot_bef_sim
+                tot_pct_sim = (tot_diff_sim / tot_bef_sim * 100.0) if tot_bef_sim > 0 else 0.0
+
+                sk1, sk2, sk3, sk4 = st.columns(4)
+                sk1.metric("Volume périmètre Avant (hl)", f"{tot_bef_sim:,.1f}".replace(",", " "))
+                sk2.metric("Volume périmètre Simulé (hl)", f"{tot_aft_sim:,.1f}".replace(",", " "))
+                sk3.metric("Impact simulé (hl)", f"{tot_diff_sim:+,.1f} hl".replace(",", " "))
+                sk4.metric("Impact simulé (%)", f"{tot_pct_sim:+.2f}%")
+
+                render_sop_table(df_sim_det, max_rows=200)
+
+                df_sim_m = (
+                    df_sim_det.groupby("Mois", sort=False)[["Avant_Contrainte_hl", "Simule_Apres_hl"]]
+                    .sum()
+                    .reset_index()
+                )
+                fig_sim = go.Figure()
+                fig_sim.add_trace(
+                    go.Bar(
+                        x=df_sim_m["Mois"],
+                        y=df_sim_m["Avant_Contrainte_hl"],
+                        name="Avant contrainte (hl)",
+                        marker_color="#14B8A6",
+                    )
+                )
+                fig_sim.add_trace(
+                    go.Bar(
+                        x=df_sim_m["Mois"],
+                        y=df_sim_m["Simule_Apres_hl"],
+                        name="Simulé après contrainte (hl)",
+                        marker_color="#FBBF24",
+                    )
+                )
+                fig_sim.update_layout(
+                    barmode="group",
+                    title="Simulation de l'impact par mois concerné (Avant vs Simulé)",
+                    xaxis_title="Mois",
+                    yaxis_title="Volume (hl)",
+                    height=350,
+                )
+                fig_sim = style_plotly_readable(fig_sim)
+                st.plotly_chart(fig_sim, use_container_width=True)
+
 
 with tab_momentum:
     st.subheader("Analyse du Momentum S&OP (Accélération / Décélération désaisonnalisée)")
