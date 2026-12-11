@@ -2077,23 +2077,23 @@ def build_sop_pptx_report(
     prs.slide_height = Inches(7.5)
     blank_layout = prs.slide_layouts[6]
 
-    C_DARK = RGBColor(5, 31, 32)
-    C_DARK2 = RGBColor(11, 43, 38)
-    C_TEAL = RGBColor(20, 184, 166)
-    C_MINT = RGBColor(110, 231, 183)
-    C_LIME = RGBColor(190, 242, 100)
-    C_BG = RGBColor(255, 255, 255)
+    C_DARK = RGBColor(38, 38, 38)       # #262626 gris anthracite STAR
+    C_DARK2 = RGBColor(38, 38, 38)      # #262626 en-têtes tableaux
+    C_TEAL = RGBColor(206, 36, 36)      # #CE2424 rouge STAR principal
+    C_MINT = RGBColor(107, 107, 107)    # #6B6B6B gris secondaire
+    C_LIME = RGBColor(206, 36, 36)
+    C_BG = RGBColor(255, 255, 255)      # #FFFFFF fond blanc STAR
     C_CARD = RGBColor(255, 255, 255)
-    C_CARD_SOFT = RGBColor(248, 250, 252)
-    C_BORDER = RGBColor(218, 224, 232)
-    C_TEXT = RGBColor(15, 23, 42)
-    C_MUTED = RGBColor(100, 116, 139)
-    C_SUB_HDR = RGBColor(203, 213, 225)
-    C_POS = RGBColor(5, 150, 105)
-    C_NEG = RGBColor(225, 29, 72)
-    C_WARN = RGBColor(217, 119, 6)
+    C_CARD_SOFT = RGBColor(244, 244, 244)  # #F4F4F4 gris clair STAR
+    C_BORDER = RGBColor(217, 217, 217)  # #D9D9D9
+    C_TEXT = RGBColor(38, 38, 38)       # #262626
+    C_MUTED = RGBColor(107, 107, 107)   # #6B6B6B
+    C_SUB_HDR = RGBColor(107, 107, 107)
+    C_POS = RGBColor(0, 176, 80)        # #00B050 vert STAR
+    C_NEG = RGBColor(206, 36, 36)       # #CE2424 rouge STAR
+    C_WARN = RGBColor(192, 0, 0)        # #C00000 rouge foncé
     C_WHITE = RGBColor(255, 255, 255)
-    C_ZEBRA = RGBColor(248, 250, 252)
+    C_ZEBRA = RGBColor(244, 244, 244)   # #F4F4F4
 
     def _fmt_n(v, dec=0, signed=False):
         if pd.isna(v):
@@ -2107,42 +2107,69 @@ def build_sop_pptx_report(
         fill.solid()
         fill.fore_color.rgb = C_BG
 
-        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.98))
-        bar.fill.solid()
-        bar.fill.fore_color.rgb = C_DARK
-        bar.line.fill.background()
-        bar.shadow.inherit = False
+        # Mention haute façon template STAR
+        tb_top = slide.shapes.add_textbox(Inches(0.5), Inches(0.14), Inches(9.5), Inches(0.25))
+        tf_top = tb_top.text_frame
+        ptop = tf_top.paragraphs[0]
+        rtop = ptop.add_run()
+        rtop.text = "S&OP  •  PRÉVISIONS DES VENTES 2027"
+        rtop.font.name = "Poppins"
+        rtop.font.size = Pt(8.5)
+        rtop.font.bold = True
+        rtop.font.color.rgb = C_TEAL
 
-        tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.14), Inches(11.4), Inches(0.42))
+        tb_site = slide.shapes.add_textbox(Inches(11.0), Inches(0.14), Inches(1.83), Inches(0.25))
+        tf_site = tb_site.text_frame
+        psite = tf_site.paragraphs[0]
+        psite.alignment = PP_ALIGN.RIGHT
+        rsite = psite.add_run()
+        rsite.text = "www.star.mg"
+        rsite.font.name = "Poppins"
+        rsite.font.size = Pt(8)
+        rsite.font.color.rgb = C_MUTED
+
+        tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.36), Inches(12.3), Inches(0.42))
         tf = tb.text_frame
         tf.word_wrap = True
         p0 = tf.paragraphs[0]
         r0 = p0.add_run()
         r0.text = title_txt
-        r0.font.name = "Calibri"
-        r0.font.size = Pt(21)
+        r0.font.name = "Poppins"
+        r0.font.size = Pt(20)
         r0.font.bold = True
-        r0.font.color.rgb = C_WHITE
+        r0.font.color.rgb = C_TEAL
 
-        tb2 = slide.shapes.add_textbox(Inches(0.5), Inches(0.56), Inches(11.4), Inches(0.32))
+        tb2 = slide.shapes.add_textbox(Inches(0.5), Inches(0.76), Inches(12.3), Inches(0.30))
         tf2 = tb2.text_frame
         tf2.word_wrap = True
         p1 = tf2.paragraphs[0]
         r1 = p1.add_run()
         r1.text = subtitle_txt
-        r1.font.name = "Calibri"
-        r1.font.size = Pt(10.5)
-        r1.font.color.rgb = C_SUB_HDR
+        r1.font.name = "Poppins"
+        r1.font.size = Pt(10)
+        r1.font.color.rgb = C_MUTED
 
-        pg = slide.shapes.add_textbox(Inches(12.2), Inches(0.28), Inches(0.8), Inches(0.4))
-        pg_tf = pg.text_frame
+        # Pied de page style STAR : trait rouge à gauche + cartouche rouge numéro de page à droite
+        f_line = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.5), Inches(7.24), Inches(1.1), Inches(0.02))
+        f_line.fill.solid()
+        f_line.fill.fore_color.rgb = C_TEAL
+        f_line.line.fill.background()
+        f_line.shadow.inherit = False
+
+        f_box = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(11.85), Inches(7.14), Inches(1.483), Inches(0.36))
+        f_box.fill.solid()
+        f_box.fill.fore_color.rgb = C_TEAL
+        f_box.line.fill.background()
+        f_box.shadow.inherit = False
+        pg_tf = f_box.text_frame
         pg_p = pg_tf.paragraphs[0]
-        pg_p.alignment = PP_ALIGN.RIGHT
+        pg_p.alignment = PP_ALIGN.CENTER
         pg_r = pg_p.add_run()
-        pg_r.text = f"{page_num}/12"
-        pg_r.font.name = "Calibri"
-        pg_r.font.size = Pt(10.5)
-        pg_r.font.color.rgb = C_SUB_HDR
+        pg_r.text = f"{page_num}"
+        pg_r.font.name = "Poppins"
+        pg_r.font.size = Pt(10)
+        pg_r.font.bold = True
+        pg_r.font.color.rgb = C_WHITE
 
     def _add_kpi_card(slide, left, top, width, height, label, value, delta_txt="", accent_color=C_TEAL):
         card = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(left), Inches(top), Inches(width), Inches(height))
@@ -2158,7 +2185,7 @@ def build_sop_pptx_report(
         p_lbl = tf.paragraphs[0]
         r_lbl = p_lbl.add_run()
         r_lbl.text = label.upper()
-        r_lbl.font.name = "Calibri"
+        r_lbl.font.name = "Poppins"
         r_lbl.font.size = Pt(8.5)
         r_lbl.font.bold = True
         r_lbl.font.color.rgb = C_MUTED
@@ -2167,7 +2194,7 @@ def build_sop_pptx_report(
         p_val.space_before = Pt(5)
         r_val = p_val.add_run()
         r_val.text = value
-        r_val.font.name = "Calibri"
+        r_val.font.name = "Poppins"
         r_val.font.size = Pt(20)
         r_val.font.bold = True
         r_val.font.color.rgb = C_TEXT
@@ -2177,7 +2204,7 @@ def build_sop_pptx_report(
             p_d.space_before = Pt(4)
             r_d = p_d.add_run()
             r_d.text = delta_txt
-            r_d.font.name = "Calibri"
+            r_d.font.name = "Poppins"
             r_d.font.size = Pt(9.5)
             r_d.font.color.rgb = accent_color
 
@@ -2195,7 +2222,7 @@ def build_sop_pptx_report(
         p0 = tf.paragraphs[0]
         r0 = p0.add_run()
         r0.text = title
-        r0.font.name = "Calibri"
+        r0.font.name = "Poppins"
         r0.font.size = Pt(11.5)
         r0.font.bold = True
         r0.font.color.rgb = C_DARK
@@ -2205,7 +2232,7 @@ def build_sop_pptx_report(
             pb.space_before = Pt(5)
             rb = pb.add_run()
             rb.text = f"• {b}"
-            rb.font.name = "Calibri"
+            rb.font.name = "Poppins"
             rb.font.size = Pt(10)
             rb.font.color.rgb = C_TEXT
 
@@ -2228,7 +2255,7 @@ def build_sop_pptx_report(
             p.alignment = PP_ALIGN.RIGHT if j in right_align_cols else PP_ALIGN.LEFT
             r = p.add_run()
             r.text = str(h)
-            r.font.name = "Calibri"
+            r.font.name = "Poppins"
             r.font.size = Pt(font_size)
             r.font.bold = True
             r.font.color.rgb = C_WHITE
@@ -2241,7 +2268,7 @@ def build_sop_pptx_report(
                 p = cell.text_frame.paragraphs[0]
                 r = p.add_run()
                 r.text = "Aucune donnée" if j == 0 else "-"
-                r.font.name = "Calibri"
+                r.font.name = "Poppins"
                 r.font.size = Pt(font_size)
                 r.font.color.rgb = C_MUTED
             return table_shape
@@ -2261,7 +2288,7 @@ def build_sop_pptx_report(
                 r = p.add_run()
                 s_val = str(val)
                 r.text = s_val
-                r.font.name = "Calibri"
+                r.font.name = "Poppins"
                 r.font.size = Pt(font_size)
                 if j in right_align_cols and s_val.startswith("+") and "%" in s_val:
                     r.font.color.rgb = C_POS
@@ -2289,61 +2316,90 @@ def build_sop_pptx_report(
     mkt_rate_pct = float(market_growth_info.get("applied_rate", 0.0)) * 100.0
 
     # --------------------------------------------------------------------------
-    # SLIDE 1 : COUVERTURE
+    # SLIDE 1 : COUVERTURE (Style STAR : Gauche Blanche / Droite Rouge #CE2424)
     # --------------------------------------------------------------------------
     s1 = prs.slides.add_slide(blank_layout)
     s1.background.fill.solid()
-    s1.background.fill.fore_color.rgb = C_DARK
+    s1.background.fill.fore_color.rgb = C_WHITE
 
-    tb_k = s1.shapes.add_textbox(Inches(0.9), Inches(1.35), Inches(10.5), Inches(0.4))
-    tf_k = tb_k.text_frame
-    pk = tf_k.paragraphs[0]
-    rk = pk.add_run()
-    rk.text = "COMITÉ S&OP  —  MADAGASCAR"
-    rk.font.name = "Calibri"
-    rk.font.size = Pt(12)
-    rk.font.bold = True
-    rk.font.color.rgb = C_SUB_HDR
+    right_panel = s1.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(6.666), Inches(0), Inches(6.667), Inches(7.5))
+    right_panel.fill.solid()
+    right_panel.fill.fore_color.rgb = C_TEAL
+    right_panel.line.fill.background()
+    right_panel.shadow.inherit = False
 
-    tb_t = s1.shapes.add_textbox(Inches(0.9), Inches(1.95), Inches(11.0), Inches(1.8))
-    tf_t = tb_t.text_frame
-    tf_t.word_wrap = True
-    pt = tf_t.paragraphs[0]
-    rt = pt.add_run()
-    rt.text = "Reporting S&OP\nPrévisions des Ventes 2027"
-    rt.font.name = "Calibri"
-    rt.font.size = Pt(40)
-    rt.font.bold = True
-    rt.font.color.rgb = C_WHITE
+    tb_left = s1.shapes.add_textbox(Inches(0.75), Inches(2.5), Inches(5.4), Inches(2.2))
+    tf_left = tb_left.text_frame
+    tf_left.word_wrap = True
+    pl1 = tf_left.paragraphs[0]
+    rl1 = pl1.add_run()
+    rl1.text = "STAR MADAGASCAR"
+    rl1.font.name = "Poppins"
+    rl1.font.size = Pt(28)
+    rl1.font.bold = True
+    rl1.font.color.rgb = C_TEAL
 
-    tb_s = s1.shapes.add_textbox(Inches(0.9), Inches(3.95), Inches(10.6), Inches(1.1))
-    tf_s = tb_s.text_frame
-    tf_s.word_wrap = True
-    ps = tf_s.paragraphs[0]
-    rs = ps.add_run()
-    rs.text = "Points clés, pertes en ruptures, analyse Momentum Top / Flop, poids territorial & contraintes opérationnelles (Méthodologie SARR)"
-    rs.font.name = "Calibri"
-    rs.font.size = Pt(14.5)
-    rs.font.color.rgb = C_SUB_HDR
+    pl2 = tf_left.add_paragraph()
+    pl2.space_before = Pt(8)
+    rl2 = pl2.add_run()
+    rl2.text = "FIÈREMENT MALAGASY\nDEPUIS 1953"
+    rl2.font.name = "Poppins"
+    rl2.font.size = Pt(15)
+    rl2.font.color.rgb = C_DARK
+
+    l_line = s1.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.75), Inches(4.85), Inches(1.25), Inches(0.04))
+    l_line.fill.solid()
+    l_line.fill.fore_color.rgb = C_TEAL
+    l_line.line.fill.background()
+    l_line.shadow.inherit = False
 
     filter_parts = []
     if active_filters:
         for k_f, v_f in active_filters.items():
             if v_f:
                 filter_parts.append(f"{k_f}: {', '.join(map(str, v_f[:3]))}{'…' if len(v_f) > 3 else ''}")
-    scope_txt = f"Périmètre : {nb_skus} SKU actifs  |  {nb_ags} agences  |  Généré le {datetime.date.today().strftime('%d/%m/%Y')}"
+    scope_txt = f"Périmètre : {nb_skus} SKU actifs  |  {nb_ags} agences\nÉdition du {datetime.date.today().strftime('%d/%m/%Y')}"
     if filter_parts:
-        scope_txt += f"\nFiltres actifs : {'  •  '.join(filter_parts)}"
+        scope_txt += f"\nFiltres : {'  •  '.join(filter_parts)}"
 
-    tb_m = s1.shapes.add_textbox(Inches(0.9), Inches(5.8), Inches(10.8), Inches(0.9))
+    tb_m = s1.shapes.add_textbox(Inches(0.75), Inches(5.85), Inches(5.5), Inches(1.1))
     tf_m = tb_m.text_frame
     tf_m.word_wrap = True
     pm = tf_m.paragraphs[0]
     rm = pm.add_run()
     rm.text = scope_txt
-    rm.font.name = "Calibri"
-    rm.font.size = Pt(11)
-    rm.font.color.rgb = C_SUB_HDR
+    rm.font.name = "Poppins"
+    rm.font.size = Pt(9.5)
+    rm.font.color.rgb = C_MUTED
+
+    tb_t = s1.shapes.add_textbox(Inches(7.2), Inches(2.3), Inches(5.5), Inches(2.2))
+    tf_t = tb_t.text_frame
+    tf_t.word_wrap = True
+    pt = tf_t.paragraphs[0]
+    rt = pt.add_run()
+    rt.text = "DIRECTION\nCOMMERCIALE"
+    rt.font.name = "Poppins"
+    rt.font.size = Pt(34)
+    rt.font.bold = True
+    rt.font.color.rgb = C_WHITE
+
+    ps = tf_t.add_paragraph()
+    ps.space_before = Pt(14)
+    rs = ps.add_run()
+    rs.text = "Reporting S&OP — Prévisions des Ventes 2027"
+    rs.font.name = "Poppins"
+    rs.font.size = Pt(15)
+    rs.font.color.rgb = C_WHITE
+
+    tb_dt = s1.shapes.add_textbox(Inches(11.0), Inches(7.05), Inches(2.1), Inches(0.35))
+    tf_dt = tb_dt.text_frame
+    pdt = tf_dt.paragraphs[0]
+    pdt.alignment = PP_ALIGN.RIGHT
+    rdt = pdt.add_run()
+    rdt.text = datetime.date.today().strftime("%B %Y")
+    rdt.font.name = "Poppins"
+    rdt.font.size = Pt(9)
+    rdt.font.color.rgb = C_WHITE
 
 
 
@@ -2959,24 +3015,24 @@ def build_sop_pptx_report(
                     (48.45, -13.68), (48.85, -13.10), (49.05, -12.40), (49.28, -11.95),
                 ]
                 fig_mp, ax_mp = plt.subplots(figsize=(6.8, 6.1), dpi=240)
-                fig_mp.patch.set_facecolor("#051F20")
-                ax_mp.set_facecolor("#051F20")
-                ax_mp.add_patch(Polygon(mdg_poly, closed=True, facecolor="#0E3833", edgecolor="#6EE7B7", linewidth=1.3, zorder=1))
+                fig_mp.patch.set_facecolor("#FFFFFF")
+                ax_mp.set_facecolor("#FFFFFF")
+                ax_mp.add_patch(Polygon(mdg_poly, closed=True, facecolor="#F4F4F4", edgecolor="#6B6B6B", linewidth=1.2, zorder=1))
 
                 max_v = max(float(df_map_ok["Prev_2027_Contrainte_hl"].max()), 1.0)
                 sz = 55.0 + 480.0 * (np.maximum(df_map_ok["Prev_2027_Contrainte_hl"], 0.0) / max_v)
                 mom_vals = df_map_ok["Momentum_%"].fillna(0.0).to_numpy(dtype=float)
-                cmap = LinearSegmentedColormap.from_list("sop_mom", ["#FB7185", "#FBBF24", "#6EE7B7", "#BEF264"])
+                cmap = LinearSegmentedColormap.from_list("sop_mom", ["#CE2424", "#F59E0B", "#00B050"])
                 abs_m = max(5.0, float(np.nanmax(np.abs(mom_vals))))
                 sc = ax_mp.scatter(
                     df_map_ok["lon"], df_map_ok["lat"],
                     s=sz, c=mom_vals, cmap=cmap, vmin=-abs_m, vmax=abs_m,
-                    edgecolors="#051F20", linewidths=1.1, alpha=0.94, zorder=3,
+                    edgecolors="#262626", linewidths=0.9, alpha=0.92, zorder=3,
                 )
                 cbar = fig_mp.colorbar(sc, ax=ax_mp, fraction=0.036, pad=0.02, shrink=0.58)
-                cbar.set_label("Momentum (%)", color="#E6F2EC", fontsize=8.5)
-                cbar.ax.yaxis.set_tick_params(color="#E6F2EC", labelsize=7.5)
-                plt.setp(cbar.ax.get_yticklabels(), color="#E6F2EC")
+                cbar.set_label("Momentum (%)", color="#262626", fontsize=8.5)
+                cbar.ax.yaxis.set_tick_params(color="#262626", labelsize=7.5)
+                plt.setp(cbar.ax.get_yticklabels(), color="#262626")
 
                 # Offsets dédiés par ville pour des étiquettes aérées sans chevauchement
                 city_offsets = {
@@ -3006,11 +3062,11 @@ def build_sop_pptx_report(
                         xytext=(dx, dy),
                         textcoords="offset points",
                         fontsize=7.3,
-                        color="#FFFFFF",
+                        color="#262626",
                         fontweight="bold",
                         ha=ha,
                         va="center",
-                        arrowprops=dict(arrowstyle="-", color="#8EB69B", lw=0.65, shrinkA=0, shrinkB=3),
+                        arrowprops=dict(arrowstyle="-", color="#6B6B6B", lw=0.65, shrinkA=0, shrinkB=3),
                         zorder=4,
                     )
 
@@ -3020,7 +3076,7 @@ def build_sop_pptx_report(
                 ax_mp.axis("off")
 
                 img_buf = io.BytesIO()
-                fig_mp.savefig(img_buf, format="png", dpi=240, bbox_inches="tight", facecolor="#051F20")
+                fig_mp.savefig(img_buf, format="png", dpi=240, bbox_inches="tight", facecolor="#FFFFFF")
                 plt.close(fig_mp)
                 img_buf.seek(0)
                 s_map.shapes.add_picture(img_buf, Inches(0.45), Inches(1.20), height=Inches(6.0))
