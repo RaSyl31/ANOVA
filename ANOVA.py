@@ -9,7 +9,6 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-from chatbot_sop_cloud import render_chatbot
 
 st.set_page_config(
     page_title="S&OP Boissons — Analyse SARR SKU × Agence",
@@ -33,7 +32,7 @@ st.markdown(
             --text-soft: #E6F2EC;
             --text-dark: #000000;
             --text-dark-muted: #000000;
-            --accent-mint: #6EE7B7;
+            --accent-mint: #6EE7B7;s
             --accent-lime: #BEF264;
             --accent-teal: #14B8A6;
         }
@@ -796,6 +795,8 @@ def calibrate_q1_2027_targets(
     only_active_scope: bool = True,
     filter_active_2027: bool = True,
     custom_products: list[dict] | None = None,
+    W_mat_override: np.ndarray | None = None,
+    week_labels_override: list[str] | None = None,
 ) -> pd.DataFrame:
     if df_in.empty or not targets:
         return df_in
@@ -842,7 +843,10 @@ def calibrate_q1_2027_targets(
         np.nan,
     )
 
-    week_labels, W_mat, _ = build_2027_worked_days_weights(holidays_iso)
+    if W_mat_override is not None and week_labels_override is not None:
+        week_labels, W_mat = week_labels_override, W_mat_override
+    else:
+        week_labels, W_mat, _ = build_2027_worked_days_weights(holidays_iso)
     if len(prev_cols) == 12 and len(net_cols) == 12:
         pred_nc_m = df_out[prev_cols].to_numpy(dtype=float)
         pred_net_m = df_out[net_cols].to_numpy(dtype=float)
@@ -916,12 +920,109 @@ def parse_holidays_text(raw_text: str) -> tuple[str, ...]:
     return tuple(sorted(set(valid)))
 
 
-def build_2027_worked_days_weights(holidays_iso: tuple[str, ...]):
+DEFAULT_DOW_WEIGHTS_2026 = {
+    0: 1.235,  # Lundi (~20.5%)
+    1: 1.105,  # Mardi (~18.3%)
+    2: 0.985,  # Mercredi (~16.3%)
+    3: 0.972,  # Jeudi (~16.1%)
+    4: 0.910,  # Vendredi (~15.1%)
+    5: 0.793,  # Samedi (~13.1%)
+    6: 0.0,    # Dimanche
+}
+DEFAULT_INTRA_MONTH_WEIGHTS_2026 = {
+    0: 1.031,  # J01-07 (Début de mois)
+    1: 0.900,  # J08-15 (Creux mi-mois)
+    2: 0.987,  # J16-23 (Reprise)
+    3: 1.082,  # J24-31 (Pic fin de mois)
+}
+
+
+def _intra_month_bucket(day_num: int) -> int:
+    if day_num <= 7:
+        return 0
+    if day_num <= 15:
+        return 1
+    if day_num <= 23:
+        return 2
+    return 3
+
+
+def extract_2026_weekly_profiles(df_2026_raw: pd.DataFrame | None) -> dict:
     """
-    Répartit chaque mois 2027 sur les semaines 2027 au prorata des jours travaillés :
-    Lundi -> Samedi (weekday < 6), hors jours fériés.
+    Extrait le profil réel jour-de-semaine (Lun->Sam) et intra-mois (J01-07..J24-31)
+    depuis le fichier journalier 2026 (colonne 'Jour'), sinon utilise le profil empirique 2026.
+    """
+    dow_w = dict(DEFAULT_DOW_WEIGHTS_2026)
+    intra_w = dict(DEFAULT_INTRA_MONTH_WEIGHTS_2026)
+    source = "Profil empirique STAR 2026 (Lun→Sam × Intra-mois)"
+
+    if df_2026_raw is not None and not df_2026_raw.empty and "Jour" in df_2026_raw.columns:
+        df_tmp = df_2026_raw.copy()
+        df_tmp.columns = df_tmp.columns.astype(str).str.strip()
+        ag_col = "nom agence" if "nom agence" in df_tmp.columns else "Agence"
+        if ag_col in df_tmp.columns:
+            tot_rows = df_tmp[df_tmp[ag_col].astype(str).str.strip() == "Total"].copy()
+            if tot_rows.empty:
+                art_col = "Article" if "Article" in df_tmp.columns else "Produit"
+                mask = (df_tmp[ag_col].astype(str).str.strip() != "Total") & df_tmp["Jour"].notna()
+                if art_col in df_tmp.columns:
+                    mask &= (df_tmp[art_col].astype(str).str.strip() != "Total") & df_tmp[art_col].notna()
+                sub = df_tmp[mask].copy()
+                sub["Jour"] = pd.to_datetime(sub["Jour"], errors="coerce")
+                sub = sub[sub["Jour"].notna()]
+                val_col = "Vtes A hecto" if "Vtes A hecto" in sub.columns else ("PV sem" if "PV sem" in sub.columns else None)
+                if val_col and not sub.empty:
+                    sub[val_col] = pd.to_numeric(sub[val_col], errors="coerce").fillna(0.0)
+                    tot_rows = sub.groupby("Jour", as_index=False)[val_col].sum()
+            else:
+                tot_rows["Jour"] = pd.to_datetime(tot_rows["Jour"], errors="coerce")
+                tot_rows = tot_rows[tot_rows["Jour"].notna()]
+
+            val_col = "Vtes A hecto" if "Vtes A hecto" in tot_rows.columns else ("PV sem" if "PV sem" in tot_rows.columns else None)
+            if val_col and len(tot_rows) >= 30:
+                tot_rows[val_col] = pd.to_numeric(tot_rows[val_col], errors="coerce").fillna(0.0)
+                tot_rows["dow"] = tot_rows["Jour"].dt.dayofweek
+                tot_rows["bucket"] = tot_rows["Jour"].dt.day.map(_intra_month_bucket)
+                wk = tot_rows[(tot_rows["dow"] < 6) & (tot_rows[val_col] > 0)]
+                if len(wk) >= 24:
+                    d_means = wk.groupby("dow")[val_col].mean()
+                    if len(d_means) == 6 and float(d_means.mean()) > 0:
+                        norm_d = d_means / float(d_means.mean())
+                        dow_w = {int(k): float(v) for k, v in norm_d.items()}
+                        dow_w[6] = 0.0
+                    b_means = wk.groupby("bucket")[val_col].mean()
+                    if len(b_means) == 4 and float(b_means.mean()) > 0:
+                        norm_b = b_means / float(b_means.mean())
+                        intra_w = {int(k): float(v) for k, v in norm_b.items()}
+                    source = "Calibré dynamiquement sur le fichier journalier 2026"
+
+    return {
+        "dow_weights": dow_w,
+        "intra_month_weights": intra_w,
+        "source": source,
+    }
+
+
+def build_2027_worked_days_weights(
+    holidays_iso: tuple[str, ...],
+    dow_weights: dict[int, float] | None = None,
+    intra_month_weights: dict[int, float] | None = None,
+    apply_preholiday_boost: bool = True,
+):
+    """
+    Répartit chaque mois 2027 sur les semaines 2027 (S00→S52) selon :
+    - les jours travaillés Lun→Sam hors jours fériés (Dimanche = 0)
+    - le profil réel 2026 par jour de semaine (Lun→Sam)
+    - le profil intra-mois 2026 (J01-07, J08-15, J16-23, J24-31)
+    - l'effet pré-fêtes mobiles (Pâques 2027 = 28 mars en S12 ; Fête Nationale 26 juin en S25)
+    Normalisé mois par mois pour conserver 100 % des volumes mensuels et annuels.
     """
     holidays_set = {datetime.date.fromisoformat(s) for s in holidays_iso}
+    d_w = dow_weights if dow_weights is not None else DEFAULT_DOW_WEIGHTS_2026
+    b_w = intra_month_weights if intra_month_weights is not None else DEFAULT_INTRA_MONTH_WEIGHTS_2026
+    easter_2027 = compute_easter_date(2027)
+    nat_2027 = datetime.date(2027, 6, 26)
+
     rows = []
     dt = datetime.date(2027, 1, 1)
     while dt <= datetime.date(2027, 12, 31):
@@ -934,6 +1035,18 @@ def build_2027_worked_days_weights(holidays_iso: tuple[str, ...]):
             week_label = f"S{iso_w:02d}-2027"
         is_worked = 1 if (dt.weekday() < 6 and dt not in holidays_set) else 0
         is_holiday = 1 if (dt.weekday() < 6 and dt in holidays_set) else 0
+
+        if is_worked:
+            boost = 1.0
+            if apply_preholiday_boost:
+                if 1 <= (easter_2027 - dt).days <= 6:
+                    boost = 1.25
+                elif 1 <= (nat_2027 - dt).days <= 6:
+                    boost = 1.20
+            day_score = float(d_w.get(dt.weekday(), 1.0)) * float(b_w.get(_intra_month_bucket(dt.day), 1.0)) * boost
+        else:
+            day_score = 0.0
+
         rows.append({
             "date": dt,
             "month": dt.month,
@@ -941,14 +1054,15 @@ def build_2027_worked_days_weights(holidays_iso: tuple[str, ...]):
             "week_label": week_label,
             "is_worked": is_worked,
             "is_holiday": is_holiday,
+            "day_score": day_score,
         })
         dt += datetime.timedelta(days=1)
 
     cal = pd.DataFrame(rows)
-    wm = cal.groupby(["week_order", "week_label", "month"], as_index=False)["is_worked"].sum()
-    m_tot = cal.groupby("month", as_index=False)["is_worked"].sum().rename(columns={"is_worked": "month_worked"})
+    wm = cal.groupby(["week_order", "week_label", "month"], as_index=False)[["is_worked", "day_score"]].sum()
+    m_tot = cal.groupby("month", as_index=False)["day_score"].sum().rename(columns={"day_score": "month_score"})
     wm = wm.merge(m_tot, on="month")
-    wm["weight"] = np.where(wm["month_worked"] > 0, wm["is_worked"] / wm["month_worked"], 0.0)
+    wm["weight"] = np.where(wm["month_score"] > 0, wm["day_score"] / wm["month_score"], 0.0)
 
     week_meta = (
         cal.groupby(["week_order", "week_label"], as_index=False)
@@ -957,8 +1071,14 @@ def build_2027_worked_days_weights(holidays_iso: tuple[str, ...]):
             Fin=("date", "max"),
             Jours_Travailles=("is_worked", "sum"),
             Jours_Feries=("is_holiday", "sum"),
+            Charge_Ponderee=("day_score", "sum"),
         )
         .sort_values("week_order")
+    )
+    week_meta["Indice_Charge"] = np.where(
+        week_meta["Jours_Travailles"] > 0,
+        (week_meta["Charge_Ponderee"] / week_meta["Jours_Travailles"]).round(3),
+        0.0,
     )
 
     week_labels = week_meta["week_label"].tolist()
@@ -966,6 +1086,7 @@ def build_2027_worked_days_weights(holidays_iso: tuple[str, ...]):
     pivot_w = pivot_w.reindex(index=range(1, 13), columns=week_labels, fill_value=0.0)
     W_mat = pivot_w.to_numpy(dtype=float)
 
+    week_meta.attrs["W_mat"] = W_mat
     return week_labels, W_mat, week_meta
 
 
@@ -1932,8 +2053,15 @@ def load_and_prepare_data(
         df_res[f"Rup_2027_{m_lbl}"] = pred_2027_rup_m[:, i] if not df_res.empty else 0.0
         df_res[f"Net_2027_{m_lbl}"] = pred_2027_net_m[:, i] if not df_res.empty else 0.0
 
-    # --- I. Répartition hebdomadaire 2027 (Jours travaillés Lun->Sam hors fériés) ---
-    week_labels, W_mat, week_meta = build_2027_worked_days_weights(holidays_2027_iso)
+    # --- I. Répartition hebdomadaire 2027 (Calibrée 2026 : Jour semaine × Intra-mois × Pré-fêtes) ---
+    weekly_prof = extract_2026_weekly_profiles(df35)
+    week_labels, W_mat, week_meta = build_2027_worked_days_weights(
+        holidays_2027_iso,
+        dow_weights=weekly_prof["dow_weights"],
+        intra_month_weights=weekly_prof["intra_month_weights"],
+        apply_preholiday_boost=True,
+    )
+    week_meta.attrs["profile_info"] = weekly_prof
     pred_2027_nc_w = pred_2027_nc_m @ W_mat if not df_res.empty else np.empty((0, len(week_labels)))
     pred_2027_rup_w = pred_2027_rup_m @ W_mat if not df_res.empty else np.empty((0, len(week_labels)))
     pred_2027_net_w = pred_2027_net_m @ W_mat if not df_res.empty else np.empty((0, len(week_labels)))
@@ -3319,7 +3447,7 @@ _render_dynamic_bg(st.session_state.get("filter_segment_top", []))
 st.markdown(
     """
     <div class="sop-hero">
-        <div class="sop-eyebrow">●  Département performance commercial  ● </div>
+        <div class="sop-eyebrow">● Outil S&OP</div>
         <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
         <p class="sop-hero-sub">
             Méthodologie SARR (Seasonally Adjusted Run Rate)
@@ -3503,6 +3631,8 @@ if calibrate_q1_2027:
         only_active_scope=only_active,
         filter_active_2027=filter_active_2027_list,
         custom_products=st.session_state["custom_new_products_2027"],
+        W_mat_override=week_meta_2027.attrs.get("W_mat"),
+        week_labels_override=week_labels_2027,
     )
 
 df_res_before_constraints = df_res.copy()
@@ -3633,7 +3763,7 @@ with col_ppt_dl:
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5, tab_chat = st.tabs([
+tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5 = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "📈 Momentum",
@@ -3641,7 +3771,6 @@ tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5, tab_chat = st.tabs(
     "⚠️ Contraintes 2027 (Hors ruptures)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "🗺️ Carte Madagascar (Agences)",
-    "💬 Chargé S&OP",
 ])
 
 with tab1:
@@ -4325,7 +4454,7 @@ with tab3:
                 barmode="stack",
                 height=440,
                 margin=dict(t=80, b=65, l=65, r=25),
-                title="Répartition hebdomadaire 2027 (prorata jours travaillés Lun→Sam hors fériés) vs Réalisé 2026",
+                title="Répartition hebdomadaire 2027 (calibrée 2026 : jour semaine × intra-mois × pré-fêtes) vs Réalisé 2026",
                 xaxis=dict(title="Semaine 2027", tickangle=-45),
                 yaxis=dict(
                     title="Volume (hl)",
@@ -4337,6 +4466,18 @@ with tab3:
             )
             fig_2027_w = style_plotly_readable(fig_2027_w)
             st.plotly_chart(fig_2027_w, use_container_width=True)
+            prof_info = week_meta_2027.attrs.get("profile_info")
+            if prof_info:
+                dw = prof_info["dow_weights"]
+                iw = prof_info["intra_month_weights"]
+                with st.expander(f"📐 Paramètres de répartition hebdomadaire 2027 ({prof_info['source']})", expanded=False):
+                    st.caption(
+                        f"**Profil Jour (base 1.00)** : Lun `{dw.get(0, 1):.2f}` · Mar `{dw.get(1, 1):.2f}` · "
+                        f"Mer `{dw.get(2, 1):.2f}` · Jeu `{dw.get(3, 1):.2f}` · Ven `{dw.get(4, 1):.2f}` · Sam `{dw.get(5, 1):.2f}` | "
+                        f"**Intra-Mois** : J01–07 `{iw.get(0, 1):.2f}` · J08–15 `{iw.get(1, 1):.2f}` · "
+                        f"J16–23 `{iw.get(2, 1):.2f}` · J24–31 `{iw.get(3, 1):.2f}` | "
+                        f"**Pics pré-fêtes 2027** : S12 (Pâques 28 mars, ×1.25) · S25 (Fête Nationale 26 juin, ×1.20)."
+                    )
 
         active_w_cols = w_net_cols if simuler_rup_2027 else w_nc_cols
         rename_w_2027 = {col: w for col, w in zip(active_w_cols, week_labels_2027)}
@@ -5137,6 +5278,3 @@ with tab_momentum:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_momentum_xlsx",
         )
-
-with tab_chat:
-    render_chatbot(df_view)
