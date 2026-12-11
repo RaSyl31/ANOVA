@@ -2107,7 +2107,7 @@ def build_sop_pptx_report(
         pg_p = pg_tf.paragraphs[0]
         pg_p.alignment = PP_ALIGN.RIGHT
         pg_r = pg_p.add_run()
-        pg_r.text = f"{page_num}/9"
+        pg_r.text = f"{page_num}/11"
         pg_r.font.name = "Calibri"
         pg_r.font.size = Pt(11)
         pg_r.font.bold = True
@@ -2329,12 +2329,7 @@ def build_sop_pptx_report(
     rm.font.size = Pt(11)
     rm.font.color.rgb = C_LIME
 
-    logo_p = Path(__file__).resolve().parent / "FOSA.jpg"
-    if logo_p.exists():
-        try:
-            s1.shapes.add_picture(str(logo_p), Inches(10.0), Inches(2.0), width=Inches(2.6))
-        except Exception:
-            pass
+
 
     # --------------------------------------------------------------------------
     # SLIDE 2 : L'ESSENTIEL EN UN COUP D'ŒIL
@@ -2586,15 +2581,76 @@ def build_sop_pptx_report(
         df_mom_pairs_valid = df_mom_scope[
             df_mom_scope["Momentum_%"].notna() & (df_mom_scope["Real_2026_hl"] >= 200.0) & (df_mom_scope["SARR_Base_8M_hl_m"] >= 20.0)
         ].copy()
+        df_mom_pairs_valid["Delta_hl_m"] = (
+            df_mom_pairs_valid["SARR_Recent_3M_hl_m"] - df_mom_pairs_valid["SARR_Base_8M_hl_m"]
+        )
     else:
         df_mom_valid = pd.DataFrame()
         df_mom_pairs_valid = pd.DataFrame()
 
     # --------------------------------------------------------------------------
-    # SLIDE 5 : MOMENTUM DÉTAILLÉ — TOP ACCÉLÉRATIONS
+    # SLIDE 5 : MOMENTUM DÉTAILLÉ — TOP ACCÉLÉRATIONS (VOLUME)
+    # --------------------------------------------------------------------------
+    s5_vol = prs.slides.add_slide(blank_layout)
+    _add_header(s5_vol, "Momentum Détaillé — TOP Gains en Volume (hl/mois)", "Top 10 SKU (≥ 500 hl) & couples SKU × Agence classés par gain mensuel Sep–Nov vs Jan–Août", 5)
+
+    if not df_mom_valid.empty:
+        top_up_vol = df_mom_valid.nlargest(10, "Delta_hl_m").copy()
+        top_vol_rows = [
+            [
+                str(r["Article"])[:32],
+                _fmt_n(r["Real_2026_hl"]),
+                _fmt_n(r["SARR_Base_8M_hl_m"]),
+                _fmt_n(r["SARR_Recent_3M_hl_m"]),
+                _fmt_n(r["Delta_hl_m"], signed=True),
+                f"{r['Momentum_%']:+.1f}%",
+            ]
+            for _, r in top_up_vol.iterrows()
+        ]
+        _style_table(
+            s5_vol, 0.5, 1.3, 7.65, 5.7,
+            ["Top 10 SKU (Gain Volume)", "Réal. 26", "Base 8M", "Récent 3M", "Gain hl/m", "Momentum"],
+            top_vol_rows,
+            col_widths=[2.95, 0.95, 0.9, 0.95, 0.95, 0.95],
+            font_size=8.6,
+            right_align_cols={1, 2, 3, 4, 5},
+        )
+
+        top_pairs_up_vol = df_mom_pairs_valid.nlargest(6, "Delta_hl_m") if not df_mom_pairs_valid.empty else pd.DataFrame()
+        pair_up_vol_rows = [
+            [
+                str(r["nom agence"]).replace("Agence ", "")[:14],
+                str(r["Article"])[:22],
+                _fmt_n(r["Delta_hl_m"], signed=True),
+            ]
+            for _, r in top_pairs_up_vol.iterrows()
+        ]
+        _style_table(
+            s5_vol, 8.35, 1.3, 4.48, 3.2,
+            ["Top Agence", "SKU", "Gain hl/m"],
+            pair_up_vol_rows,
+            col_widths=[1.35, 2.23, 0.90],
+            font_size=8.5,
+            right_align_cols={2},
+        )
+
+        tot_gain_vol10 = float(top_up_vol["Delta_hl_m"].sum())
+        _add_callout_box(
+            s5_vol, 8.35, 4.75, 4.48, 2.25,
+            "Impact Volume des Tops",
+            [
+                f"Les 10 plus gros gains ajoutent {_fmt_n(tot_gain_vol10, signed=True)} hl/m (soit ~{_fmt_n(tot_gain_vol10 * 12, signed=True)} hl/an).",
+                "Prioriser la disponibilité matières & lignes de conditionnement sur ces références à fort tonnage.",
+                "Aligner le transport sur les agences locomotives identifiées.",
+            ],
+            C_POS,
+        )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 6 : MOMENTUM DÉTAILLÉ — TOP ACCÉLÉRATIONS (%)
     # --------------------------------------------------------------------------
     s5 = prs.slides.add_slide(blank_layout)
-    _add_header(s5, "Momentum Détaillé — TOP Accélérations (Relais de Croissance)", "Top 10 SKU (≥ 500 hl) & Top couples SKU × Agence en plus forte dynamique Sep–Nov vs Jan–Août", 5)
+    _add_header(s5, "Momentum Détaillé — TOP Accélérations (Relais de Croissance)", "Top 10 SKU (≥ 500 hl) & Top couples SKU × Agence en plus forte dynamique Sep–Nov vs Jan–Août", 6)
 
     if not df_mom_valid.empty:
         top_up = df_mom_valid.nlargest(10, "Momentum_%").copy()
@@ -2649,10 +2705,68 @@ def build_sop_pptx_report(
         )
 
     # --------------------------------------------------------------------------
-    # SLIDE 6 : MOMENTUM DÉTAILLÉ — FLOP DÉCÉLÉRATIONS
+    # SLIDE 7 : MOMENTUM DÉTAILLÉ — FLOP PERTES EN VOLUME (hl/mois)
+    # --------------------------------------------------------------------------
+    s6_vol = prs.slides.add_slide(blank_layout)
+    _add_header(s6_vol, "Momentum Détaillé — FLOP Pertes en Volume (hl/mois)", "Top 10 SKU (≥ 500 hl) & couples SKU × Agence en plus forte baisse de volume Sep–Nov vs Jan–Août", 7)
+
+    if not df_mom_valid.empty:
+        top_dn_vol = df_mom_valid.nsmallest(10, "Delta_hl_m").copy()
+        dn_vol_rows = [
+            [
+                str(r["Article"])[:30],
+                _fmt_n(r["SARR_Base_8M_hl_m"]),
+                _fmt_n(r["SARR_Recent_3M_hl_m"]),
+                _fmt_n(r["Delta_hl_m"], signed=True),
+                f"{r['Momentum_%']:+.1f}%",
+                f"{r['Tx_Rup_%']:.1f}%",
+            ]
+            for _, r in top_dn_vol.iterrows()
+        ]
+        _style_table(
+            s6_vol, 0.5, 1.3, 7.65, 5.7,
+            ["Flop 10 SKU (Perte Volume)", "Base 8M", "Récent 3M", "Perte hl/m", "Momentum", "Tx Rup.26"],
+            dn_vol_rows,
+            col_widths=[2.85, 0.9, 0.95, 1.0, 0.98, 0.97],
+            font_size=8.6,
+            right_align_cols={1, 2, 3, 4, 5},
+        )
+
+        top_pairs_dn_vol = df_mom_pairs_valid.nsmallest(6, "Delta_hl_m") if not df_mom_pairs_valid.empty else pd.DataFrame()
+        pair_dn_vol_rows = [
+            [
+                str(r["nom agence"]).replace("Agence ", "")[:14],
+                str(r["Article"])[:22],
+                _fmt_n(r["Delta_hl_m"], signed=True),
+            ]
+            for _, r in top_pairs_dn_vol.iterrows()
+        ]
+        _style_table(
+            s6_vol, 8.35, 1.3, 4.48, 3.2,
+            ["Flop Agence", "SKU", "Perte hl/m"],
+            pair_dn_vol_rows,
+            col_widths=[1.35, 2.23, 0.90],
+            font_size=8.5,
+            right_align_cols={2},
+        )
+
+        tot_loss_vol10 = float(top_dn_vol["Delta_hl_m"].sum())
+        _add_callout_box(
+            s6_vol, 8.35, 4.75, 4.48, 2.25,
+            "Impact Volume des Flops",
+            [
+                f"Les 10 plus fortes pertes pèsent {_fmt_n(tot_loss_vol10, signed=True)} hl/m (soit ~{_fmt_n(tot_loss_vol10 * 12, signed=True)} hl/an).",
+                "Priorité absolue : sécuriser ces gros porteurs s'ils présentent un Tx Rup.26 élevé.",
+                "Sur les SKU sans rupture, revoir le mix promo et la couverture terrain.",
+            ],
+            C_NEG,
+        )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 8 : MOMENTUM DÉTAILLÉ — FLOP DÉCÉLÉRATIONS (%)
     # --------------------------------------------------------------------------
     s6 = prs.slides.add_slide(blank_layout)
-    _add_header(s6, "Momentum Détaillé — FLOP Décélérations (Signaux d'Alerte)", "Top 10 SKU (≥ 500 hl) & couples SKU × Agence en plus fort repli Sep–Nov vs Jan–Août", 6)
+    _add_header(s6, "Momentum Détaillé — FLOP Décélérations (en %)", "Top 10 SKU (≥ 500 hl) & couples SKU × Agence en plus fort repli (%) Sep–Nov vs Jan–Août", 8)
 
     if not df_mom_valid.empty:
         top_dn = df_mom_valid.nsmallest(10, "Momentum_%").copy()
@@ -2707,10 +2821,10 @@ def build_sop_pptx_report(
         )
 
     # --------------------------------------------------------------------------
-    # SLIDE 7 : ENJEUX TERRITORIAUX — POIDS & DYNAMIQUE DES AGENCES
+    # SLIDE 9 : ENJEUX TERRITORIAUX — POIDS & DYNAMIQUE DES AGENCES
     # --------------------------------------------------------------------------
     s7 = prs.slides.add_slide(blank_layout)
-    _add_header(s7, "Enjeux Territoriaux : Poids & Dynamique des Agences", "Classement par part dans le volume global 2027 et évolution 2026 → 2027", 7)
+    _add_header(s7, "Enjeux Territoriaux : Poids & Dynamique des Agences", "Classement par part dans le volume global 2027 et évolution 2026 → 2027", 9)
 
     if not df_view.empty:
         df_ag = (
@@ -2771,10 +2885,10 @@ def build_sop_pptx_report(
         )
 
     # --------------------------------------------------------------------------
-    # SLIDE 8 : RISQUES OPÉRATIONNELS 2027 — CONTRAINTES (HORS RUPTURES)
+    # SLIDE 10 : RISQUES OPÉRATIONNELS 2027 — CONTRAINTES (HORS RUPTURES)
     # --------------------------------------------------------------------------
     s8 = prs.slides.add_slide(blank_layout)
-    _add_header(s8, "Risques Opérationnels 2027 : Contraintes (Hors Ruptures)", "Synthèse des contraintes saisies et impact net sur la prévision 2027", 8)
+    _add_header(s8, "Risques Opérationnels 2027 : Contraintes (Hors Ruptures)", "Synthèse des contraintes saisies et impact net sur la prévision 2027", 10)
 
     c_rows_clean = constraints_rows or []
     tot_imp_c = float(df_view["Autre_Contrainte_hl"].sum()) if (not df_view.empty and "Autre_Contrainte_hl" in df_view.columns) else 0.0
@@ -2823,10 +2937,10 @@ def build_sop_pptx_report(
     )
 
     # --------------------------------------------------------------------------
-    # SLIDE 9 : DÉCISIONS & PLAN D'ACTION S&OP
+    # SLIDE 11 : DÉCISIONS & PLAN D'ACTION S&OP
     # --------------------------------------------------------------------------
     s9 = prs.slides.add_slide(blank_layout)
-    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 9)
+    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 11)
 
     _add_callout_box(
         s9, 0.5, 1.4, 6.0, 2.6,
@@ -4684,16 +4798,17 @@ with tab_momentum:
             key="filter_sig_momentum",
         )
         df_mom_tbl = df_mom_scope.copy()
+        df_mom_tbl["Momentum_hl_m"] = df_mom_tbl["SARR_Recent_3M_hl_m"] - df_mom_tbl["SARR_Base_8M_hl_m"]
         if sel_sig_m:
             df_mom_tbl = df_mom_tbl[df_mom_tbl["Signal_Momentum"].isin(sel_sig_m)]
 
         cols_mom_show = [
             "nom agence", "Article", "Format",
-            "SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Momentum_%",
+            "SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Momentum_hl_m", "Momentum_%",
             "Real_2026_hl", "Prev_2027_Contrainte_hl", "Signal_Momentum",
         ]
         df_mom_disp = df_mom_tbl[cols_mom_show].sort_values(
-            "Momentum_%", ascending=False, na_position="last"
+            "Momentum_hl_m", ascending=False, na_position="last"
         )
         render_sop_table(df_mom_disp, max_rows=300)
 
