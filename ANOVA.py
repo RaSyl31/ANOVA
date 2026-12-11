@@ -993,6 +993,40 @@ def classify_format(name: str) -> str:
     return "Autre"
 
 
+def classify_segment_brand(name: str) -> tuple[str, str]:
+    """Retourne (Segment, Marque) à partir du libellé SKU."""
+    clean = re.sub(r"^\s*[0-9A-Za-z]+-\s*", "", str(name)).strip().upper()
+    if clean.startswith("BOOSTER"):
+        return ("Alcomix", "Booster")
+    if clean.startswith("CAPRICE"):
+        return ("BG", "Caprice")
+    if clean.startswith("TONIC"):
+        return ("BG", "Tonic")
+    if clean.startswith("WORLD COLA") or "WOCO" in clean:
+        return ("BG", "World Cola")
+    if clean.startswith("BEAUFORT"):
+        return ("BIERES", "Beaufort")
+    if clean.startswith("FRESH") or clean.startswith("THB FRESH"):
+        return ("BIERES", "FRESH")
+    if clean.startswith("GOLD"):
+        return ("BIERES", "Gold")
+    if clean.startswith("QUEEN"):
+        return ("BIERES", "Queen")
+    if clean.startswith("THB"):
+        return ("BIERES", "THB")
+    if clean.startswith("CRISTALLINE"):
+        return ("EAUX", "Cristalline")
+    if clean.startswith("CRISTAL"):
+        return ("EAUX", "Cristal")
+    if clean.startswith("EAU"):
+        return ("EAUX", "Eau vive")
+    if clean.startswith("FOSA"):
+        return ("Energy", "FOSA")
+    if clean.startswith("XXL"):
+        return ("Energy", "XXL")
+    return ("Autre", "Autre")
+
+
 def clean_weekly_sales_df(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df.columns = df.columns.astype(str).str.strip()
@@ -2048,16 +2082,18 @@ def build_sop_pptx_report(
     C_TEAL = RGBColor(20, 184, 166)
     C_MINT = RGBColor(110, 231, 183)
     C_LIME = RGBColor(190, 242, 100)
-    C_BG = RGBColor(246, 249, 248)
+    C_BG = RGBColor(255, 255, 255)
     C_CARD = RGBColor(255, 255, 255)
-    C_BORDER = RGBColor(203, 213, 225)
+    C_CARD_SOFT = RGBColor(248, 250, 252)
+    C_BORDER = RGBColor(218, 224, 232)
     C_TEXT = RGBColor(15, 23, 42)
-    C_MUTED = RGBColor(71, 85, 105)
+    C_MUTED = RGBColor(100, 116, 139)
+    C_SUB_HDR = RGBColor(203, 213, 225)
     C_POS = RGBColor(5, 150, 105)
     C_NEG = RGBColor(225, 29, 72)
     C_WARN = RGBColor(217, 119, 6)
     C_WHITE = RGBColor(255, 255, 255)
-    C_ZEBRA = RGBColor(241, 245, 249)
+    C_ZEBRA = RGBColor(248, 250, 252)
 
     def _fmt_n(v, dec=0, signed=False):
         if pd.isna(v):
@@ -2071,36 +2107,32 @@ def build_sop_pptx_report(
         fill.solid()
         fill.fore_color.rgb = C_BG
 
-        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(1.02))
+        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.98))
         bar.fill.solid()
         bar.fill.fore_color.rgb = C_DARK
         bar.line.fill.background()
+        bar.shadow.inherit = False
 
-        acc = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(1.02), Inches(13.333), Inches(0.05))
-        acc.fill.solid()
-        acc.fill.fore_color.rgb = C_TEAL
-        acc.line.fill.background()
-
-        tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.14), Inches(11.4), Inches(0.45))
+        tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.14), Inches(11.4), Inches(0.42))
         tf = tb.text_frame
         tf.word_wrap = True
         p0 = tf.paragraphs[0]
         r0 = p0.add_run()
         r0.text = title_txt
         r0.font.name = "Calibri"
-        r0.font.size = Pt(22)
+        r0.font.size = Pt(21)
         r0.font.bold = True
         r0.font.color.rgb = C_WHITE
 
-        tb2 = slide.shapes.add_textbox(Inches(0.5), Inches(0.58), Inches(11.4), Inches(0.35))
+        tb2 = slide.shapes.add_textbox(Inches(0.5), Inches(0.56), Inches(11.4), Inches(0.32))
         tf2 = tb2.text_frame
         tf2.word_wrap = True
         p1 = tf2.paragraphs[0]
         r1 = p1.add_run()
         r1.text = subtitle_txt
         r1.font.name = "Calibri"
-        r1.font.size = Pt(11)
-        r1.font.color.rgb = C_MINT
+        r1.font.size = Pt(10.5)
+        r1.font.color.rgb = C_SUB_HDR
 
         pg = slide.shapes.add_textbox(Inches(12.2), Inches(0.28), Inches(0.8), Inches(0.4))
         pg_tf = pg.text_frame
@@ -2109,23 +2141,18 @@ def build_sop_pptx_report(
         pg_r = pg_p.add_run()
         pg_r.text = f"{page_num}/12"
         pg_r.font.name = "Calibri"
-        pg_r.font.size = Pt(11)
-        pg_r.font.bold = True
-        pg_r.font.color.rgb = C_LIME
+        pg_r.font.size = Pt(10.5)
+        pg_r.font.color.rgb = C_SUB_HDR
 
     def _add_kpi_card(slide, left, top, width, height, label, value, delta_txt="", accent_color=C_TEAL):
-        card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(left), Inches(top), Inches(width), Inches(height))
+        card = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(left), Inches(top), Inches(width), Inches(height))
         card.fill.solid()
-        card.fill.fore_color.rgb = C_CARD
+        card.fill.fore_color.rgb = C_CARD_SOFT
         card.line.color.rgb = C_BORDER
-        card.line.width = Pt(1)
+        card.line.width = Pt(0.75)
+        card.shadow.inherit = False
 
-        stripe = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(left), Inches(top), Inches(width), Inches(0.08))
-        stripe.fill.solid()
-        stripe.fill.fore_color.rgb = accent_color
-        stripe.line.fill.background()
-
-        tb = slide.shapes.add_textbox(Inches(left + 0.14), Inches(top + 0.14), Inches(width - 0.28), Inches(height - 0.22))
+        tb = slide.shapes.add_textbox(Inches(left + 0.16), Inches(top + 0.16), Inches(width - 0.32), Inches(height - 0.28))
         tf = tb.text_frame
         tf.word_wrap = True
         p_lbl = tf.paragraphs[0]
@@ -2137,7 +2164,7 @@ def build_sop_pptx_report(
         r_lbl.font.color.rgb = C_MUTED
 
         p_val = tf.add_paragraph()
-        p_val.space_before = Pt(4)
+        p_val.space_before = Pt(5)
         r_val = p_val.add_run()
         r_val.text = value
         r_val.font.name = "Calibri"
@@ -2147,34 +2174,29 @@ def build_sop_pptx_report(
 
         if delta_txt:
             p_d = tf.add_paragraph()
-            p_d.space_before = Pt(3)
+            p_d.space_before = Pt(4)
             r_d = p_d.add_run()
             r_d.text = delta_txt
             r_d.font.name = "Calibri"
             r_d.font.size = Pt(9.5)
-            r_d.font.bold = True
             r_d.font.color.rgb = accent_color
 
     def _add_callout_box(slide, left, top, width, height, title, bullets, accent_color=C_DARK2):
-        box = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(left), Inches(top), Inches(width), Inches(height))
+        box = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(left), Inches(top), Inches(width), Inches(height))
         box.fill.solid()
-        box.fill.fore_color.rgb = C_CARD
+        box.fill.fore_color.rgb = C_CARD_SOFT
         box.line.color.rgb = C_BORDER
-        box.line.width = Pt(1)
+        box.line.width = Pt(0.75)
+        box.shadow.inherit = False
 
-        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(left), Inches(top), Inches(0.09), Inches(height))
-        bar.fill.solid()
-        bar.fill.fore_color.rgb = accent_color
-        bar.line.fill.background()
-
-        tb = slide.shapes.add_textbox(Inches(left + 0.22), Inches(top + 0.12), Inches(width - 0.34), Inches(height - 0.2))
+        tb = slide.shapes.add_textbox(Inches(left + 0.18), Inches(top + 0.14), Inches(width - 0.36), Inches(height - 0.24))
         tf = tb.text_frame
         tf.word_wrap = True
         p0 = tf.paragraphs[0]
         r0 = p0.add_run()
         r0.text = title
         r0.font.name = "Calibri"
-        r0.font.size = Pt(12)
+        r0.font.size = Pt(11.5)
         r0.font.bold = True
         r0.font.color.rgb = C_DARK
 
@@ -2273,26 +2295,17 @@ def build_sop_pptx_report(
     s1.background.fill.solid()
     s1.background.fill.fore_color.rgb = C_DARK
 
-    deco = s1.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(0.28), Inches(7.5))
-    deco.fill.solid()
-    deco.fill.fore_color.rgb = C_TEAL
-    deco.line.fill.background()
+    tb_k = s1.shapes.add_textbox(Inches(0.9), Inches(1.35), Inches(10.5), Inches(0.4))
+    tf_k = tb_k.text_frame
+    pk = tf_k.paragraphs[0]
+    rk = pk.add_run()
+    rk.text = "COMITÉ S&OP  —  MADAGASCAR"
+    rk.font.name = "Calibri"
+    rk.font.size = Pt(12)
+    rk.font.bold = True
+    rk.font.color.rgb = C_SUB_HDR
 
-    badge = s1.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.9), Inches(1.2), Inches(2.5), Inches(0.42))
-    badge.fill.solid()
-    badge.fill.fore_color.rgb = C_DARK2
-    badge.line.color.rgb = C_MINT
-    btf = badge.text_frame
-    bp = btf.paragraphs[0]
-    bp.alignment = PP_ALIGN.CENTER
-    br = bp.add_run()
-    br.text = "COMITÉ S&OP  •  MADAGASCAR"
-    br.font.name = "Calibri"
-    br.font.size = Pt(10)
-    br.font.bold = True
-    br.font.color.rgb = C_MINT
-
-    tb_t = s1.shapes.add_textbox(Inches(0.9), Inches(1.9), Inches(8.8), Inches(1.8))
+    tb_t = s1.shapes.add_textbox(Inches(0.9), Inches(1.95), Inches(11.0), Inches(1.8))
     tf_t = tb_t.text_frame
     tf_t.word_wrap = True
     pt = tf_t.paragraphs[0]
@@ -2303,15 +2316,15 @@ def build_sop_pptx_report(
     rt.font.bold = True
     rt.font.color.rgb = C_WHITE
 
-    tb_s = s1.shapes.add_textbox(Inches(0.9), Inches(3.9), Inches(8.6), Inches(1.2))
+    tb_s = s1.shapes.add_textbox(Inches(0.9), Inches(3.95), Inches(10.6), Inches(1.1))
     tf_s = tb_s.text_frame
     tf_s.word_wrap = True
     ps = tf_s.paragraphs[0]
     rs = ps.add_run()
     rs.text = "Points clés, pertes en ruptures, analyse Momentum Top / Flop, poids territorial & contraintes opérationnelles (Méthodologie SARR)"
     rs.font.name = "Calibri"
-    rs.font.size = Pt(15)
-    rs.font.color.rgb = C_MINT
+    rs.font.size = Pt(14.5)
+    rs.font.color.rgb = C_SUB_HDR
 
     filter_parts = []
     if active_filters:
@@ -2322,7 +2335,7 @@ def build_sop_pptx_report(
     if filter_parts:
         scope_txt += f"\nFiltres actifs : {'  •  '.join(filter_parts)}"
 
-    tb_m = s1.shapes.add_textbox(Inches(0.9), Inches(5.7), Inches(8.8), Inches(1.0))
+    tb_m = s1.shapes.add_textbox(Inches(0.9), Inches(5.8), Inches(10.8), Inches(0.9))
     tf_m = tb_m.text_frame
     tf_m.word_wrap = True
     pm = tf_m.paragraphs[0]
@@ -2330,7 +2343,7 @@ def build_sop_pptx_report(
     rm.text = scope_txt
     rm.font.name = "Calibri"
     rm.font.size = Pt(11)
-    rm.font.color.rgb = C_LIME
+    rm.font.color.rgb = C_SUB_HDR
 
 
 
@@ -3396,23 +3409,41 @@ if filter_active_2027_list:
         df_view["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | custom_norms)
     ].copy()
 
-# Filtres transversaux
-col_f1, col_f2, col_f3, col_f4 = st.columns(4)
+# Classification Segment & Marque
+_seg_brand_view = df_view["Article"].apply(classify_segment_brand)
+df_view["Segment"] = _seg_brand_view.apply(lambda x: x[0])
+df_view["Marque"] = _seg_brand_view.apply(lambda x: x[1])
+
+# Filtres transversaux (en cascade Segment -> Marque -> SKU)
+col_f1, col_f2, col_f3 = st.columns(3)
 with col_f1:
     sel_ag = st.multiselect("Filtrer par Agence", sorted(df_view["nom agence"].unique()))
-with col_f2:
-    sel_sku = st.multiselect("Filtrer par SKU", sorted(df_view["Article"].unique()))
-with col_f3:
-    sel_fmt = st.multiselect("Filtrer par Format", sorted(df_view["Format"].unique()))
-with col_f4:
-    sel_act = st.multiselect("Filtrer par Décision S&OP", sorted(df_view["Action_SOP"].unique()))
-
 if sel_ag:
     df_view = df_view[df_view["nom agence"].isin(sel_ag)]
+
+with col_f2:
+    sel_seg = st.multiselect("Filtrer par Segment", sorted(df_view["Segment"].unique()))
+if sel_seg:
+    df_view = df_view[df_view["Segment"].isin(sel_seg)]
+
+with col_f3:
+    sel_marque = st.multiselect("Filtrer par Marque", sorted(df_view["Marque"].unique()))
+if sel_marque:
+    df_view = df_view[df_view["Marque"].isin(sel_marque)]
+
+col_f4, col_f5, col_f6 = st.columns(3)
+with col_f4:
+    sel_sku = st.multiselect("Filtrer par SKU", sorted(df_view["Article"].unique()))
 if sel_sku:
     df_view = df_view[df_view["Article"].isin(sel_sku)]
+
+with col_f5:
+    sel_fmt = st.multiselect("Filtrer par Format", sorted(df_view["Format"].unique()))
 if sel_fmt:
     df_view = df_view[df_view["Format"].isin(sel_fmt)]
+
+with col_f6:
+    sel_act = st.multiselect("Filtrer par Décision S&OP", sorted(df_view["Action_SOP"].unique()))
 if sel_act:
     df_view = df_view[df_view["Action_SOP"].isin(sel_act)]
 
@@ -3450,6 +3481,8 @@ with col_ppt_btn:
         try:
             _active_f = {
                 "Agence": sel_ag,
+                "Segment": sel_seg,
+                "Marque": sel_marque,
                 "SKU": sel_sku,
                 "Format": sel_fmt,
                 "Décision": sel_act,
