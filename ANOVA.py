@@ -2101,14 +2101,25 @@ def build_sop_pptx_report(
         fmt = f"{{:{'+' if signed else ''},.{dec}f}}"
         return fmt.format(float(v)).replace(",", " ")
 
+    star_logo_path = Path(__file__).resolve().parent / "STAR.png"
+
     def _add_header(slide, title_txt, subtitle_txt, page_num):
         bg = slide.background
         fill = bg.fill
         fill.solid()
         fill.fore_color.rgb = C_BG
 
+        # Logo STAR en haut à gauche (comme dans le modèle STAR)
+        has_star_logo = False
+        if star_logo_path.exists():
+            try:
+                slide.shapes.add_picture(str(star_logo_path), Inches(0.45), Inches(0.10), height=Inches(0.36))
+                has_star_logo = True
+            except Exception:
+                has_star_logo = False
+
         # Mention haute façon template STAR
-        tb_top = slide.shapes.add_textbox(Inches(0.5), Inches(0.14), Inches(9.5), Inches(0.25))
+        tb_top = slide.shapes.add_textbox(Inches(1.65 if has_star_logo else 0.5), Inches(0.15), Inches(9.0), Inches(0.25))
         tf_top = tb_top.text_frame
         ptop = tf_top.paragraphs[0]
         rtop = ptop.add_run()
@@ -2118,7 +2129,7 @@ def build_sop_pptx_report(
         rtop.font.bold = True
         rtop.font.color.rgb = C_TEAL
 
-        tb_site = slide.shapes.add_textbox(Inches(11.0), Inches(0.14), Inches(1.83), Inches(0.25))
+        tb_site = slide.shapes.add_textbox(Inches(11.0), Inches(0.15), Inches(1.83), Inches(0.25))
         tf_site = tb_site.text_frame
         psite = tf_site.paragraphs[0]
         psite.alignment = PP_ALIGN.RIGHT
@@ -2128,7 +2139,7 @@ def build_sop_pptx_report(
         rsite.font.size = Pt(8)
         rsite.font.color.rgb = C_MUTED
 
-        tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.36), Inches(12.3), Inches(0.42))
+        tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.44 if has_star_logo else 0.36), Inches(12.3), Inches(0.42))
         tf = tb.text_frame
         tf.word_wrap = True
         p0 = tf.paragraphs[0]
@@ -2328,24 +2339,43 @@ def build_sop_pptx_report(
     right_panel.line.fill.background()
     right_panel.shadow.inherit = False
 
-    tb_left = s1.shapes.add_textbox(Inches(0.75), Inches(2.5), Inches(5.4), Inches(2.2))
-    tf_left = tb_left.text_frame
-    tf_left.word_wrap = True
-    pl1 = tf_left.paragraphs[0]
-    rl1 = pl1.add_run()
-    rl1.text = "STAR MADAGASCAR"
-    rl1.font.name = "Poppins"
-    rl1.font.size = Pt(28)
-    rl1.font.bold = True
-    rl1.font.color.rgb = C_TEAL
+    cover_logo_ok = False
+    if star_logo_path.exists():
+        try:
+            s1.shapes.add_picture(str(star_logo_path), Inches(0.75), Inches(2.15), width=Inches(3.85))
+            cover_logo_ok = True
+        except Exception:
+            cover_logo_ok = False
 
-    pl2 = tf_left.add_paragraph()
-    pl2.space_before = Pt(8)
-    rl2 = pl2.add_run()
-    rl2.text = "FIÈREMENT MALAGASY\nDEPUIS 1953"
-    rl2.font.name = "Poppins"
-    rl2.font.size = Pt(15)
-    rl2.font.color.rgb = C_DARK
+    if cover_logo_ok:
+        tb_left = s1.shapes.add_textbox(Inches(0.75), Inches(3.95), Inches(5.4), Inches(0.95))
+        tf_left = tb_left.text_frame
+        tf_left.word_wrap = True
+        pl2 = tf_left.paragraphs[0]
+        rl2 = pl2.add_run()
+        rl2.text = "FIÈREMENT MALAGASY\nDEPUIS 1953"
+        rl2.font.name = "Poppins"
+        rl2.font.size = Pt(16)
+        rl2.font.color.rgb = C_DARK
+    else:
+        tb_left = s1.shapes.add_textbox(Inches(0.75), Inches(2.5), Inches(5.4), Inches(2.2))
+        tf_left = tb_left.text_frame
+        tf_left.word_wrap = True
+        pl1 = tf_left.paragraphs[0]
+        rl1 = pl1.add_run()
+        rl1.text = "STAR MADAGASCAR"
+        rl1.font.name = "Poppins"
+        rl1.font.size = Pt(28)
+        rl1.font.bold = True
+        rl1.font.color.rgb = C_TEAL
+
+        pl2 = tf_left.add_paragraph()
+        pl2.space_before = Pt(8)
+        rl2 = pl2.add_run()
+        rl2.text = "FIÈREMENT MALAGASY\nDEPUIS 1953"
+        rl2.font.name = "Poppins"
+        rl2.font.size = Pt(15)
+        rl2.font.color.rgb = C_DARK
 
     l_line = s1.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.75), Inches(4.85), Inches(1.25), Inches(0.04))
     l_line.fill.solid()
