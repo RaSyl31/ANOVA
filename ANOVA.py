@@ -3223,35 +3223,51 @@ def build_sop_pptx_report(
 # 3. INTERFACE STREAMLIT
 # ==============================================================================
 
-_fosa_bg_path = Path(__file__).resolve().parent / "FOSA_.png"
-if _fosa_bg_path.exists():
-    _fosa_bg_b64 = base64.b64encode(_fosa_bg_path.read_bytes()).decode("ascii")
-    st.markdown(
-        f"""
-        <style>
-            @keyframes fosaBgMove {{
-                0%, 100% {{
-                    background-position: 0% 0%, 0% 0%, 0% 0%, center 56%;
+SEGMENT_BG_FILES = {
+    "Alcomix": "Alcomix.png",
+    "BG": "BG.png",
+    "BIERES": "BIERRE.png",
+    "EAUX": "EAUX.png",
+    "Energy": "ENERGY.png",
+}
+
+def _render_dynamic_bg(selected_segments: list | None = None):
+    bg_filename = "STAR.png"
+    if selected_segments and len(selected_segments) == 1:
+        bg_filename = SEGMENT_BG_FILES.get(str(selected_segments[0]), "STAR.png")
+    bg_path = Path(__file__).resolve().parent / bg_filename
+    if not bg_path.exists():
+        bg_path = Path(__file__).resolve().parent / "STAR.png"
+    if bg_path.exists():
+        bg_b64 = base64.b64encode(bg_path.read_bytes()).decode("ascii")
+        st.markdown(
+            f"""
+            <style>
+                @keyframes fosaBgMove {{
+                    0%, 100% {{
+                        background-position: 0% 0%, 0% 0%, 0% 0%, center 56%;
+                    }}
+                    50% {{
+                        background-position: 0% 0%, 0% 0%, 0% 0%, center 50%;
+                    }}
                 }}
-                50% {{
-                    background-position: 0% 0%, 0% 0%, 0% 0%, center 50%;
+                .stApp {{
+                    background-image:
+                        radial-gradient(circle at 82% 14%, rgba(20, 184, 166, 0.15) 0%, rgba(5, 31, 32, 0.0) 42%),
+                        radial-gradient(circle at 12% 88%, rgba(190, 242, 100, 0.07) 0%, rgba(5, 31, 32, 0.0) 45%),
+                        linear-gradient(180deg, rgba(4, 25, 26, 0.84) 0%, rgba(5, 31, 32, 0.82) 52%, rgba(7, 38, 39, 0.86) 100%),
+                        url("data:image/png;base64,{bg_b64}") !important;
+                    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat !important;
+                    background-size: 100% 100%, 100% 100%, 100% 100%, min(38vw, 440px) auto !important;
+                    background-attachment: fixed, fixed, fixed, fixed !important;
+                    animation: fosaBgMove 12s ease-in-out infinite;
                 }}
-            }}
-            .stApp {{
-                background-image:
-                    radial-gradient(circle at 82% 14%, rgba(20, 184, 166, 0.15) 0%, rgba(5, 31, 32, 0.0) 42%),
-                    radial-gradient(circle at 12% 88%, rgba(190, 242, 100, 0.07) 0%, rgba(5, 31, 32, 0.0) 45%),
-                    linear-gradient(180deg, rgba(4, 25, 26, 0.84) 0%, rgba(5, 31, 32, 0.82) 52%, rgba(7, 38, 39, 0.86) 100%),
-                    url("data:image/png;base64,{_fosa_bg_b64}") !important;
-                background-repeat: no-repeat, no-repeat, no-repeat, no-repeat !important;
-                background-size: 100% 100%, 100% 100%, 100% 100%, min(36vw, 420px) auto !important;
-                background-attachment: fixed, fixed, fixed, fixed !important;
-                animation: fosaBgMove 12s ease-in-out infinite;
-            }}
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+_render_dynamic_bg(st.session_state.get("filter_segment_top", []))
 
 st.markdown(
     """
@@ -3478,9 +3494,10 @@ if sel_ag:
     df_view = df_view[df_view["nom agence"].isin(sel_ag)]
 
 with col_f2:
-    sel_seg = st.multiselect("Filtrer par Segment", sorted(df_view["Segment"].unique()))
+    sel_seg = st.multiselect("Filtrer par Segment", sorted(df_view["Segment"].unique()), key="filter_segment_top")
 if sel_seg:
     df_view = df_view[df_view["Segment"].isin(sel_seg)]
+_render_dynamic_bg(sel_seg)
 
 with col_f3:
     sel_marque = st.multiselect("Filtrer par Marque", sorted(df_view["Marque"].unique()))
