@@ -600,6 +600,103 @@ def apply_new_sku_volume_overrides(
     return df_out
 
 
+def add_custom_new_products_2027(
+    df_in: pd.DataFrame,
+    custom_products: list[dict],
+    nat_coeff_2026: np.ndarray,
+    week_labels: list[str],
+    week_meta: pd.DataFrame,
+) -> pd.DataFrame:
+    if not custom_products:
+        return df_in
+    df_out = df_in.copy()
+
+    # Mix agences basé sur les volumes existants
+    ag_ref = (
+        df_out.groupby(["ag_code", "nom agence"], as_index=False)["Baseline_2027_NC_hl"]
+        .sum()
+    )
+    ag_tot = float(ag_ref["Baseline_2027_NC_hl"].sum())
+    if ag_tot > 0:
+        ag_ref["share"] = ag_ref["Baseline_2027_NC_hl"] / ag_tot
+    else:
+        ag_ref["share"] = 1.0 / max(len(ag_ref), 1)
+
+    coeff_arr = np.asarray(nat_coeff_2026, dtype=float)
+    if coeff_arr.shape != (12,) or coeff_arr.sum() <= 0:
+        coeff_arr = np.ones(12, dtype=float)
+
+    # Poids hebdomadaires nationaux depuis les prévisions existantes
+    w_nc_cols = [f"W_NC_{w}" for w in week_labels if f"W_NC_{w}" in df_out.columns]
+    w_shares_global = {}
+    if w_nc_cols:
+        w_sums = df_out[w_nc_cols].sum()
+        w_tot_all = float(w_sums.sum())
+        if w_tot_all > 0:
+            for w in week_labels:
+                c = f"W_NC_{w}"
+                if c in w_sums.index:
+                    w_shares_global[w] = float(w_sums[c]) / w_tot_all
+
+    existing_arts = set(df_out["Article"].astype(str).apply(norm_article_name))
+    new_rows = []
+    for item in custom_products:
+        art_name = str(item.get("Article", "")).strip()
+        vol_tot = float(item.get("Volume_2027_hl", 0.0) or 0.0)
+        fmt_val = str(item.get("Format", "") or "").strip() or classify_format(art_name)
+        if not art_name or vol_tot <= 0 or norm_article_name(art_name) in existing_arts:
+            continue
+        sku_cd = extract_code(pd.Series([art_name])).iloc[0]
+        if not sku_cd or sku_cd == art_name:
+            sku_cd = f"NEW_{len(new_rows) + 1}"
+
+        for _, ag_r in ag_ref.iterrows():
+            v_ag = vol_tot * float(ag_r["share"])
+            if v_ag <= 0:
+                continue
+            row_dict = {c: 0.0 for c in df_out.columns}
+            row_dict["ag_code"] = ag_r["ag_code"]
+            row_dict["nom agence"] = ag_r["nom agence"]
+            row_dict["sku_code"] = sku_cd
+            row_dict["Article"] = art_name
+            row_dict["Format"] = fmt_val
+            row_dict["Actif_3M"] = True
+            row_dict["Est_Nouveau_Produit_2027"] = True
+            row_dict["SARR_NC_hl_m"] = v_ag / 12.0
+            row_dict["Baseline_2027_NC_hl"] = v_ag
+            row_dict["Rupture_2027_hl"] = 0.0
+            row_dict["Prev_2027_Contrainte_hl"] = v_ag
+            row_dict["Ajustement_2027_hl"] = v_ag
+            row_dict["Ajustement_2027_%"] = np.nan
+            row_dict["Ecart_PV_%"] = np.nan
+            row_dict["Tx_Rupture_%"] = 0.0
+            row_dict["Coef_Action_SOP"] = 1.0
+            row_dict["Impact_Action_SOP_%"] = 0.0
+            row_dict["Source_Saisonnalite"] = "National 2026 (Nouveau produit)"
+            row_dict["Action_SOP"] = "ALIGNÉ : Reconduire SARR"
+
+            m_vols = (v_ag / 12.0) * coeff_arr
+            for i, m_lbl in enumerate(MOIS_LBL):
+                row_dict[f"Prev_2027_{m_lbl}"] = float(m_vols[i])
+                row_dict[f"Rup_2027_{m_lbl}"] = 0.0
+                row_dict[f"Net_2027_{m_lbl}"] = float(m_vols[i])
+            for w_lbl, w_sh in w_shares_global.items():
+                if f"W_NC_{w_lbl}" in row_dict:
+                    row_dict[f"W_NC_{w_lbl}"] = float(v_ag) * float(w_sh)
+                if f"W_Net_{w_lbl}" in row_dict:
+                    row_dict[f"W_Net_{w_lbl}"] = float(v_ag) * float(w_sh)
+            new_rows.append(row_dict)
+
+    if new_rows:
+        df_new = pd.DataFrame(new_rows)
+        for col in df_out.columns:
+            if col not in df_new.columns:
+                df_new[col] = np.nan
+        df_out = pd.concat([df_out, df_new[df_out.columns]], ignore_index=True)
+    return df_out
+
+
+
 
 
 # ==============================================================================
@@ -1825,6 +1922,8 @@ df_res_base = df_res.copy()
 
 if "new_sku_overrides_map" not in st.session_state:
     st.session_state["new_sku_overrides_map"] = dict(DEFAULT_NEW_SKU_VOLUMES_2027)
+if "custom_new_products_2027" not in st.session_state:
+    st.session_state["custom_new_products_2027"] = []
 if "new_sku_apply_enabled" not in st.session_state:
     st.session_state["new_sku_apply_enabled"] = True
 if "new_sku_target_mode" not in st.session_state:
@@ -1838,10 +1937,20 @@ if st.session_state["new_sku_apply_enabled"]:
         week_labels_2027,
         only_active_scope=only_active,
     )
+    df_res = add_custom_new_products_2027(
+        df_res,
+        st.session_state["custom_new_products_2027"],
+        nat_coeff_2026,
+        week_labels_2027,
+        week_meta_2027,
+    )
 
 df_view = df_res[df_res["Actif_3M"]].copy() if only_active else df_res.copy()
 if filter_active_2027_list:
-    df_view = df_view[df_view["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM)].copy()
+    custom_norms = {norm_article_name(x.get("Article", "")) for x in st.session_state["custom_new_products_2027"]}
+    df_view = df_view[
+        df_view["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | custom_norms)
+    ].copy()
 
 # Filtres transversaux
 col_f1, col_f2, col_f3, col_f4 = st.columns(4)
@@ -1893,13 +2002,13 @@ k5.metric("Ajustement 2027 net", f"{tot_ajust:+,.0f} hl".replace(",", " "))
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+tab1, tab2, tab6, tab3, tab4, tab5 = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
+    "🆕 Nouveaux SKU 2027 (Saisie volumes)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "🏭 Synthèse Formats & Export 2027",
     "🗺️ Carte Madagascar (Agences)",
-    "🆕 Nouveaux SKU 2027 (Saisie volumes)",
 ])
 
 with tab1:
@@ -2886,7 +2995,7 @@ with tab5:
             st.plotly_chart(fig_mdg, use_container_width=True)
 
 with tab6:
-    st.subheader("Saisie des volumes 2027 — Nouveaux SKU (sans historique < 2026)")
+    st.subheader("Saisie des volumes 2027 — Nouveaux SKU & Nouveaux Produits")
 
     col_ns1, col_ns2, col_ns3 = st.columns([1.4, 1.8, 0.8])
     with col_ns1:
@@ -2906,6 +3015,7 @@ with tab6:
     with col_ns3:
         if st.button("↺ Réinitialiser défauts", key="btn_reset_new_skus"):
             st.session_state["new_sku_overrides_map"] = dict(DEFAULT_NEW_SKU_VOLUMES_2027)
+            st.session_state["custom_new_products_2027"] = []
             st.session_state["new_sku_apply_enabled"] = True
             st.rerun()
 
@@ -2935,82 +3045,126 @@ with tab6:
     df_ns_agg["Est_Defaut_Liste"] = df_ns_agg["art_norm"].isin(DEFAULT_NEW_SKU_VOLUMES_2027.keys())
     df_ns_list = df_ns_agg[df_ns_agg["Sans_Histo_Pre_2026"] | df_ns_agg["Est_Defaut_Liste"]].copy()
 
-    if df_ns_list.empty:
-        st.info("Aucun nouveau SKU sans historique < 2026 détecté dans le périmètre actuel.")
-    else:
-        base_col_ref = (
-            "Baseline_2027_NC_hl"
-            if st.session_state["new_sku_target_mode"].startswith("Baseline")
-            else "Prev_2027_Contrainte_hl"
+    base_col_ref = (
+        "Baseline_2027_NC_hl"
+        if st.session_state["new_sku_target_mode"].startswith("Baseline")
+        else "Prev_2027_Contrainte_hl"
+    )
+    df_ns_list["Volume_Saisi_2027_hl"] = [
+        round(
+            float(
+                st.session_state["new_sku_overrides_map"].get(
+                    an,
+                    DEFAULT_NEW_SKU_VOLUMES_2027.get(an, ref_v),
+                )
+            ),
+            1,
         )
-        df_ns_list["Statut"] = np.where(
-            df_ns_list["Est_Defaut_Liste"],
-            "Défaut paramétré",
-            "Sans histo < 2026",
+        for an, ref_v in zip(df_ns_list["art_norm"], df_ns_list[base_col_ref])
+    ]
+    df_ns_list["Ecart_vs_2026_%"] = np.where(
+        df_ns_list["Real_2026_hl"] > 0,
+        (df_ns_list["Volume_Saisi_2027_hl"] / df_ns_list["Real_2026_hl"] - 1.0) * 100.0,
+        np.nan,
+    )
+    df_ns_list = df_ns_list.sort_values(
+        ["Est_Defaut_Liste", "Volume_Saisi_2027_hl"],
+        ascending=[False, False],
+    ).reset_index(drop=True)
+
+    df_editor_in = df_ns_list[
+        ["Article", "Format", "Real_2026_hl", "Volume_Saisi_2027_hl", "Ecart_vs_2026_%"]
+    ].copy()
+
+    # Ajouter les nouveaux produits personnalisés saisis par l'utilisateur
+    custom_rows = []
+    for item in st.session_state["custom_new_products_2027"]:
+        art_c = str(item.get("Article", "")).strip()
+        if not art_c:
+            continue
+        fmt_c = str(item.get("Format", "")).strip() or classify_format(art_c)
+        vol_c = round(float(item.get("Volume_2027_hl", 0.0) or 0.0), 1)
+        custom_rows.append({
+            "Article": art_c,
+            "Format": fmt_c,
+            "Real_2026_hl": 0.0,
+            "Volume_Saisi_2027_hl": vol_c,
+            "Ecart_vs_2026_%": np.nan,
+        })
+    if custom_rows:
+        df_editor_in = pd.concat([df_editor_in, pd.DataFrame(custom_rows)], ignore_index=True)
+
+    nk1, nk2, nk3 = st.columns(3)
+    nk1.metric("Nouveaux SKU / Produits", f"{len(df_editor_in)}")
+    nk2.metric("Réalisé 2026 cumulé (hl)", f"{df_editor_in['Real_2026_hl'].sum():,.1f}".replace(",", " "))
+    nk3.metric("Volume saisi 2027 (hl)", f"{df_editor_in['Volume_Saisi_2027_hl'].sum():,.1f}".replace(",", " "))
+
+    st.caption(
+        "Modifiez un volume existant ou cliquez sur `+` en bas du tableau pour saisir un nouveau produit 2027 et son volume."
+    )
+
+    fmt_options = sorted(
+        set(df_res_base["Format"].dropna().astype(str).unique()).union(
+            {"VER (Verre consigné)", "PET", "CAN (Canette)", "FUT", "Autre"}
         )
-        df_ns_list["Volume_Saisi_2027_hl"] = [
-            round(
-                float(
-                    st.session_state["new_sku_overrides_map"].get(
-                        an,
-                        DEFAULT_NEW_SKU_VOLUMES_2027.get(an, ref_v),
-                    )
-                ),
-                1,
-            )
-            for an, ref_v in zip(df_ns_list["art_norm"], df_ns_list[base_col_ref])
-        ]
-        df_ns_list["Ecart_vs_2026_%"] = np.where(
-            df_ns_list["Real_2026_hl"] > 0,
-            (df_ns_list["Volume_Saisi_2027_hl"] / df_ns_list["Real_2026_hl"] - 1.0) * 100.0,
-            np.nan,
-        )
-        df_ns_list = df_ns_list.sort_values(
-            ["Est_Defaut_Liste", "Volume_Saisi_2027_hl"],
-            ascending=[False, False],
-        ).reset_index(drop=True)
+    )
+    edited_ns = st.data_editor(
+        df_editor_in,
+        use_container_width=True,
+        hide_index=True,
+        num_rows="dynamic",
+        disabled=["Real_2026_hl", "Ecart_vs_2026_%"],
+        column_config={
+            "Article": st.column_config.TextColumn("Article", required=True),
+            "Format": st.column_config.SelectboxColumn("Format", options=fmt_options, default="CAN (Canette)"),
+            "Real_2026_hl": st.column_config.NumberColumn("Réalisé 2026 (hl)", format="%.1f", default=0.0),
+            "Volume_Saisi_2027_hl": st.column_config.NumberColumn(
+                "Volume 2027 à retenir (hl)",
+                min_value=0.0,
+                step=10.0,
+                format="%.1f",
+                default=0.0,
+            ),
+            "Ecart_vs_2026_%": st.column_config.NumberColumn("Écart vs 2026 (%)", format="%+.2f%%"),
+        },
+        key="editor_new_skus_2027",
+    )
 
-        nk1, nk2, nk3, nk4 = st.columns(4)
-        nk1.metric("Nouveaux SKU listés", f"{len(df_ns_list)}")
-        nk2.metric("Réalisé 2026 cumulé (hl)", f"{df_ns_list['Real_2026_hl'].sum():,.1f}".replace(",", " "))
-        nk3.metric("Prévision SARR auto 2027 (hl)", f"{df_ns_list[base_col_ref].sum():,.1f}".replace(",", " "))
-        nk4.metric("Volume saisi 2027 (hl)", f"{df_ns_list['Volume_Saisi_2027_hl'].sum():,.1f}".replace(",", " "))
+    base_existing_norms = set(df_ns_list["art_norm"].tolist())
+    new_map_updated = dict(st.session_state["new_sku_overrides_map"])
+    new_custom_list = []
+    changed = False
 
-        df_editor_in = df_ns_list[
-            ["Article", "Format", "Statut", "Real_2026_hl", base_col_ref, "Volume_Saisi_2027_hl", "Ecart_vs_2026_%"]
-        ].rename(columns={base_col_ref: "Prev_SARR_2027_hl"})
+    for _, row_ed in edited_ns.iterrows():
+        art_val = str(row_ed.get("Article", "") or "").strip()
+        if not art_val or art_val.lower() == "nan":
+            continue
+        an = norm_article_name(art_val)
+        vol_raw = row_ed.get("Volume_Saisi_2027_hl", 0.0)
+        v_new = round(float(vol_raw), 1) if pd.notna(vol_raw) else 0.0
+        fmt_ed = str(row_ed.get("Format", "") or "").strip() or classify_format(art_val)
 
-        edited_ns = st.data_editor(
-            df_editor_in,
-            use_container_width=True,
-            hide_index=True,
-            disabled=["Article", "Format", "Statut", "Real_2026_hl", "Prev_SARR_2027_hl", "Ecart_vs_2026_%"],
-            column_config={
-                "Real_2026_hl": st.column_config.NumberColumn("Réalisé 2026 (hl)", format="%.1f"),
-                "Prev_SARR_2027_hl": st.column_config.NumberColumn("Prévision SARR auto (hl)", format="%.1f"),
-                "Volume_Saisi_2027_hl": st.column_config.NumberColumn(
-                    "Volume 2027 à retenir (hl)",
-                    min_value=0.0,
-                    step=10.0,
-                    format="%.1f",
-                ),
-                "Ecart_vs_2026_%": st.column_config.NumberColumn("Écart vs 2026 (%)", format="%+.2f%%"),
-            },
-            key="editor_new_skus_2027",
-        )
+        if an in base_existing_norms:
+            v_old = new_map_updated.get(an)
+            ref_auto = float(df_ns_list.loc[df_ns_list["art_norm"] == an, base_col_ref].iloc[0])
+            if v_old is None:
+                if an in DEFAULT_NEW_SKU_VOLUMES_2027 or abs(v_new - ref_auto) > 0.15:
+                    new_map_updated[an] = v_new
+                    changed = True
+            elif abs(v_new - float(v_old)) > 1e-2:
+                new_map_updated[an] = v_new
+                changed = True
+        else:
+            new_custom_list.append({
+                "Article": art_val,
+                "Format": fmt_ed,
+                "Volume_2027_hl": v_new,
+            })
 
-        new_map_updated = dict(st.session_state["new_sku_overrides_map"])
-        changed = False
-        for art_val, vol_val in zip(edited_ns["Article"], edited_ns["Volume_Saisi_2027_hl"]):
-            an = norm_article_name(art_val)
-            if pd.notna(vol_val):
-                v_new = round(float(vol_val), 1)
-                v_old = new_map_updated.get(an)
-                if v_old is None or abs(v_new - float(v_old)) > 1e-2:
-                    # Ne stocker que si l'utilisateur a modifié ou si c'est dans la liste par défaut
-                    if an in DEFAULT_NEW_SKU_VOLUMES_2027 or abs(v_new - float(df_editor_in.loc[df_editor_in["Article"] == art_val, "Prev_SARR_2027_hl"].iloc[0])) > 0.15:
-                        new_map_updated[an] = v_new
-                        changed = True
-        if changed:
-            st.session_state["new_sku_overrides_map"] = new_map_updated
-            st.rerun()
+    if new_custom_list != st.session_state["custom_new_products_2027"]:
+        changed = True
+
+    if changed:
+        st.session_state["new_sku_overrides_map"] = new_map_updated
+        st.session_state["custom_new_products_2027"] = new_custom_list
+        st.rerun()
