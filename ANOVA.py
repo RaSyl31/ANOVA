@@ -3319,7 +3319,7 @@ _render_dynamic_bg(st.session_state.get("filter_segment_top", []))
 st.markdown(
     """
     <div class="sop-hero">
-        <div class="sop-eyebrow">● Outil S&OP</div>
+        <div class="sop-eyebrow">● Département performance commercial  ● Outil S&OP </div>
         <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
         <p class="sop-hero-sub">
             Méthodologie SARR (Seasonally Adjusted Run Rate)
