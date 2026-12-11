@@ -1751,6 +1751,86 @@ def load_and_prepare_data(
     df_res["Vol_2026_hl"] = real_2026_full
     df_res["PV_Annualise_2026_hl"] = pv_annualise_2026
 
+    # --- G0. Momentum S&OP désaisonnalisé (SARR Récent Sep–Nov vs SARR Base Jan–Août 2026) ---
+    if not df_res.empty:
+        pair_m_mom = pair_m[pair_m["month"] <= 10].copy()
+        pair_m_mom["Real_m"] = pair_m_mom["Vtes A hecto"] * pair_m_mom["weight"]
+        real_m_piv = (
+            pair_m_mom.groupby(["ag_code", "sku_code", "month"], as_index=False)["Real_m"]
+            .sum()
+            .pivot(index=["ag_code", "sku_code"], columns="month", values="Real_m")
+            .reindex(columns=range(1, 11), fill_value=0.0)
+            .fillna(0.0)
+        )
+        # Alignement si Réal mois 2026 est fourni (ratio_jo)
+        if d_rm is not None and not d_rm.empty:
+            rm_jo = d_rm[d_rm["month"] <= 10].groupby("sku_code")["Real_M_hl"].sum()
+            w_jo = real_m_piv.groupby(level="sku_code").sum().sum(axis=1)
+            r_map = {
+                k: (float(rm_jo[k]) / float(w_jo[k])) if (k in rm_jo.index and w_jo[k] > 0) else 1.0
+                for k in w_jo.index
+            }
+            scale_jo = real_m_piv.index.get_level_values("sku_code").map(r_map).fillna(1.0).to_numpy(dtype=float)
+            real_m_piv = real_m_piv.mul(scale_jo, axis=0)
+
+        rup_m_piv = (
+            rup_m[rup_m["month"] <= 10]
+            .groupby(["ag_code", "sku_code", "month"], as_index=False)["Rup_w"]
+            .sum()
+            .pivot(index=["ag_code", "sku_code"], columns="month", values="Rup_w")
+            .reindex(columns=range(1, 11), fill_value=0.0)
+            .fillna(0.0)
+        )
+
+        idx_pairs = pd.MultiIndex.from_frame(df_res[["ag_code", "sku_code"]])
+        real_1_10 = real_m_piv.reindex(idx_pairs, fill_value=0.0).to_numpy(dtype=float)
+        rup_1_10 = rup_m_piv.reindex(idx_pairs, fill_value=0.0).to_numpy(dtype=float)
+        dem_nc_1_10 = real_1_10 + rup_1_10
+        dem_nc_11 = (real_nov_sel + rup_nov)[:, None]
+        dem_nc_1_11 = np.hstack([dem_nc_1_10, dem_nc_11])
+
+        c_1_11 = np.where(coeff_matrix[:, :11] > 0, coeff_matrix[:, :11], np.nan)
+        sarr_m_1_11 = np.divide(dem_nc_1_11, c_1_11, out=np.zeros_like(dem_nc_1_11), where=np.isfinite(c_1_11))
+        for m_i in range(11):
+            df_res[f"SARR_2026_{MOIS_LBL[m_i]}"] = sarr_m_1_11[:, m_i]
+
+        sum_c_base_8 = coeff_matrix[:, :8].sum(axis=1)
+        sum_c_rec_3 = coeff_matrix[:, 8:11].sum(axis=1)
+        dem_base_8 = dem_nc_1_11[:, :8].sum(axis=1)
+        dem_rec_3 = dem_nc_1_11[:, 8:11].sum(axis=1)
+
+        sarr_base_8 = np.where(sum_c_base_8 > 0, dem_base_8 / sum_c_base_8, 0.0)
+        sarr_rec_3 = np.where(sum_c_rec_3 > 0, dem_rec_3 / sum_c_rec_3, 0.0)
+        mom_pct = np.where(
+            sarr_base_8 > 0,
+            (sarr_rec_3 / sarr_base_8 - 1.0) * 100.0,
+            np.nan,
+        )
+
+        df_res["SARR_Base_8M_hl_m"] = sarr_base_8
+        df_res["SARR_Recent_3M_hl_m"] = sarr_rec_3
+        df_res["Momentum_%"] = mom_pct
+
+        def _tag_momentum(row_m):
+            b = row_m["SARR_Base_8M_hl_m"]
+            r = row_m["SARR_Recent_3M_hl_m"]
+            mp = row_m["Momentum_%"]
+            if b <= 0 and r > 0:
+                return "🆕 Lancement / Base nulle"
+            if pd.isna(mp):
+                return "⚪ Sans donnée"
+            if mp >= 10.0:
+                return "🚀 Forte accélération (≥ +10%)"
+            if mp >= 3.0:
+                return "📈 Tendance haussière (+3% à +10%)"
+            if mp > -3.0:
+                return "➡️ Stable (-3% à +3%)"
+            if mp > -10.0:
+                return "📉 Ralentissement (-10% à -3%)"
+            return "🔻 Décrochage (≤ -10%)"
+
+        df_res["Signal_Momentum"] = df_res.apply(_tag_momentum, axis=1)
+
     # --- G. Hausse marché 2027 calculée sur les évolutions SKU × Agence avec le vrai 2026 ---
     market_growth_info = compute_market_growth_2027(
         dh=dh,
@@ -2198,9 +2278,10 @@ k5.metric("Ajustement 2027 net", f"{tot_ajust:+,.0f} hl".replace(",", " "))
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab6, tab_contraintes, tab3, tab5 = st.tabs([
+tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5 = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
+    "📈 Momentum",
     "🆕 Nouveaux SKU 2027 (Saisie volumes)",
     "⚠️ Contraintes 2027 (Hors ruptures)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
@@ -3396,3 +3477,147 @@ with tab_contraintes:
         st.session_state["other_constraints_2027"] = []
         st.session_state["other_constraints_general_comment"] = ""
         st.rerun()
+
+with tab_momentum:
+    st.subheader("Analyse du Momentum S&OP (Accélération / Décélération désaisonnalisée)")
+
+    with st.expander("📘 Définition & Méthode de calcul du Momentum", expanded=False):
+        st.markdown(
+            """
+            **Définition :** Le **Momentum** mesure la dynamique récente réelle d'un produit ou d'une agence
+            **indépendamment de la saisonnalité et des ruptures** — c'est-à-dire si la demande sous-jacente
+            *accélère* ou *ralentit* en fin d'année par rapport au rythme de début d'année.
+
+            **Méthode de calcul :**
+            1. **Demande Non Contrainte mensuelle (Jan–Nov 2026)** : `Demande_NC(m) = Réalisé(m) + Ruptures(m)`
+            2. **Run Rate Désaisonnalisé mensuel (`SARR_m`)** : `SARR(m) = Demande_NC(m) / Coef_Saisonnier(m)`
+            3. **SARR Base (Jan–Août 2026)** : `Sum(Demande_NC Jan–Août) / Sum(Coefs Jan–Août)`
+            4. **SARR Récent (Sep–Nov 2026)** : `Sum(Demande_NC Sep–Nov) / Sum(Coefs Sep–Nov)`
+            5. **Momentum (%)** : `(SARR_Récent / SARR_Base - 1) × 100`
+            """
+        )
+
+    if df_view.empty or "Momentum_%" not in df_view.columns:
+        st.info("Aucune donnée de Momentum disponible pour la sélection actuelle.")
+    else:
+        tot_base_8m = float(df_view["SARR_Base_8M_hl_m"].sum())
+        tot_rec_3m = float(df_view["SARR_Recent_3M_hl_m"].sum())
+        glob_mom_pct = ((tot_rec_3m / tot_base_8m) - 1.0) * 100.0 if tot_base_8m > 0 else 0.0
+        nb_accel = int((df_view["Momentum_%"] >= 3.0).sum())
+        nb_decel = int((df_view["Momentum_%"] <= -3.0).sum())
+
+        mk_m1, mk_m2, mk_m3, mk_m4 = st.columns(4)
+        mk_m1.metric("Momentum global pondéré", f"{glob_mom_pct:+.2f}%")
+        mk_m2.metric("SARR Base (Jan–Août)", f"{tot_base_8m:,.0f} hl/m".replace(",", " "))
+        mk_m3.metric("SARR Récent (Sep–Nov)", f"{tot_rec_3m:,.0f} hl/m".replace(",", " "))
+        mk_m4.metric("Couples Accél. / Ralent.", f"{nb_accel} 🚀  /  {nb_decel} 🔻")
+
+        # Graphique 1 : Trajectoire mensuelle SARR désaisonnalisé (Jan -> Nov 2026)
+        sarr_m_cols = [f"SARR_2026_{m}" for m in MOIS_LBL[:11] if f"SARR_2026_{m}" in df_view.columns]
+        if len(sarr_m_cols) == 11:
+            sarr_curve = [float(df_view[c].sum()) for c in sarr_m_cols]
+            fig_mom_tr = go.Figure()
+            fig_mom_tr.add_trace(
+                go.Scatter(
+                    x=MOIS_LBL[:11],
+                    y=sarr_curve,
+                    mode="lines+markers+text",
+                    name="Run Rate désaisonnalisé mensuel (hl/m)",
+                    line=dict(color="#6EE7B7", width=3),
+                    marker=dict(size=8, color="#BEF264"),
+                    text=[f"{v/1000:.0f}k" for v in sarr_curve],
+                    textposition="top center",
+                )
+            )
+            fig_mom_tr.add_hline(
+                y=tot_base_8m,
+                line_dash="dash",
+                line_color="#14B8A6",
+                annotation_text=f"SARR Base Jan–Août : {tot_base_8m:,.0f} hl/m".replace(",", " "),
+                annotation_position="bottom left",
+            )
+            fig_mom_tr.add_hline(
+                y=tot_rec_3m,
+                line_dash="dot",
+                line_color="#BEF264",
+                annotation_text=f"SARR Récent Sep–Nov : {tot_rec_3m:,.0f} hl/m ({glob_mom_pct:+.2f}%)".replace(",", " "),
+                annotation_position="top right",
+            )
+            fig_mom_tr.update_layout(
+                title="Trajectoire du Run Rate Désaisonnalisé 2026 (Janvier → Novembre)",
+                xaxis_title="Mois 2026",
+                yaxis_title="Run Rate désaisonnalisé (hl/mois)",
+                height=380,
+            )
+            fig_mom_tr = style_plotly_readable(fig_mom_tr)
+            st.plotly_chart(fig_mom_tr, use_container_width=True)
+
+        # Graphique 2 : Top SKU Accélérations vs Ralentissements
+        df_mom_sku = (
+            df_view.groupby("Article", as_index=False)[
+                ["SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Real_2026_hl", "Prev_2027_Contrainte_hl"]
+            ]
+            .sum()
+        )
+        df_mom_sku["Momentum_%"] = np.where(
+            df_mom_sku["SARR_Base_8M_hl_m"] > 0,
+            (df_mom_sku["SARR_Recent_3M_hl_m"] / df_mom_sku["SARR_Base_8M_hl_m"] - 1.0) * 100.0,
+            np.nan,
+        )
+        df_mom_valid = df_mom_sku[
+            df_mom_sku["Momentum_%"].notna() & (df_mom_sku["Real_2026_hl"] >= 500.0)
+        ].copy()
+
+        if not df_mom_valid.empty:
+            top_up = df_mom_valid.nlargest(10, "Momentum_%")
+            top_dn = df_mom_valid.nsmallest(10, "Momentum_%")
+            df_bar_mom = pd.concat([top_dn, top_up]).drop_duplicates("Article").sort_values("Momentum_%")
+            fig_mom_bar = go.Figure(
+                go.Bar(
+                    y=df_bar_mom["Article"],
+                    x=df_bar_mom["Momentum_%"],
+                    orientation="h",
+                    marker_color=["#6EE7B7" if v >= 0 else "#FB7185" for v in df_bar_mom["Momentum_%"]],
+                    text=[f"{v:+.1f}%" for v in df_bar_mom["Momentum_%"]],
+                    textposition="outside",
+                )
+            )
+            fig_mom_bar.update_layout(
+                title="Top SKU en Accélération vs Ralentissement (SKU ≥ 500 hl en 2026)",
+                xaxis_title="Momentum (%)",
+                yaxis_title="SKU",
+                height=520,
+            )
+            fig_mom_bar = style_plotly_readable(fig_mom_bar)
+            st.plotly_chart(fig_mom_bar, use_container_width=True)
+
+        # Tableau détaillé Momentum SKU x Agence
+        sel_sig_m = st.multiselect(
+            "Filtrer par Signal Momentum",
+            sorted(df_view["Signal_Momentum"].dropna().unique().tolist()),
+            key="filter_sig_momentum",
+        )
+        df_mom_tbl = df_view.copy()
+        if sel_sig_m:
+            df_mom_tbl = df_mom_tbl[df_mom_tbl["Signal_Momentum"].isin(sel_sig_m)]
+
+        cols_mom_show = [
+            "nom agence", "Article", "Format",
+            "SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Momentum_%",
+            "Real_2026_hl", "Prev_2027_Contrainte_hl", "Signal_Momentum",
+        ]
+        df_mom_disp = df_mom_tbl[cols_mom_show].sort_values(
+            "Momentum_%", ascending=False, na_position="last"
+        )
+        render_sop_table(df_mom_disp, max_rows=300)
+
+        buf_mom = io.BytesIO()
+        with pd.ExcelWriter(buf_mom, engine="openpyxl") as writer_m:
+            df_mom_disp.to_excel(writer_m, sheet_name="Momentum_SKU_Agence", index=False)
+        st.download_button(
+            label="📥 Télécharger l'analyse Momentum (.xlsx)",
+            data=buf_mom.getvalue(),
+            file_name="Analyse_Momentum_SOP_2026.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_momentum_xlsx",
+        )
