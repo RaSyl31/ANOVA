@@ -1,4 +1,4 @@
-"""Assistant S&OP via l'API cloud d'Ollama. Réutilise les calculs de chatbot_sop.py."""
+"""Assistant S&OP via l'API gratuite Google Gemini. Réutilise les calculs de chatbot_sop.py."""
 import json
 import os
 
@@ -6,10 +6,18 @@ import streamlit as st
 
 from chatbot_sop import TOOL, analyser
 
-MODEL = "deepseek-v4.1-flash"
-OUTIL = {"type": "function", "function": {
-    "name": TOOL["name"], "description": TOOL["description"],
-    "parameters": TOOL["input_schema"]}}
+MODEL = "gemini-3.8-flash"
+FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-2.5-flash")
+GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+OUTIL = {
+    "type": "function",
+    "function": {
+        "name": TOOL["name"],
+        "description": TOOL["description"],
+        "parameters": TOOL["input_schema"],
+    },
+}
 SYSTEME = (
     "Tu es un analyste S&OP. Réponds brièvement en français, avec les unités. "
     "Appelle toujours l'outil pour obtenir un chiffre et n'en invente aucun."
@@ -18,17 +26,34 @@ SYSTEME = (
 
 def _cle_api():
     try:
-        return st.secrets["OLLAMA_API_KEY"]
+        return st.secrets["GEMINI_API_KEY"]
     except Exception:
-        return os.getenv("OLLAMA_API_KEY")
+        return os.getenv("GEMINI_API_KEY")
+
+
+def _creer_completion(client, messages):
+    dernier_err = None
+    for mdl in (MODEL, *FALLBACK_MODELS):
+        try:
+            return client.chat.completions.create(
+                model=mdl,
+                messages=messages,
+                tools=[OUTIL],
+            )
+        except Exception as exc:
+            dernier_err = exc
+            msg_err = str(exc).lower()
+            if "404" in msg_err or "not found" in msg_err or "not supported" in msg_err:
+                continue
+            raise
+    raise dernier_err
 
 
 def _repondre(client, historique, df):
     messages = [{"role": "system", "content": SYSTEME}] + historique[-7:]
     resultats = []
     for _ in range(5):
-        msg = client.chat.completions.create(
-            model=MODEL, messages=messages, tools=[OUTIL]).choices[0].message
+        msg = _creer_completion(client, messages).choices[0].message
         if not msg.tool_calls:
             return msg.content or "Pas de réponse, reformulez.", resultats
         messages.append(msg.model_dump(exclude_none=True))
@@ -38,8 +63,13 @@ def _repondre(client, historique, df):
             except Exception as exc:
                 sortie = {"erreur": str(exc)}
             resultats.append(sortie)
-            messages.append({"role": "tool", "tool_call_id": appel.id,
-                             "content": json.dumps(sortie, ensure_ascii=False)})
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": appel.id,
+                    "content": json.dumps(sortie, ensure_ascii=False),
+                }
+            )
     return "Question trop complexe : découpez-la.", resultats
 
 
@@ -47,7 +77,7 @@ def render_chatbot(df_view):
     st.subheader("Assistant S&OP")
     cle = _cle_api()
     if not cle:
-        st.warning("Ajoutez OLLAMA_API_KEY dans les secrets Streamlit.")
+        st.warning("Ajoutez GEMINI_API_KEY dans les secrets Streamlit.")
         return
     try:
         from openai import OpenAI
@@ -69,15 +99,18 @@ def render_chatbot(df_view):
     try:
         with st.spinner("Analyse en cours…"):
             texte, resultats = _repondre(
-                OpenAI(base_url="https://ollama.com/v1", api_key=cle),
-                historique + [{"role": "user", "content": question}], df_view)
+                OpenAI(base_url=GEMINI_OPENAI_BASE_URL, api_key=cle),
+                historique + [{"role": "user", "content": question}],
+                df_view,
+            )
     except Exception as exc:
         st.error(f"Erreur API : {exc}")
         return
-    historique += [{"role": "user", "content": question},
-                   {"role": "assistant", "content": texte}]
+    historique += [
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": texte},
+    ]
     bulle = zone.chat_message("assistant")
     bulle.markdown(texte)
     if resultats:
         bulle.expander("Vérifier les chiffres").json(resultats)
-
