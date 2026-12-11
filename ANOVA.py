@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from chatbot_sop_cloud import render_chatbot
 
 st.set_page_config(
     page_title="S&OP Boissons — Analyse SARR SKU × Agence",
@@ -32,7 +33,7 @@ st.markdown(
             --text-soft: #E6F2EC;
             --text-dark: #000000;
             --text-dark-muted: #000000;
-            --accent-mint: #6EE7B7;s
+            --accent-mint: #6EE7B7;
             --accent-lime: #BEF264;
             --accent-teal: #14B8A6;
         }
@@ -3632,7 +3633,7 @@ with col_ppt_dl:
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5 = st.tabs([
+tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5, tab_chat = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "📈 Momentum",
@@ -3640,6 +3641,7 @@ tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5 = st.tabs([
     "⚠️ Contraintes 2027 (Hors ruptures)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "🗺️ Carte Madagascar (Agences)",
+    "💬 Assistant S&OP",
 ])
 
 with tab1:
@@ -5135,3 +5137,6 @@ with tab_momentum:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_momentum_xlsx",
         )
+
+with tab_chat:
+    render_chatbot(df_view)
