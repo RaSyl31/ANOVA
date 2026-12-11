@@ -1,13 +1,19 @@
 """Assistant S&OP via l'API gratuite Google Gemini. Réutilise les calculs de chatbot_sop.py."""
 import json
 import os
+import time
 
 import streamlit as st
 
 from chatbot_sop import TOOL, analyser
 
 MODEL = "gemini-3.8-flash"
-FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-2.5-flash")
+FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash-lite",
+)
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 OUTIL = {
@@ -26,26 +32,50 @@ SYSTEME = (
 
 def _cle_api():
     try:
-        return st.secrets["GEMINI_API_KEY"]
+        return st.secrets["GEMINI_API_KEY"].strip()
     except Exception:
-        return os.getenv("GEMINI_API_KEY")
+        val = os.getenv("GEMINI_API_KEY")
+        return val.strip() if val else val
+
+
+def _est_erreur_recuperable(exc):
+    msg_err = str(exc).lower()
+    mots_cles = (
+        "404",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "not found",
+        "not supported",
+        "unavailable",
+        "overloaded",
+        "resource_exhausted",
+        "rate limit",
+        "timeout",
+    )
+    return any(k in msg_err for k in mots_cles)
 
 
 def _creer_completion(client, messages):
     dernier_err = None
-    for mdl in (MODEL, *FALLBACK_MODELS):
-        try:
-            return client.chat.completions.create(
-                model=mdl,
-                messages=messages,
-                tools=[OUTIL],
-            )
-        except Exception as exc:
-            dernier_err = exc
-            msg_err = str(exc).lower()
-            if "404" in msg_err or "not found" in msg_err or "not supported" in msg_err:
-                continue
-            raise
+    modeles = (MODEL, *FALLBACK_MODELS)
+    for passe in range(2):
+        for mdl in modeles:
+            try:
+                return client.chat.completions.create(
+                    model=mdl,
+                    messages=messages,
+                    tools=[OUTIL],
+                )
+            except Exception as exc:
+                dernier_err = exc
+                if _est_erreur_recuperable(exc):
+                    continue
+                raise
+        if passe == 0:
+            time.sleep(1.5)
     raise dernier_err
 
 
@@ -104,7 +134,19 @@ def render_chatbot(df_view):
                 df_view,
             )
     except Exception as exc:
-        st.error(f"Erreur API : {exc}")
+        msg_err = str(exc).lower()
+        if "503" in msg_err or "unavailable" in msg_err or "overloaded" in msg_err:
+            st.warning(
+                "Les serveurs gratuits Google Gemini sont temporairement saturés (erreur 503). "
+                "Réessayez dans quelques secondes."
+            )
+        elif "429" in msg_err or "resource_exhausted" in msg_err:
+            st.warning(
+                "Quota gratuit temporairement atteint (erreur 429). "
+                "Patientez quelques secondes avant de relancer."
+            )
+        else:
+            st.error(f"Erreur API : {exc}")
         return
     historique += [
         {"role": "user", "content": question},
