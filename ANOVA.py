@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 st.set_page_config(
-    page_title="S&OP — Analyse SARR",
+    page_title="S&OP Boissons — Analyse SARR SKU × Agence",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -2020,6 +2020,861 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500, float_decimals: i
         )
 
 
+
+def build_sop_pptx_report(
+    df_view: pd.DataFrame,
+    market_growth_info: dict,
+    has_dp: bool,
+    constraints_rows: list | None = None,
+    constraints_comment: str = "",
+    active_filters: dict | None = None,
+) -> bytes:
+    """Génère un reporting PowerPoint S&OP orienté points clés & Momentum Top/Flop (9 slides)."""
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.dml.color import RGBColor
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+    from pptx.util import Inches, Pt
+
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    blank_layout = prs.slide_layouts[6]
+
+    C_DARK = RGBColor(5, 31, 32)
+    C_DARK2 = RGBColor(11, 43, 38)
+    C_TEAL = RGBColor(20, 184, 166)
+    C_MINT = RGBColor(110, 231, 183)
+    C_LIME = RGBColor(190, 242, 100)
+    C_BG = RGBColor(246, 249, 248)
+    C_CARD = RGBColor(255, 255, 255)
+    C_BORDER = RGBColor(203, 213, 225)
+    C_TEXT = RGBColor(15, 23, 42)
+    C_MUTED = RGBColor(71, 85, 105)
+    C_POS = RGBColor(5, 150, 105)
+    C_NEG = RGBColor(225, 29, 72)
+    C_WARN = RGBColor(217, 119, 6)
+    C_WHITE = RGBColor(255, 255, 255)
+    C_ZEBRA = RGBColor(241, 245, 249)
+
+    def _fmt_n(v, dec=0, signed=False):
+        if pd.isna(v):
+            return "-"
+        fmt = f"{{:{'+' if signed else ''},.{dec}f}}"
+        return fmt.format(float(v)).replace(",", " ")
+
+    def _add_header(slide, title_txt, subtitle_txt, page_num):
+        bg = slide.background
+        fill = bg.fill
+        fill.solid()
+        fill.fore_color.rgb = C_BG
+
+        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(1.02))
+        bar.fill.solid()
+        bar.fill.fore_color.rgb = C_DARK
+        bar.line.fill.background()
+
+        acc = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(1.02), Inches(13.333), Inches(0.05))
+        acc.fill.solid()
+        acc.fill.fore_color.rgb = C_TEAL
+        acc.line.fill.background()
+
+        tb = slide.shapes.add_textbox(Inches(0.5), Inches(0.14), Inches(11.4), Inches(0.45))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        p0 = tf.paragraphs[0]
+        r0 = p0.add_run()
+        r0.text = title_txt
+        r0.font.name = "Calibri"
+        r0.font.size = Pt(22)
+        r0.font.bold = True
+        r0.font.color.rgb = C_WHITE
+
+        tb2 = slide.shapes.add_textbox(Inches(0.5), Inches(0.58), Inches(11.4), Inches(0.35))
+        tf2 = tb2.text_frame
+        tf2.word_wrap = True
+        p1 = tf2.paragraphs[0]
+        r1 = p1.add_run()
+        r1.text = subtitle_txt
+        r1.font.name = "Calibri"
+        r1.font.size = Pt(11)
+        r1.font.color.rgb = C_MINT
+
+        pg = slide.shapes.add_textbox(Inches(12.2), Inches(0.28), Inches(0.8), Inches(0.4))
+        pg_tf = pg.text_frame
+        pg_p = pg_tf.paragraphs[0]
+        pg_p.alignment = PP_ALIGN.RIGHT
+        pg_r = pg_p.add_run()
+        pg_r.text = f"{page_num}/9"
+        pg_r.font.name = "Calibri"
+        pg_r.font.size = Pt(11)
+        pg_r.font.bold = True
+        pg_r.font.color.rgb = C_LIME
+
+    def _add_kpi_card(slide, left, top, width, height, label, value, delta_txt="", accent_color=C_TEAL):
+        card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(left), Inches(top), Inches(width), Inches(height))
+        card.fill.solid()
+        card.fill.fore_color.rgb = C_CARD
+        card.line.color.rgb = C_BORDER
+        card.line.width = Pt(1)
+
+        stripe = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(left), Inches(top), Inches(width), Inches(0.08))
+        stripe.fill.solid()
+        stripe.fill.fore_color.rgb = accent_color
+        stripe.line.fill.background()
+
+        tb = slide.shapes.add_textbox(Inches(left + 0.14), Inches(top + 0.14), Inches(width - 0.28), Inches(height - 0.22))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        p_lbl = tf.paragraphs[0]
+        r_lbl = p_lbl.add_run()
+        r_lbl.text = label.upper()
+        r_lbl.font.name = "Calibri"
+        r_lbl.font.size = Pt(8.5)
+        r_lbl.font.bold = True
+        r_lbl.font.color.rgb = C_MUTED
+
+        p_val = tf.add_paragraph()
+        p_val.space_before = Pt(4)
+        r_val = p_val.add_run()
+        r_val.text = value
+        r_val.font.name = "Calibri"
+        r_val.font.size = Pt(20)
+        r_val.font.bold = True
+        r_val.font.color.rgb = C_TEXT
+
+        if delta_txt:
+            p_d = tf.add_paragraph()
+            p_d.space_before = Pt(3)
+            r_d = p_d.add_run()
+            r_d.text = delta_txt
+            r_d.font.name = "Calibri"
+            r_d.font.size = Pt(9.5)
+            r_d.font.bold = True
+            r_d.font.color.rgb = accent_color
+
+    def _add_callout_box(slide, left, top, width, height, title, bullets, accent_color=C_DARK2):
+        box = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(left), Inches(top), Inches(width), Inches(height))
+        box.fill.solid()
+        box.fill.fore_color.rgb = C_CARD
+        box.line.color.rgb = C_BORDER
+        box.line.width = Pt(1)
+
+        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(left), Inches(top), Inches(0.09), Inches(height))
+        bar.fill.solid()
+        bar.fill.fore_color.rgb = accent_color
+        bar.line.fill.background()
+
+        tb = slide.shapes.add_textbox(Inches(left + 0.22), Inches(top + 0.12), Inches(width - 0.34), Inches(height - 0.2))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        p0 = tf.paragraphs[0]
+        r0 = p0.add_run()
+        r0.text = title
+        r0.font.name = "Calibri"
+        r0.font.size = Pt(12)
+        r0.font.bold = True
+        r0.font.color.rgb = C_DARK
+
+        for b in bullets:
+            pb = tf.add_paragraph()
+            pb.space_before = Pt(5)
+            rb = pb.add_run()
+            rb.text = f"• {b}"
+            rb.font.name = "Calibri"
+            rb.font.size = Pt(10)
+            rb.font.color.rgb = C_TEXT
+
+    def _style_table(slide, left, top, width, height, headers, rows_data, col_widths=None, font_size=9.0, right_align_cols=None):
+        right_align_cols = set(right_align_cols or [])
+        n_rows = max(len(rows_data), 1) + 1
+        n_cols = len(headers)
+        table_shape = slide.shapes.add_table(n_rows, n_cols, Inches(left), Inches(top), Inches(width), Inches(height))
+        tbl = table_shape.table
+        if col_widths:
+            for i, w in enumerate(col_widths):
+                tbl.columns[i].width = Inches(w)
+
+        for j, h in enumerate(headers):
+            cell = tbl.cell(0, j)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = C_DARK2
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p = cell.text_frame.paragraphs[0]
+            p.alignment = PP_ALIGN.RIGHT if j in right_align_cols else PP_ALIGN.LEFT
+            r = p.add_run()
+            r.text = str(h)
+            r.font.name = "Calibri"
+            r.font.size = Pt(font_size)
+            r.font.bold = True
+            r.font.color.rgb = C_WHITE
+
+        if not rows_data:
+            for j in range(n_cols):
+                cell = tbl.cell(1, j)
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = C_CARD
+                p = cell.text_frame.paragraphs[0]
+                r = p.add_run()
+                r.text = "Aucune donnée" if j == 0 else "-"
+                r.font.name = "Calibri"
+                r.font.size = Pt(font_size)
+                r.font.color.rgb = C_MUTED
+            return table_shape
+
+        for i, row_vals in enumerate(rows_data, start=1):
+            bg_c = C_CARD if i % 2 == 1 else C_ZEBRA
+            for j, val in enumerate(row_vals):
+                cell = tbl.cell(i, j)
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = bg_c
+                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                p = cell.text_frame.paragraphs[0]
+                p.alignment = PP_ALIGN.RIGHT if j in right_align_cols else PP_ALIGN.LEFT
+                r = p.add_run()
+                s_val = str(val)
+                r.text = s_val
+                r.font.name = "Calibri"
+                r.font.size = Pt(font_size)
+                if j in right_align_cols and s_val.startswith("+") and "%" in s_val:
+                    r.font.color.rgb = C_POS
+                    r.font.bold = True
+                elif j in right_align_cols and s_val.startswith("-") and "%" in s_val:
+                    r.font.color.rgb = C_NEG
+                    r.font.bold = True
+                else:
+                    r.font.color.rgb = C_TEXT
+        return table_shape
+
+    # Agrégats communs sur df_view
+    tot_real_26 = float(df_view["Real_2026_hl"].sum()) if not df_view.empty else 0.0
+    tot_pv_26 = float(df_view["PV_Annualise_2026_hl"].sum()) if not df_view.empty else 0.0
+    tot_rup_26 = float(df_view["Rup_Total_2026_hl"].sum()) if not df_view.empty else 0.0
+    tot_dem_nc_26 = float(df_view["Demande_NC_hl"].sum()) if not df_view.empty else 0.0
+    tot_sarr_nc = float(df_view["SARR_NC_hl_m"].sum()) if not df_view.empty else 0.0
+    tot_base_27 = float(df_view["Baseline_2027_NC_hl"].sum()) if not df_view.empty else 0.0
+    tot_prev_net_27 = float(df_view["Prev_2027_Contrainte_hl"].sum()) if not df_view.empty else 0.0
+    tot_ajust = float(df_view["Ajustement_2027_hl"].sum()) if not df_view.empty else 0.0
+    nb_skus = int(df_view["Article"].nunique()) if not df_view.empty else 0
+    nb_ags = int(df_view["nom agence"].nunique()) if not df_view.empty else 0
+    tx_rup_global = (tot_rup_26 / tot_dem_nc_26 * 100.0) if tot_dem_nc_26 > 0 else 0.0
+    ecart_dp = ((tot_real_26 / tot_pv_26 - 1.0) * 100.0) if (has_dp and tot_pv_26 > 0) else 0.0
+    mkt_rate_pct = float(market_growth_info.get("applied_rate", 0.0)) * 100.0
+
+    # --------------------------------------------------------------------------
+    # SLIDE 1 : COUVERTURE
+    # --------------------------------------------------------------------------
+    s1 = prs.slides.add_slide(blank_layout)
+    s1.background.fill.solid()
+    s1.background.fill.fore_color.rgb = C_DARK
+
+    deco = s1.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(0.28), Inches(7.5))
+    deco.fill.solid()
+    deco.fill.fore_color.rgb = C_TEAL
+    deco.line.fill.background()
+
+    badge = s1.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.9), Inches(1.2), Inches(2.5), Inches(0.42))
+    badge.fill.solid()
+    badge.fill.fore_color.rgb = C_DARK2
+    badge.line.color.rgb = C_MINT
+    btf = badge.text_frame
+    bp = btf.paragraphs[0]
+    bp.alignment = PP_ALIGN.CENTER
+    br = bp.add_run()
+    br.text = "COMITÉ S&OP  •  MADAGASCAR"
+    br.font.name = "Calibri"
+    br.font.size = Pt(10)
+    br.font.bold = True
+    br.font.color.rgb = C_MINT
+
+    tb_t = s1.shapes.add_textbox(Inches(0.9), Inches(1.9), Inches(8.8), Inches(1.8))
+    tf_t = tb_t.text_frame
+    tf_t.word_wrap = True
+    pt = tf_t.paragraphs[0]
+    rt = pt.add_run()
+    rt.text = "Reporting S&OP\nPrévisions des Ventes 2027"
+    rt.font.name = "Calibri"
+    rt.font.size = Pt(40)
+    rt.font.bold = True
+    rt.font.color.rgb = C_WHITE
+
+    tb_s = s1.shapes.add_textbox(Inches(0.9), Inches(3.9), Inches(8.6), Inches(1.2))
+    tf_s = tb_s.text_frame
+    tf_s.word_wrap = True
+    ps = tf_s.paragraphs[0]
+    rs = ps.add_run()
+    rs.text = "Points clés, pertes en ruptures, analyse Momentum Top / Flop, poids territorial & contraintes opérationnelles (Méthodologie SARR)"
+    rs.font.name = "Calibri"
+    rs.font.size = Pt(15)
+    rs.font.color.rgb = C_MINT
+
+    filter_parts = []
+    if active_filters:
+        for k_f, v_f in active_filters.items():
+            if v_f:
+                filter_parts.append(f"{k_f}: {', '.join(map(str, v_f[:3]))}{'…' if len(v_f) > 3 else ''}")
+    scope_txt = f"Périmètre : {nb_skus} SKU actifs  |  {nb_ags} agences  |  Généré le {datetime.date.today().strftime('%d/%m/%Y')}"
+    if filter_parts:
+        scope_txt += f"\nFiltres actifs : {'  •  '.join(filter_parts)}"
+
+    tb_m = s1.shapes.add_textbox(Inches(0.9), Inches(5.7), Inches(8.8), Inches(1.0))
+    tf_m = tb_m.text_frame
+    tf_m.word_wrap = True
+    pm = tf_m.paragraphs[0]
+    rm = pm.add_run()
+    rm.text = scope_txt
+    rm.font.name = "Calibri"
+    rm.font.size = Pt(11)
+    rm.font.color.rgb = C_LIME
+
+    logo_p = Path(__file__).resolve().parent / "FOSA.jpg"
+    if logo_p.exists():
+        try:
+            s1.shapes.add_picture(str(logo_p), Inches(10.0), Inches(2.0), width=Inches(2.6))
+        except Exception:
+            pass
+
+    # --------------------------------------------------------------------------
+    # SLIDE 2 : L'ESSENTIEL EN UN COUP D'ŒIL
+    # --------------------------------------------------------------------------
+    s2 = prs.slides.add_slide(blank_layout)
+    _add_header(s2, "L'Essentiel en Un Coup d'Œil — Synthèse Exécutive", "Équilibre global 2026 → 2027 & potentiel récupérable hors ruptures", 2)
+
+    _add_kpi_card(
+        s2, 0.5, 1.35, 2.38, 1.45,
+        "Réalisé 2026 (hl)",
+        _fmt_n(tot_real_26),
+        f"{ecart_dp:+.2f}% vs Demand Plan" if (has_dp and tot_pv_26 > 0) else "Périmètre actif",
+        C_TEAL,
+    )
+    _add_kpi_card(
+        s2, 3.0, 1.35, 2.38, 1.45,
+        "Ruptures 2026 (hl)",
+        _fmt_n(tot_rup_26),
+        f"{tx_rup_global:.2f}% de la demande brute",
+        C_NEG,
+    )
+    _add_kpi_card(
+        s2, 5.5, 1.35, 2.38, 1.45,
+        "SARR Non Contraint",
+        f"{_fmt_n(tot_sarr_nc)} hl/m",
+        "Rythme mensuel désaisonnalisé",
+        C_TEAL,
+    )
+    _add_kpi_card(
+        s2, 8.0, 1.35, 2.38, 1.45,
+        "Baseline 2027 NC (hl)",
+        _fmt_n(tot_base_27),
+        f"Croissance marché : {mkt_rate_pct:+.2f}%",
+        C_POS,
+    )
+    _add_kpi_card(
+        s2, 10.5, 1.35, 2.33, 1.45,
+        "Ajustement 2027 Net",
+        f"{_fmt_n(tot_ajust, signed=True)} hl",
+        f"Prév. nette : {_fmt_n(tot_prev_net_27)} hl",
+        C_POS if tot_ajust >= 0 else C_WARN,
+    )
+
+    # Synthèse des 3 messages clés
+    ecart_nc_real = tot_base_27 - tot_real_26
+    _add_callout_box(
+        s2, 0.5, 3.1, 6.0, 3.9,
+        "Points majeurs à retenir",
+        [
+            f"Perte sèche 2026 : {_fmt_n(tot_rup_26)} hl manqués en ruptures ({tx_rup_global:.2f}% de la demande brute non contrainte).",
+            f"Potentiel de rebond 2027 : la demande non contrainte projette {_fmt_n(tot_base_27)} hl, soit {_fmt_n(ecart_nc_real, signed=True)} hl vs le réalisé 2026.",
+            f"Après intégration des règles S&OP et contraintes, la prévision nette 2027 s'établit à {_fmt_n(tot_prev_net_27)} hl.",
+        ],
+        C_TEAL,
+    )
+
+    # Répartition par Format
+    if not df_view.empty and "Format" in df_view.columns:
+        df_fmt = (
+            df_view.groupby("Format", as_index=False)[["Real_2026_hl", "Rup_Total_2026_hl", "Prev_2027_Contrainte_hl"]]
+            .sum()
+            .sort_values("Prev_2027_Contrainte_hl", ascending=False)
+            .head(8)
+        )
+        df_fmt["Part_%"] = np.where(tot_prev_net_27 > 0, df_fmt["Prev_2027_Contrainte_hl"] / tot_prev_net_27 * 100.0, 0.0)
+        fmt_rows = [
+            [
+                str(r["Format"])[:22],
+                _fmt_n(r["Real_2026_hl"]),
+                _fmt_n(r["Rup_Total_2026_hl"]),
+                _fmt_n(r["Prev_2027_Contrainte_hl"]),
+                f"{r['Part_%']:.1f}%",
+            ]
+            for _, r in df_fmt.iterrows()
+        ]
+        _style_table(
+            s2, 6.75, 3.1, 6.08, 3.9,
+            ["Format", "Réal. 2026", "Ruptures 26", "Prév. 2027", "Poids"],
+            fmt_rows,
+            col_widths=[1.88, 1.05, 1.05, 1.15, 0.95],
+            font_size=9.0,
+            right_align_cols={1, 2, 3, 4},
+        )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 3 : POINTS CRITIQUES 2026 — RUPTURES & ARBITRAGES S&OP
+    # --------------------------------------------------------------------------
+    s3 = prs.slides.add_slide(blank_layout)
+    _add_header(s3, "Points Critiques 2026 : Pertes en Ruptures & Arbitrages S&OP", "Top SKU impactés par les ruptures et répartition des décisions d'ajustement", 3)
+
+    if not df_view.empty:
+        df_rup_sku = (
+            df_view.groupby("Article", as_index=False)[["Real_2026_hl", "Rup_Total_2026_hl", "Demande_NC_hl", "Prev_2027_Contrainte_hl"]]
+            .sum()
+            .sort_values("Rup_Total_2026_hl", ascending=False)
+            .head(10)
+        )
+        df_rup_sku["Tx_Rup_%"] = np.where(df_rup_sku["Demande_NC_hl"] > 0, df_rup_sku["Rup_Total_2026_hl"] / df_rup_sku["Demande_NC_hl"] * 100.0, 0.0)
+        rup_rows = [
+            [
+                str(r["Article"])[:34],
+                _fmt_n(r["Real_2026_hl"]),
+                _fmt_n(r["Rup_Total_2026_hl"]),
+                f"{r['Tx_Rup_%']:.1f}%",
+                _fmt_n(r["Prev_2027_Contrainte_hl"]),
+            ]
+            for _, r in df_rup_sku.iterrows()
+        ]
+        _style_table(
+            s3, 0.5, 1.3, 7.35, 5.7,
+            ["Top 10 SKU (Ruptures 2026)", "Réal. 26", "Ruptures 26", "Tx Rup.", "Prév. 27"],
+            rup_rows,
+            col_widths=[3.25, 1.05, 1.05, 0.9, 1.1],
+            font_size=8.8,
+            right_align_cols={1, 2, 3, 4},
+        )
+
+        df_act_sum = (
+            df_view.groupby("Action_SOP", as_index=False)
+            .agg(
+                Couples=("Article", "count"),
+                Real_26=("Real_2026_hl", "sum"),
+                Rup_26=("Rup_Total_2026_hl", "sum"),
+                Ajust_27=("Ajustement_2027_hl", "sum"),
+            )
+            .sort_values("Couples", ascending=False)
+        )
+        act_rows = [
+            [
+                str(r["Action_SOP"])[:28],
+                str(int(r["Couples"])),
+                _fmt_n(r["Rup_26"]),
+                _fmt_n(r["Ajust_27"], signed=True),
+            ]
+            for _, r in df_act_sum.iterrows()
+        ]
+        _style_table(
+            s3, 8.1, 1.3, 4.73, 3.4,
+            ["Décision S&OP", "Nb", "Ruptures", "Ajust. 27"],
+            act_rows,
+            col_widths=[2.13, 0.55, 0.95, 1.1],
+            font_size=8.8,
+            right_align_cols={1, 2, 3},
+        )
+
+        top1_rup_name = str(df_rup_sku.iloc[0]["Article"]) if not df_rup_sku.empty else "-"
+        top1_rup_val = float(df_rup_sku.iloc[0]["Rup_Total_2026_hl"]) if not df_rup_sku.empty else 0.0
+        top3_rup_share = (df_rup_sku.head(3)["Rup_Total_2026_hl"].sum() / tot_rup_26 * 100.0) if tot_rup_26 > 0 else 0.0
+        _add_callout_box(
+            s3, 8.1, 4.95, 4.73, 2.05,
+            "Priorités de sécurisation",
+            [
+                f"Les 3 premiers SKU concentrent {top3_rup_share:.1f}% des ruptures totales.",
+                f"N°1 critique : {top1_rup_name[:30]} ({_fmt_n(top1_rup_val)} hl perdus).",
+                "Priorité : sécuriser l'approvisionnement avant les pics T4.",
+            ],
+            C_NEG,
+        )
+
+    # --------------------------------------------------------------------------
+    # PRÉPARATION DONNÉES MOMENTUM (SLIDES 4, 5, 6)
+    # --------------------------------------------------------------------------
+    MOMENTUM_EXCLUDED_SKUS = {"132ANN"}
+    df_mom_scope = df_view[~df_view["sku_code"].astype(str).isin(MOMENTUM_EXCLUDED_SKUS)].copy() if not df_view.empty else df_view.copy()
+    has_mom = (not df_mom_scope.empty) and ("Momentum_%" in df_mom_scope.columns)
+    tot_base_8m = float(df_mom_scope["SARR_Base_8M_hl_m"].sum()) if has_mom else 0.0
+    tot_rec_3m = float(df_mom_scope["SARR_Recent_3M_hl_m"].sum()) if has_mom else 0.0
+    mom_glob_pct = ((tot_rec_3m / tot_base_8m - 1.0) * 100.0) if tot_base_8m > 0 else 0.0
+    nb_accel = int((df_mom_scope["Momentum_%"] >= 3.0).sum()) if has_mom else 0
+    nb_decel = int((df_mom_scope["Momentum_%"] <= -3.0).sum()) if has_mom else 0
+
+    # --------------------------------------------------------------------------
+    # SLIDE 4 : MOMENTUM GLOBAL (TRAJECTOIRE JAN -> NOV)
+    # --------------------------------------------------------------------------
+    s4 = prs.slides.add_slide(blank_layout)
+    _add_header(s4, "Momentum Global : Inflexion de la Demande (Jan → Nov 2026)", "Run Rate désaisonnalisé mensuel hors anomalie 132ANN — SARR Base (Jan–Août) vs Récent (Sep–Nov)", 4)
+
+    _add_kpi_card(s4, 0.5, 1.25, 2.9, 1.25, "Momentum Global", f"{mom_glob_pct:+.2f}%", "Sep–Nov vs Jan–Août", C_POS if mom_glob_pct >= 0 else C_NEG)
+    _add_kpi_card(s4, 3.6, 1.25, 2.9, 1.25, "SARR Base (Jan–Août)", f"{_fmt_n(tot_base_8m)} hl/m", "Référence 8 mois", C_TEAL)
+    _add_kpi_card(s4, 6.7, 1.25, 2.9, 1.25, "SARR Récent (Sep–Nov)", f"{_fmt_n(tot_rec_3m)} hl/m", f"Écart : {_fmt_n(tot_rec_3m - tot_base_8m, signed=True)} hl/m", C_WARN)
+    _add_kpi_card(s4, 9.8, 1.25, 3.03, 1.25, "Couples SKU × Agence", f"{nb_accel} ↑  /  {nb_decel} ↓", "Accélérations (≥+3%) vs Replis (≤-3%)", C_DARK2)
+
+    dem_m_cols = [f"Dem_NC_2026_{m}" for m in MOIS_LBL[:11] if f"Dem_NC_2026_{m}" in df_mom_scope.columns]
+    coef_m_cols = [f"Coef_Sais_2026_{m}" for m in MOIS_LBL[:11] if f"Coef_Sais_2026_{m}" in df_mom_scope.columns]
+    if has_mom and len(dem_m_cols) == 11 and len(coef_m_cols) == 11:
+        wts_sarr = np.maximum(df_mom_scope["SARR_NC_hl_m"].to_numpy(dtype=float), 1e-9)
+        sarr_curve = []
+        for d_col, c_col in zip(dem_m_cols, coef_m_cols):
+            dem_tot_m = float(df_mom_scope[d_col].sum())
+            c_arr_m = df_mom_scope[c_col].to_numpy(dtype=float)
+            w_c_m = float(np.average(c_arr_m, weights=wts_sarr)) if wts_sarr.sum() > 0 else 1.0
+            sarr_curve.append(round(dem_tot_m / w_c_m, 0) if w_c_m > 0 else 0.0)
+
+        chart_data = CategoryChartData()
+        chart_data.categories = MOIS_LBL[:11]
+        chart_data.add_series("SARR mensuel désaisonnalisé (hl/m)", sarr_curve)
+        chart_data.add_series("SARR Base Jan–Août", [round(tot_base_8m, 0)] * 11)
+        chart_data.add_series("SARR Récent Sep–Nov", [round(tot_rec_3m, 0)] * 11)
+
+        chart_shape = s4.shapes.add_chart(
+            XL_CHART_TYPE.LINE_MARKERS, Inches(0.5), Inches(2.7), Inches(8.6), Inches(4.4), chart_data
+        )
+        ch = chart_shape.chart
+        ch.has_legend = True
+        ch.legend.position = XL_LEGEND_POSITION.BOTTOM
+        ch.legend.font.size = Pt(9)
+        val_ax = ch.value_axis
+        all_y = sarr_curve + [tot_base_8m, tot_rec_3m]
+        if max(all_y) > 0:
+            val_ax.minimum_scale = max(0.0, float(min(all_y)) * 0.90)
+            val_ax.maximum_scale = float(max(all_y)) * 1.08
+        val_ax.tick_labels.font.size = Pt(8.5)
+        ch.category_axis.tick_labels.font.size = Pt(9)
+
+    _add_callout_box(
+        s4, 9.3, 2.7, 3.53, 4.4,
+        "Lecture & Implications S&OP",
+        [
+            f"Tendance globale : {mom_glob_pct:+.2f}% entre la base Jan–Août et la fin d'année (Sep–Nov).",
+            "Une courbe Sep–Nov au-dessus de la base traduit une accélération réelle hors saisonnalité.",
+            "Exclusion appliquée sur 132ANN pour éviter toute distorsion statistique.",
+            "Les slides suivantes détaillent les Top 10 accélérations et Flop 10 décélérations.",
+        ],
+        C_TEAL,
+    )
+
+    # Calcul Top / Flop SKU & Couples pour Slides 5 et 6
+    if has_mom:
+        df_mom_sku = (
+            df_mom_scope.groupby("Article", as_index=False)[
+                ["SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Real_2026_hl", "Rup_Total_2026_hl", "Demande_NC_hl", "Prev_2027_Contrainte_hl"]
+            ]
+            .sum()
+        )
+        df_mom_sku["Momentum_%"] = np.where(
+            df_mom_sku["SARR_Base_8M_hl_m"] > 0,
+            (df_mom_sku["SARR_Recent_3M_hl_m"] / df_mom_sku["SARR_Base_8M_hl_m"] - 1.0) * 100.0,
+            np.nan,
+        )
+        df_mom_sku["Delta_hl_m"] = df_mom_sku["SARR_Recent_3M_hl_m"] - df_mom_sku["SARR_Base_8M_hl_m"]
+        df_mom_sku["Tx_Rup_%"] = np.where(
+            df_mom_sku["Demande_NC_hl"] > 0,
+            df_mom_sku["Rup_Total_2026_hl"] / df_mom_sku["Demande_NC_hl"] * 100.0,
+            0.0,
+        )
+        df_mom_valid = df_mom_sku[
+            df_mom_sku["Momentum_%"].notna() & (df_mom_sku["Real_2026_hl"] >= 500.0) & (df_mom_sku["SARR_Base_8M_hl_m"] >= 50.0)
+        ].copy()
+        df_mom_pairs_valid = df_mom_scope[
+            df_mom_scope["Momentum_%"].notna() & (df_mom_scope["Real_2026_hl"] >= 200.0) & (df_mom_scope["SARR_Base_8M_hl_m"] >= 20.0)
+        ].copy()
+    else:
+        df_mom_valid = pd.DataFrame()
+        df_mom_pairs_valid = pd.DataFrame()
+
+    # --------------------------------------------------------------------------
+    # SLIDE 5 : MOMENTUM DÉTAILLÉ — TOP ACCÉLÉRATIONS
+    # --------------------------------------------------------------------------
+    s5 = prs.slides.add_slide(blank_layout)
+    _add_header(s5, "Momentum Détaillé — TOP Accélérations (Relais de Croissance)", "Top 10 SKU (≥ 500 hl) & Top couples SKU × Agence en plus forte dynamique Sep–Nov vs Jan–Août", 5)
+
+    if not df_mom_valid.empty:
+        top_up = df_mom_valid.nlargest(10, "Momentum_%").copy()
+        top_rows = [
+            [
+                str(r["Article"])[:32],
+                _fmt_n(r["Real_2026_hl"]),
+                _fmt_n(r["SARR_Base_8M_hl_m"]),
+                _fmt_n(r["SARR_Recent_3M_hl_m"]),
+                _fmt_n(r["Delta_hl_m"], signed=True),
+                f"{r['Momentum_%']:+.1f}%",
+            ]
+            for _, r in top_up.iterrows()
+        ]
+        _style_table(
+            s5, 0.5, 1.3, 7.65, 5.7,
+            ["Top 10 SKU Accélération", "Réal. 26", "Base 8M", "Récent 3M", "Gain hl/m", "Momentum"],
+            top_rows,
+            col_widths=[2.95, 0.95, 0.9, 0.95, 0.95, 0.95],
+            font_size=8.6,
+            right_align_cols={1, 2, 3, 4, 5},
+        )
+
+        top_pairs_up = df_mom_pairs_valid.nlargest(6, "Momentum_%") if not df_mom_pairs_valid.empty else pd.DataFrame()
+        pair_up_rows = [
+            [
+                str(r["nom agence"]).replace("Agence ", "")[:14],
+                str(r["Article"])[:22],
+                f"{r['Momentum_%']:+.1f}%",
+            ]
+            for _, r in top_pairs_up.iterrows()
+        ]
+        _style_table(
+            s5, 8.35, 1.3, 4.48, 3.2,
+            ["Top Agence", "SKU", "Mom."],
+            pair_up_rows,
+            col_widths=[1.35, 2.28, 0.85],
+            font_size=8.5,
+            right_align_cols={2},
+        )
+
+        tot_gain_top10 = float(top_up["Delta_hl_m"].sum())
+        _add_callout_box(
+            s5, 8.35, 4.75, 4.48, 2.25,
+            "Actions sur les Tops",
+            [
+                f"Les 10 Tops génèrent {_fmt_n(tot_gain_top10, signed=True)} hl/m additionnels.",
+                "Sécuriser les capacités de production et stocks tampons sur T1–T2 2027.",
+                "Prioriser l'allocation sur les agences en sur-accélération.",
+            ],
+            C_POS,
+        )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 6 : MOMENTUM DÉTAILLÉ — FLOP DÉCÉLÉRATIONS
+    # --------------------------------------------------------------------------
+    s6 = prs.slides.add_slide(blank_layout)
+    _add_header(s6, "Momentum Détaillé — FLOP Décélérations (Signaux d'Alerte)", "Top 10 SKU (≥ 500 hl) & couples SKU × Agence en plus fort repli Sep–Nov vs Jan–Août", 6)
+
+    if not df_mom_valid.empty:
+        top_dn = df_mom_valid.nsmallest(10, "Momentum_%").copy()
+        dn_rows = [
+            [
+                str(r["Article"])[:30],
+                _fmt_n(r["SARR_Base_8M_hl_m"]),
+                _fmt_n(r["SARR_Recent_3M_hl_m"]),
+                _fmt_n(r["Delta_hl_m"], signed=True),
+                f"{r['Momentum_%']:+.1f}%",
+                f"{r['Tx_Rup_%']:.1f}%",
+            ]
+            for _, r in top_dn.iterrows()
+        ]
+        _style_table(
+            s6, 0.5, 1.3, 7.65, 5.7,
+            ["Flop 10 SKU Décélération", "Base 8M", "Récent 3M", "Perte hl/m", "Momentum", "Tx Rup.26"],
+            dn_rows,
+            col_widths=[2.85, 0.9, 0.95, 1.0, 0.98, 0.97],
+            font_size=8.6,
+            right_align_cols={1, 2, 3, 4, 5},
+        )
+
+        top_pairs_dn = df_mom_pairs_valid.nsmallest(6, "Momentum_%") if not df_mom_pairs_valid.empty else pd.DataFrame()
+        pair_dn_rows = [
+            [
+                str(r["nom agence"]).replace("Agence ", "")[:14],
+                str(r["Article"])[:22],
+                f"{r['Momentum_%']:+.1f}%",
+            ]
+            for _, r in top_pairs_dn.iterrows()
+        ]
+        _style_table(
+            s6, 8.35, 1.3, 4.48, 3.2,
+            ["Flop Agence", "SKU", "Mom."],
+            pair_dn_rows,
+            col_widths=[1.35, 2.28, 0.85],
+            font_size=8.5,
+            right_align_cols={2},
+        )
+
+        tot_loss_flop10 = float(top_dn["Delta_hl_m"].sum())
+        _add_callout_box(
+            s6, 8.35, 4.75, 4.48, 2.25,
+            "Diagnostic & Plans de Relance",
+            [
+                f"Les 10 Flops pèsent {_fmt_n(tot_loss_flop10, signed=True)} hl/m sur la tendance.",
+                "Croiser avec Tx Rup.26 : un taux élevé signale un manque produit plutôt qu'une perte de demande.",
+                "Revoir l'animation commerciale et le positionnement prix sur les baisses structurelles.",
+            ],
+            C_NEG,
+        )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 7 : ENJEUX TERRITORIAUX — POIDS & DYNAMIQUE DES AGENCES
+    # --------------------------------------------------------------------------
+    s7 = prs.slides.add_slide(blank_layout)
+    _add_header(s7, "Enjeux Territoriaux : Poids & Dynamique des Agences", "Classement par part dans le volume global 2027 et évolution 2026 → 2027", 7)
+
+    if not df_view.empty:
+        df_ag = (
+            df_view.groupby("nom agence", as_index=False)[
+                ["Real_2026_hl", "Rup_Total_2026_hl", "Demande_NC_hl", "Prev_2027_Contrainte_hl"]
+            ]
+            .sum()
+            .sort_values("Prev_2027_Contrainte_hl", ascending=False)
+        )
+        df_ag["Poids_%"] = np.where(tot_prev_net_27 > 0, df_ag["Prev_2027_Contrainte_hl"] / tot_prev_net_27 * 100.0, 0.0)
+        df_ag["Croiss_%"] = np.where(df_ag["Real_2026_hl"] > 0, (df_ag["Prev_2027_Contrainte_hl"] / df_ag["Real_2026_hl"] - 1.0) * 100.0, np.nan)
+        df_ag["Tx_Rup_%"] = np.where(df_ag["Demande_NC_hl"] > 0, df_ag["Rup_Total_2026_hl"] / df_ag["Demande_NC_hl"] * 100.0, 0.0)
+
+        ag_rows = [
+            [
+                str(r["nom agence"])[:24],
+                f"{r['Poids_%']:.1f}%",
+                _fmt_n(r["Real_2026_hl"]),
+                _fmt_n(r["Prev_2027_Contrainte_hl"]),
+                f"{r['Croiss_%']:+.1f}%" if pd.notna(r["Croiss_%"]) else "-",
+                f"{r['Tx_Rup_%']:.1f}%",
+            ]
+            for _, r in df_ag.head(16).iterrows()
+        ]
+        _style_table(
+            s7, 0.5, 1.28, 7.65, 5.85,
+            ["Agence", "Poids 27", "Réal. 2026", "Prév. 2027", "Croiss.", "Tx Rup."],
+            ag_rows,
+            col_widths=[2.55, 0.9, 1.15, 1.15, 0.95, 0.95],
+            font_size=8.2,
+            right_align_cols={1, 2, 3, 4, 5},
+        )
+
+        top_ag_chart = df_ag.head(10).iloc[::-1]
+        cd_ag = CategoryChartData()
+        cd_ag.categories = [str(x).replace("Agence ", "")[:18] for x in top_ag_chart["nom agence"]]
+        cd_ag.add_series("Poids volume 2027 (%)", [round(float(x), 1) for x in top_ag_chart["Poids_%"]])
+        ch_ag = s7.shapes.add_chart(
+            XL_CHART_TYPE.BAR_CLUSTERED, Inches(8.35), Inches(1.28), Inches(4.48), Inches(3.85), cd_ag
+        ).chart
+        ch_ag.has_legend = False
+        ch_ag.has_title = True
+        ch_ag.chart_title.text_frame.text = "Top 10 Agences — Poids 2027 (%)"
+        ch_ag.chart_title.text_frame.paragraphs[0].font.size = Pt(11)
+        ch_ag.category_axis.tick_labels.font.size = Pt(8)
+        ch_ag.value_axis.tick_labels.font.size = Pt(8)
+
+        top3_ag_w = float(df_ag.head(3)["Poids_%"].sum())
+        top1_ag_name = str(df_ag.iloc[0]["nom agence"]) if not df_ag.empty else "-"
+        _add_callout_box(
+            s7, 8.35, 5.3, 4.48, 1.83,
+            "Concentration territoriale",
+            [
+                f"Les 3 premières agences représentent {top3_ag_w:.1f}% du volume total 2027.",
+                f"Leader : {top1_ag_name} ({float(df_ag.iloc[0]['Poids_%']):.1f}%).",
+            ],
+            C_TEAL,
+        )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 8 : RISQUES OPÉRATIONNELS 2027 — CONTRAINTES (HORS RUPTURES)
+    # --------------------------------------------------------------------------
+    s8 = prs.slides.add_slide(blank_layout)
+    _add_header(s8, "Risques Opérationnels 2027 : Contraintes (Hors Ruptures)", "Synthèse des contraintes saisies et impact net sur la prévision 2027", 8)
+
+    c_rows_clean = constraints_rows or []
+    tot_imp_c = float(df_view["Autre_Contrainte_hl"].sum()) if (not df_view.empty and "Autre_Contrainte_hl" in df_view.columns) else 0.0
+
+    _add_kpi_card(s8, 0.5, 1.3, 3.8, 1.25, "Contraintes Actives", str(len(c_rows_clean)), "Lignes validées dans l'outil", C_WARN)
+    _add_kpi_card(s8, 4.55, 1.3, 4.1, 1.25, "Impact Net sur 2027", f"{_fmt_n(tot_imp_c, 1, signed=True)} hl", "Écart vs Demande Non Contrainte", C_NEG if tot_imp_c < 0 else C_TEAL)
+    _add_kpi_card(s8, 8.9, 1.3, 3.93, 1.25, "Prévision 2027 Contrainte", f"{_fmt_n(tot_prev_net_27)} hl", "Base retenue après contraintes", C_DARK2)
+
+    if c_rows_clean:
+        c_tbl_rows = [
+            [
+                str(r.get("Agence", ""))[:18],
+                str(r.get("SKU", ""))[:24],
+                str(r.get("Mois", "")),
+                str(r.get("Type contrainte", ""))[:24],
+                f"{r.get('Mode', '')}: {float(r.get('Valeur', 0.0)):+.1f}",
+                str(r.get("Commentaire", ""))[:28],
+            ]
+            for r in c_rows_clean[:12]
+        ]
+        _style_table(
+            s8, 0.5, 2.8, 12.33, 3.25,
+            ["Agence", "SKU", "Mois", "Type contrainte", "Méthode / Val.", "Commentaire"],
+            c_tbl_rows,
+            col_widths=[1.8, 2.4, 0.7, 2.43, 1.6, 3.4],
+            font_size=8.5,
+            right_align_cols={4},
+        )
+    else:
+        _add_callout_box(
+            s8, 0.5, 2.8, 12.33, 2.2,
+            "Aucune contrainte opérationnelle validée à ce stade",
+            [
+                "La prévision 2027 affichée reflète actuellement la demande brute ajustée des règles S&OP.",
+                "Utilisez l'onglet « Contraintes 2027 (Hors ruptures) » pour simuler puis valider des plafonds industriels, logistiques, tarifaires ou concurrentiels avant le comité.",
+            ],
+            C_WARN,
+        )
+
+    note_c = constraints_comment.strip() if constraints_comment else "Aucun commentaire général saisi sur les contraintes 2027."
+    _add_callout_box(
+        s8, 0.5, 6.2, 12.33, 0.95,
+        "Hypothèses & Commentaires généraux S&OP",
+        [note_c[:220]],
+        C_DARK2,
+    )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 9 : DÉCISIONS & PLAN D'ACTION S&OP
+    # --------------------------------------------------------------------------
+    s9 = prs.slides.add_slide(blank_layout)
+    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 9)
+
+    _add_callout_box(
+        s9, 0.5, 1.4, 6.0, 2.6,
+        "1. Éradication des Ruptures Critiques",
+        [
+            f"Récupérer les {_fmt_n(tot_rup_26)} hl perdus en 2026 ({tx_rup_global:.2f}% de la demande).",
+            "Rehausser les stocks de sécurité sur les SKU à forte occurrence de rupture.",
+            "Aligner les lancements de production avant les pics saisonniers.",
+        ],
+        C_NEG,
+    )
+    _add_callout_box(
+        s9, 6.8, 1.4, 6.03, 2.6,
+        "2. Capitaliser sur les TOP Momentum",
+        [
+            f"Tendance globale récente : {mom_glob_pct:+.2f}% ({nb_accel} couples en accélération).",
+            "Allouer les capacités additionnelles en priorité aux Top 10 SKU porteurs.",
+            "Valider la couverture logistique sur les agences locomotives.",
+        ],
+        C_POS,
+    )
+    _add_callout_box(
+        s9, 0.5, 4.3, 6.0, 2.6,
+        "3. Traitement des FLOP Momentum",
+        [
+            f"Investiquer les {nb_decel} couples en repli (≥ 3% de baisse désaisonnalisée).",
+            "Isoler les baisses causées par les ruptures de fin d'année vs baisse commerciale.",
+            "Déployer des plans d'activation ciblés ou ajuster les prévisions à la baisse.",
+        ],
+        C_WARN,
+    )
+    _add_callout_box(
+        s9, 6.8, 4.3, 6.03, 2.6,
+        "4. Arbitrages Capacité & Gouvernance",
+        [
+            f"Valider l'impact net des contraintes ({_fmt_n(tot_imp_c, 1, signed=True)} hl) en séance S&OP.",
+            "Arbitrer les réallocations inter-agences selon le poids stratégique 2027.",
+            "Suivre mensuellement le Réalisé vs Prévision 2027 et ajuster le SARR.",
+        ],
+        C_TEAL,
+    )
+
+    out_buf = io.BytesIO()
+    prs.save(out_buf)
+    out_buf.seek(0)
+    return out_buf.getvalue()
+
+
 # ==============================================================================
 # 3. INTERFACE STREAMLIT
 # ==============================================================================
@@ -2312,6 +3167,40 @@ k4.metric(
     f"Hausse marché : {market_growth_info['applied_rate'] * 100:+.2f}%",
 )
 k5.metric("Ajustement 2027 net", f"{tot_ajust:+,.0f} hl".replace(",", " "))
+
+# Bouton de génération du reporting PowerPoint S&OP
+col_ppt_btn, col_ppt_dl, _ = st.columns([1.4, 1.6, 3.0])
+with col_ppt_btn:
+    if st.button("📽️ Générer le Reporting PPT (.pptx)", key="btn_gen_sop_pptx"):
+        try:
+            _active_f = {
+                "Agence": sel_ag,
+                "SKU": sel_sku,
+                "Format": sel_fmt,
+                "Décision": sel_act,
+            }
+            st.session_state["sop_pptx_bytes"] = build_sop_pptx_report(
+                df_view=df_view,
+                market_growth_info=market_growth_info,
+                has_dp=has_dp,
+                constraints_rows=st.session_state.get("other_constraints_2027", []),
+                constraints_comment=st.session_state.get("other_constraints_general_comment", ""),
+                active_filters=_active_f,
+            )
+            st.session_state["sop_pptx_name"] = f"Reporting_SOP_2027_{datetime.date.today().strftime('%Y%m%d')}.pptx"
+        except ImportError:
+            st.error("Le package 'python-pptx' est requis pour générer le PowerPoint. Ajoutez 'python-pptx' dans requirements.txt.")
+        except Exception as _e_ppt:
+            st.error(f"Erreur lors de la génération du PPT : {_e_ppt}")
+with col_ppt_dl:
+    if st.session_state.get("sop_pptx_bytes"):
+        st.download_button(
+            "⬇️ Télécharger le Reporting PPT",
+            data=st.session_state["sop_pptx_bytes"],
+            file_name=st.session_state.get("sop_pptx_name", "Reporting_SOP_2027.pptx"),
+            mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            key="dl_sop_pptx",
+        )
 
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
