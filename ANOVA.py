@@ -3641,7 +3641,7 @@ tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5, tab_chat = st.tabs(
     "⚠️ Contraintes 2027 (Hors ruptures)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "🗺️ Carte Madagascar (Agences)",
-    "🤓💬 Chargé S&OP",
+    "💬 Chargé S&OP",
 ])
 
 with tab1:
