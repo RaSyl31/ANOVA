@@ -7,3 +7,4 @@ openpyxl
 statsmodels
 python-pptx
 openai
+google-genai
