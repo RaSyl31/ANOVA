@@ -182,9 +182,10 @@ st.markdown(
             gap: 1.5rem;
         }
         .sop-hero-logo {
-            height: 112px;
+            height: 138px;
             width: auto;
-            border-radius: 12px;
+            margin-right: 1.75rem;
+            border-radius: 14px;
             border: 1px solid rgba(190, 242, 100, 0.28);
             box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
             object-fit: contain;
