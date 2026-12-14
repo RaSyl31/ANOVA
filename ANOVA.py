@@ -3447,17 +3447,33 @@ _render_dynamic_bg(st.session_state.get("filter_segment_top", []))
 st.markdown(
     """
     <style>
+    @keyframes sopAlertBlink {
+        0%, 100% {
+            opacity: 1;
+            box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.65), 0 6px 18px rgba(220, 38, 38, 0.55);
+        }
+        50% {
+            opacity: 0.68;
+            box-shadow: 0 0 18px 4px rgba(251, 191, 36, 0.85), 0 6px 22px rgba(239, 68, 68, 0.8);
+        }
+    }
+    .st-key-btn_sop_alert {
+        display: flex !important;
+        justify-content: flex-end !important;
+    }
     .st-key-btn_sop_alert button {
+        width: auto !important;
+        min-width: unset !important;
         background: linear-gradient(135deg, #EF4444 0%, #C81E1E 100%) !important;
         color: #FFFFFF !important;
         border: 2px solid #FBBF24 !important;
-        border-radius: 14px !important;
-        padding: 0.48rem 0.95rem !important;
+        border-radius: 12px !important;
+        padding: 0.38rem 0.85rem !important;
         font-weight: 800 !important;
-        font-size: 0.95rem !important;
+        font-size: 0.86rem !important;
         letter-spacing: 0.04em !important;
-        box-shadow: 0 8px 22px rgba(220, 38, 38, 0.42) !important;
-        transition: transform 0.16s ease, box-shadow 0.16s ease !important;
+        animation: sopAlertBlink 1.2s ease-in-out infinite !important;
+        transition: transform 0.16s ease !important;
     }
     .st-key-btn_sop_alert button p {
         color: #FFFFFF !important;
@@ -3810,7 +3826,7 @@ def _render_alerts_body():
 
 
 with _alert_btn_slot.container():
-    if st.button(f"⚠️ ALERT ({_n_al_tot})", key="btn_sop_alert", use_container_width=True):
+    if st.button(f"⚠️ ALERT ({_n_al_tot})", key="btn_sop_alert", use_container_width=False):
         if hasattr(st, "dialog"):
             @st.dialog("🚨 Alertes S&OP — Momentum en baisse & Ruptures élevées", width="large")
             def _show_sop_alerts_dialog():
