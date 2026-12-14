@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 st.set_page_config(
-    page_title="S&OP Boissons — Analyse SARR SKU × Agence",
+    page_title="S&OP — Analyse SARR SKU × Agence",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -3497,7 +3497,7 @@ _alert_btn_slot = _col_alert_top.empty()
 st.markdown(
     """
     <div class="sop-hero">
-        <div class="sop-eyebrow">● Outil S&OP</div>
+        <div class="sop-eyebrow">● Outil S&OP by Perf_Co ●</div>
         <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
         <p class="sop-hero-sub">
             Méthodologie SARR (Seasonally Adjusted Run Rate)
