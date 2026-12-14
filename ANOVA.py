@@ -167,6 +167,16 @@ st.markdown(
             border: 1px solid rgba(110, 231, 183, 0.4) !important;
         }
 
+        [data-testid="stMainBlockContainer"],
+        [data-testid="stAppViewBlockContainer"],
+        .main .block-container {
+            padding-top: 1.25rem !important;
+        }
+        [data-testid="stHeader"] {
+            background: transparent !important;
+            height: 2.1rem !important;
+        }
+
         .sop-hero {
             background: linear-gradient(125deg, rgba(11, 43, 38, 0.94) 0%, rgba(5, 31, 32, 0.90) 65%, rgba(20, 184, 166, 0.16) 100%);
             border: 1px solid var(--border-subtle);
@@ -4549,16 +4559,50 @@ with tab3:
                 .merge(real_2026_by_w[["week_label", "Real_26_w"]], on="week_label", how="left")
             )
 
+            _mois_noms_27 = [
+                "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+                "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
+            ]
+            _sel_mois_w = st.multiselect(
+                "Filtrer le graphe par mois (pour voir les semaines du mois)",
+                _mois_noms_27,
+                key="filter_2027_week_months",
+            )
+            if _sel_mois_w:
+                _sel_m_nums = {_mois_noms_27.index(m) + 1 for m in _sel_mois_w}
+                _keep_idx = []
+                for _idx, _row_wm in week_meta_2027.reset_index(drop=True).iterrows():
+                    _d0, _d1 = _row_wm["Debut"], _row_wm["Fin"]
+                    _cur = _d0
+                    _hit = False
+                    while _cur <= _d1:
+                        if _cur.year == 2027 and _cur.month in _sel_m_nums:
+                            _hit = True
+                            break
+                        _cur += datetime.timedelta(days=1)
+                    if _hit:
+                        _keep_idx.append(_idx)
+            else:
+                _keep_idx = list(range(len(week_labels_2027)))
+
+            _w_labels_plot = [week_labels_2027[i] for i in _keep_idx]
+            _y_net_plot = [y_net_w[i] for i in _keep_idx]
+            _y_rup_plot = [y_rup_w[i] for i in _keep_idx]
+            _meta_plot = week_meta_2027.reset_index(drop=True).iloc[_keep_idx].copy()
+            _meta_plot["Deb_str"] = _meta_plot["Debut"].apply(lambda d: d.strftime("%d/%m"))
+            _meta_plot["Fin_str"] = _meta_plot["Fin"].apply(lambda d: d.strftime("%d/%m"))
+            _df_real_plot = df_real_26_align[df_real_26_align["week_label"].isin(_w_labels_plot)].copy()
+
             fig_2027_w = go.Figure()
             fig_2027_w.add_trace(
                 go.Bar(
-                    x=week_labels_2027,
-                    y=y_net_w,
+                    x=_w_labels_plot,
+                    y=_y_net_plot,
                     name="Ventes prévues 2027 (nettes)",
                     marker_color="#6EE7B7",
-                    customdata=week_meta_2027[["Jours_Travailles", "Jours_Feries"]].to_numpy(),
+                    customdata=_meta_plot[["Jours_Travailles", "Jours_Feries", "Deb_str", "Fin_str"]].to_numpy(),
                     hovertemplate=(
-                        "<b>%{x}</b><br>"
+                        "<b>%{x}</b> (%{customdata[2]} → %{customdata[3]})<br>"
                         "Ventes nettes 2027 : %{y:,.1f} hl<br>"
                         "Jours travaillés : %{customdata[0]} (Fériés : %{customdata[1]})"
                         "<extra></extra>"
@@ -4567,8 +4611,8 @@ with tab3:
             )
             fig_2027_w.add_trace(
                 go.Bar(
-                    x=week_labels_2027,
-                    y=y_rup_w,
+                    x=_w_labels_plot,
+                    y=_y_rup_plot,
                     name="Ruptures potentielles 2027",
                     marker_color="#FB7185",
                     hovertemplate="<b>%{x}</b><br>Ruptures est. 2027 : %{y:,.1f} hl<extra></extra>",
@@ -4576,8 +4620,8 @@ with tab3:
             )
             fig_2027_w.add_trace(
                 go.Scatter(
-                    x=df_real_26_align["week_label"],
-                    y=df_real_26_align["Real_26_w"],
+                    x=_df_real_plot["week_label"],
+                    y=_df_real_plot["Real_26_w"],
                     name="Réalisé 2026 (hl)",
                     mode="lines+markers",
                     line=dict(color="#F59E0B", width=2.5),
@@ -4586,13 +4630,14 @@ with tab3:
                     hovertemplate="<b>%{x}</b><br>Réalisé 2026 : %{y:,.1f} hl<extra></extra>",
                 )
             )
-            max_27_bars = max((n + r for n, r in zip(y_net_w, y_rup_w)), default=1.0)
+            max_27_bars = max((n + r for n, r in zip(_y_net_plot, _y_rup_plot)), default=1.0)
             max_26_real = (
-                float(df_real_26_align["Real_26_w"].max())
-                if df_real_26_align["Real_26_w"].notna().any()
+                float(_df_real_plot["Real_26_w"].max())
+                if _df_real_plot["Real_26_w"].notna().any()
                 else 0.0
             )
             max_27_w = max(max_27_bars, max_26_real, 1.0)
+            _w_title_suffix = f" — {', '.join(_sel_mois_w)}" if _sel_mois_w else ""
             fig_2027_w.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="rgba(11, 43, 38, 0.55)",
@@ -4601,7 +4646,7 @@ with tab3:
                 barmode="stack",
                 height=440,
                 margin=dict(t=80, b=65, l=65, r=25),
-                title="Répartition hebdomadaire 2027 (calibrée 2026 : jour semaine × intra-mois × pré-fêtes) vs Réalisé 2026",
+                title=f"Répartition hebdomadaire 2027 (calibrée 2026 : jour semaine × intra-mois × pré-fêtes) vs Réalisé 2026{_w_title_suffix}",
                 xaxis=dict(title="Semaine 2027", tickangle=-45),
                 yaxis=dict(
                     title="Volume (hl)",
