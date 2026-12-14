@@ -48,12 +48,12 @@ FLOATING_CHAT_CSS = """
 .st-key-sop_chat_fab button {
     background: linear-gradient(135deg, #0B3B36 0%, #14534B 100%) !important;
     color: #F4F7F5 !important;
-    border: 1.5px solid rgba(110, 231, 183, 0.55) !important;
+    border: 2px solid rgba(110, 231, 183, 0.65) !important;
     border-radius: 999px !important;
-    padding: 0.72rem 1.35rem !important;
-    font-weight: 700 !important;
-    font-size: 0.98rem !important;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+    padding: 0.95rem 1.75rem !important;
+    font-weight: 800 !important;
+    font-size: 1.14rem !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62) !important;
     transition: transform 0.18s ease, box-shadow 0.18s ease !important;
 }
 .st-key-sop_chat_fab button p {
