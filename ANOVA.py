@@ -3763,7 +3763,7 @@ with col_ppt_dl:
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5, tab_chat = st.tabs([
+tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5 = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "📈 Momentum",
@@ -3771,7 +3771,6 @@ tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab5, tab_chat = st.tabs(
     "⚠️ Contraintes 2027 (Hors ruptures)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "🗺️ Carte Madagascar (Agences)",
-    "💬 Chargé S&OP 😎",
 ])
 
 with tab1:
@@ -5280,9 +5279,9 @@ with tab_momentum:
             key="dl_momentum_xlsx",
         )
 
-with tab_chat:
-    try:
-        from chatbot_sop_cloud import render_chatbot
-        render_chatbot(df_view)
-    except Exception as exc:
-        st.error(f"Impossible de charger l'assistant S&OP : {exc}")
+# Widget flottant de discussion instantanée en bas à droite : Chargé S&OP 😎
+try:
+    from chatbot_sop_cloud import render_chatbot
+    render_chatbot(df_view)
+except Exception as exc:
+    st.error(f"Impossible de charger le Chargé S&OP : {exc}")
