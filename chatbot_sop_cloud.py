@@ -181,15 +181,23 @@ FLOATING_CHAT_CSS = """
     padding: 5px 8px !important;
     border: 1px solid rgba(110, 231, 183, 0.32) !important;
 }
-.st-key-sop_chat_window input[type="text"] {
+.st-key-sop_chat_window input[type="text"],
+.st-key-sop_chat_window textarea {
     background: rgba(11, 43, 38, 0.95) !important;
     color: #F4F7F5 !important;
     -webkit-text-fill-color: #F4F7F5 !important;
     border: none !important;
     border-radius: 12px !important;
     font-size: 0.93rem !important;
+    line-height: 1.4 !important;
 }
-.st-key-sop_chat_window input[type="text"]::placeholder {
+.st-key-sop_chat_window textarea {
+    resize: vertical !important;
+    min-height: 52px !important;
+    max-height: 220px !important;
+}
+.st-key-sop_chat_window input[type="text"]::placeholder,
+.st-key-sop_chat_window textarea::placeholder {
     color: #9FB8AC !important;
     -webkit-text-fill-color: #9FB8AC !important;
 }
@@ -379,10 +387,11 @@ def render_chatbot(df_view):
 
         with st.form("sop_chat_form", clear_on_submit=True, border=False):
             col_inp, col_btn = st.columns([5.8, 0.8])
-            saisie = col_inp.text_input(
+            saisie = col_inp.text_area(
                 "Message",
-                placeholder="Écrivez votre message...",
+                placeholder="Écrivez votre message... (Ctrl+Entrée ou ➤ pour envoyer)",
                 label_visibility="collapsed",
+                height=68,
                 key="sop_chat_text_input",
             )
             envoye = col_btn.form_submit_button("➤", use_container_width=True)
