@@ -3867,55 +3867,44 @@ def _render_alerts_body():
         "Périmètre filtré : " + (" | ".join(_f_parts) if _f_parts else "Toutes agences & tous segments")
     )
 
-    _max_vol_def = float(
-        max(
-            float(_df_al_mom["Momentum_hl_m"].abs().max()) if not _df_al_mom.empty else 0.0,
-            float(_df_al_up["Momentum_hl_m"].abs().max()) if not _df_al_up.empty else 0.0,
-            float(_df_al_rup["Rup_Total_2026_hl"].abs().max()) if not _df_al_rup.empty else 0.0,
-            1000.0,
-        )
-    )
-    _max_pct_def = float(
-        max(
-            float(_df_al_mom["Momentum_%"].abs().max()) if not _df_al_mom.empty else 0.0,
-            float(_df_al_up["Momentum_%"].abs().max()) if not _df_al_up.empty else 0.0,
-            float(_df_al_rup["Tx_Rupture_%"].abs().max()) if not _df_al_rup.empty else 0.0,
-            100.0,
-        )
-    )
-
     _af1, _af2, _af3, _af4 = st.columns(4)
     _al_vol_min = _af1.number_input(
-        "Seuil Min Volume |Δ| (hl)", min_value=0.0, value=0.0, step=50.0, key="al_vol_min"
+        "Seuil Min Volume |Δ| (hl)", min_value=0.0, value=0.0, step=50.0, key="al_vol_min",
+        help="0 = pas de minimum"
     )
     _al_vol_max = _af2.number_input(
-        "Seuil Max Volume |Δ| (hl)", min_value=0.0, value=float(np.ceil(_max_vol_def)), step=100.0, key="al_vol_max"
+        "Seuil Max Volume |Δ| (hl)", min_value=0.0, value=0.0, step=100.0, key="al_vol_max",
+        help="0 = illimité (filtre Volume inactif si Min=0 et Max=0)"
     )
     _al_pct_min = _af3.number_input(
-        "Seuil Min |%| (%)", min_value=0.0, value=0.0, step=1.0, key="al_pct_min"
+        "Seuil Min |%| (%)", min_value=0.0, value=0.0, step=1.0, key="al_pct_min",
+        help="0 = pas de minimum"
     )
     _al_pct_max = _af4.number_input(
-        "Seuil Max |%| (%)", min_value=0.0, value=float(np.ceil(_max_pct_def)), step=5.0, key="al_pct_max"
+        "Seuil Max |%| (%)", min_value=0.0, value=0.0, step=5.0, key="al_pct_max",
+        help="0 = illimité (filtre % inactif si Min=0 et Max=0)"
     )
 
-    _mom_dn_f = _df_al_mom[
-        (_df_al_mom["Momentum_hl_m"].abs() >= _al_vol_min)
-        & (_df_al_mom["Momentum_hl_m"].abs() <= _al_vol_max)
-        & (_df_al_mom["Momentum_%"].abs() >= _al_pct_min)
-        & (_df_al_mom["Momentum_%"].abs() <= _al_pct_max)
-    ].copy()
-    _mom_up_f = _df_al_up[
-        (_df_al_up["Momentum_hl_m"].abs() >= _al_vol_min)
-        & (_df_al_up["Momentum_hl_m"].abs() <= _al_vol_max)
-        & (_df_al_up["Momentum_%"].abs() >= _al_pct_min)
-        & (_df_al_up["Momentum_%"].abs() <= _al_pct_max)
-    ].copy()
-    _rup_f = _df_al_rup[
-        (_df_al_rup["Rup_Total_2026_hl"] >= _al_vol_min)
-        & (_df_al_rup["Rup_Total_2026_hl"] <= _al_vol_max)
-        & (_df_al_rup["Tx_Rupture_%"] >= _al_pct_min)
-        & (_df_al_rup["Tx_Rupture_%"] <= _al_pct_max)
-    ].copy()
+    def _filter_alert_or(df_a, col_vol, col_pct):
+        if df_a.empty:
+            return df_a
+        vol_active = (_al_vol_min > 0) or (_al_vol_max > 0)
+        pct_active = (_al_pct_min > 0) or (_al_pct_max > 0)
+        if not vol_active and not pct_active:
+            return df_a.copy()
+        v_s = df_a[col_vol].abs()
+        p_s = df_a[col_pct].abs()
+        v_ok = (v_s >= _al_vol_min) & (v_s <= (_al_vol_max if _al_vol_max > 0 else np.inf))
+        p_ok = (p_s >= _al_pct_min) & (p_s <= (_al_pct_max if _al_pct_max > 0 else np.inf))
+        if vol_active and pct_active:
+            return df_a[v_ok | p_ok].copy()
+        if vol_active:
+            return df_a[v_ok].copy()
+        return df_a[p_ok].copy()
+
+    _mom_dn_f = _filter_alert_or(_df_al_mom, "Momentum_hl_m", "Momentum_%")
+    _mom_up_f = _filter_alert_or(_df_al_up, "Momentum_hl_m", "Momentum_%")
+    _rup_f = _filter_alert_or(_df_al_rup, "Rup_Total_2026_hl", "Tx_Rupture_%")
 
     _ak1, _ak2, _ak3 = st.columns(3)
     _ak1.metric("📉 Momentum en baisse (< 0 %)", f"{len(_mom_dn_f)} couples")
