@@ -40,75 +40,94 @@ FLOATING_CHAT_CSS = """
 <style>
 .st-key-sop_chat_fab {
     position: fixed !important;
-    bottom: 38px !important;
-    right: 24px !important;
+    bottom: 42px !important;
+    right: 26px !important;
     z-index: 9999 !important;
     width: auto !important;
 }
 .st-key-sop_chat_fab button {
-    background: linear-gradient(135deg, #7A74D9 0%, #5F58C7 100%) !important;
-    color: #FFFFFF !important;
-    border: 1px solid rgba(255, 255, 255, 0.45) !important;
+    background: linear-gradient(135deg, #0B3B36 0%, #14534B 100%) !important;
+    color: #F4F7F5 !important;
+    border: 1.5px solid rgba(110, 231, 183, 0.55) !important;
     border-radius: 999px !important;
-    padding: 0.65rem 1.25rem !important;
+    padding: 0.72rem 1.35rem !important;
     font-weight: 700 !important;
-    font-size: 0.94rem !important;
-    box-shadow: 0 12px 30px rgba(72, 66, 165, 0.42) !important;
+    font-size: 0.98rem !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
     transition: transform 0.18s ease, box-shadow 0.18s ease !important;
+}
+.st-key-sop_chat_fab button p {
+    color: #F4F7F5 !important;
 }
 .st-key-sop_chat_fab button:hover {
     transform: translateY(-2px) !important;
-    box-shadow: 0 16px 34px rgba(72, 66, 165, 0.55) !important;
+    border-color: #6EE7B7 !important;
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.65) !important;
 }
 
 .st-key-sop_chat_window,
 [data-testid="stVerticalBlockBorderWrapper"]:has(.sop-chat-win-marker) {
     position: fixed !important;
-    bottom: 38px !important;
-    right: 24px !important;
-    width: 370px !important;
+    bottom: 42px !important;
+    right: 26px !important;
+    width: 470px !important;
     max-width: calc(100vw - 28px) !important;
     z-index: 9999 !important;
-    background: linear-gradient(180deg, #ECEFFF 0%, #E5EDFA 62%, #D7ECEA 100%) !important;
-    border: 1px solid rgba(255, 255, 255, 0.85) !important;
+    background: linear-gradient(180deg, #0B2B26 0%, #061D1E 100%) !important;
+    border: 1.5px solid rgba(110, 231, 183, 0.38) !important;
     border-radius: 22px !important;
-    padding: 12px 14px 12px 14px !important;
-    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.35) !important;
-    color: #2E334D !important;
-}
-
-.st-key-sop_chat_window [data-testid="stHorizontalBlock"] button {
-    border-radius: 999px !important;
+    padding: 14px 16px 14px 16px !important;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72) !important;
+    color: #F4F7F5 !important;
+    font-family: "Plus Jakarta Sans", sans-serif !important;
 }
 
 .st-key-chat_cloud_reset button,
 .st-key-sop_chat_minimize button {
-    background: rgba(255, 255, 255, 0.88) !important;
-    color: #5B57B5 !important;
-    border: 1px solid rgba(91, 87, 181, 0.16) !important;
+    background: rgba(22, 56, 50, 0.96) !important;
+    color: #6EE7B7 !important;
+    border: 1px solid rgba(110, 231, 183, 0.40) !important;
     border-radius: 50% !important;
-    min-height: 30px !important;
-    height: 30px !important;
-    width: 30px !important;
+    min-height: 34px !important;
+    height: 34px !important;
+    width: 34px !important;
     padding: 0 !important;
     font-weight: 700 !important;
-    box-shadow: 0 2px 6px rgba(91, 87, 181, 0.12) !important;
+    font-size: 0.95rem !important;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32) !important;
+}
+.st-key-chat_cloud_reset button p,
+.st-key-sop_chat_minimize button p {
+    color: #6EE7B7 !important;
+    font-weight: 700 !important;
+    margin: 0 !important;
+}
+.st-key-chat_cloud_reset button:hover,
+.st-key-sop_chat_minimize button:hover {
+    background: #1B4B43 !important;
+    border-color: #6EE7B7 !important;
 }
 
 .sop-chat-top-title {
     text-align: right;
     font-weight: 800;
-    font-size: 0.96rem;
+    font-size: 1.05rem;
     letter-spacing: 0.03em;
-    color: #5B57B5;
+    color: #6EE7B7;
     padding-top: 4px;
     line-height: 1.2;
+}
+.sop-chat-top-sub {
+    text-align: right;
+    font-size: 0.75rem;
+    color: #B7D4C3;
+    margin-top: 2px;
 }
 
 .sop-bubble-row {
     display: flex;
     width: 100%;
-    margin: 7px 0;
+    margin: 9px 0;
 }
 .sop-bubble-row.bot {
     justify-content: flex-start;
@@ -117,62 +136,79 @@ FLOATING_CHAT_CSS = """
     justify-content: flex-end;
 }
 .sop-bubble {
-    max-width: 84%;
-    padding: 10px 14px;
-    font-size: 0.88rem;
-    line-height: 1.42;
+    max-width: 86%;
+    padding: 11px 15px;
+    font-size: 0.94rem;
+    line-height: 1.48;
     word-wrap: break-word;
-    box-shadow: 0 3px 10px rgba(72, 66, 165, 0.09);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 .sop-bubble.bot {
-    background: rgba(255, 255, 255, 0.92);
-    color: #313652;
+    background: #103531;
+    color: #F4F7F5;
+    border: 1px solid rgba(142, 182, 155, 0.28);
     border-radius: 18px 18px 18px 4px;
 }
 .sop-bubble.user {
-    background: linear-gradient(135deg, #7E78DF 0%, #6E67D6 100%);
+    background: linear-gradient(135deg, #15806B 0%, #0F6253 100%);
     color: #FFFFFF;
+    border: 1px solid rgba(110, 231, 183, 0.42);
     border-radius: 18px 18px 4px 18px;
 }
 
 .st-key-sop_sug_1 button,
 .st-key-sop_sug_2 button {
-    background: rgba(255, 255, 255, 0.78) !important;
-    color: #5B57B5 !important;
-    border: 1px solid rgba(122, 116, 217, 0.3) !important;
+    background: rgba(16, 53, 49, 0.92) !important;
+    color: #F4F7F5 !important;
+    border: 1px solid rgba(110, 231, 183, 0.38) !important;
     border-radius: 999px !important;
-    font-size: 0.78rem !important;
-    padding: 0.25rem 0.65rem !important;
+    font-size: 0.82rem !important;
+    padding: 0.32rem 0.75rem !important;
+}
+.st-key-sop_sug_1 button p,
+.st-key-sop_sug_2 button p {
+    color: #F4F7F5 !important;
+}
+.st-key-sop_sug_1 button:hover,
+.st-key-sop_sug_2 button:hover {
+    border-color: #6EE7B7 !important;
+    background: #164842 !important;
 }
 
 .st-key-sop_chat_window [data-testid="stForm"] {
-    background: rgba(255, 255, 255, 0.62) !important;
+    background: rgba(5, 31, 32, 0.92) !important;
     border-radius: 16px !important;
-    padding: 4px 6px !important;
-    border: 1px solid rgba(255, 255, 255, 0.8) !important;
+    padding: 5px 8px !important;
+    border: 1px solid rgba(110, 231, 183, 0.32) !important;
 }
 .st-key-sop_chat_window input[type="text"] {
-    background: rgba(255, 255, 255, 0.92) !important;
-    color: #2E334D !important;
+    background: rgba(11, 43, 38, 0.95) !important;
+    color: #F4F7F5 !important;
+    -webkit-text-fill-color: #F4F7F5 !important;
     border: none !important;
     border-radius: 12px !important;
-    font-size: 0.88rem !important;
+    font-size: 0.93rem !important;
 }
 .st-key-sop_chat_window input[type="text"]::placeholder {
-    color: #8B91AD !important;
+    color: #9FB8AC !important;
+    -webkit-text-fill-color: #9FB8AC !important;
 }
 .st-key-sop_chat_window [data-testid="stFormSubmitButton"] button {
-    background: transparent !important;
-    color: #5B57B5 !important;
-    border: none !important;
-    font-size: 1.1rem !important;
+    background: #14534B !important;
+    color: #6EE7B7 !important;
+    border: 1px solid rgba(110, 231, 183, 0.42) !important;
+    border-radius: 12px !important;
+    font-size: 1.05rem !important;
     font-weight: 700 !important;
 }
+.st-key-sop_chat_window [data-testid="stFormSubmitButton"] button p {
+    color: #6EE7B7 !important;
+}
 .st-key-sop_chat_window [data-testid="stExpander"] {
-    background: rgba(255, 255, 255, 0.75) !important;
+    background: rgba(16, 53, 49, 0.85) !important;
     border-radius: 12px !important;
-    border: 1px solid rgba(91, 87, 181, 0.16) !important;
-    color: #2E334D !important;
+    border: 1px solid rgba(110, 231, 183, 0.25) !important;
+    color: #F4F7F5 !important;
 }
 </style>
 """
@@ -287,17 +323,21 @@ def render_chatbot(df_view):
 
     with fenetre:
         st.markdown('<span class="sop-chat-win-marker"></span>', unsafe_allow_html=True)
-        col_min, col_rst, col_ttl = st.columns([1.1, 1.1, 6.2])
+        col_min, col_rst, col_ttl = st.columns([1.0, 1.0, 6.6])
         with col_min:
             if st.button("✕", key="sop_chat_minimize", help="Fermer"):
                 st.session_state["sop_chat_open"] = False
                 st.rerun()
         with col_rst:
-            if st.button("—", key="chat_cloud_reset", help="Nouvelle conversation"):
+            if st.button("↻", key="chat_cloud_reset", help="Nouvelle conversation"):
                 historique.clear()
                 st.rerun()
         with col_ttl:
-            st.markdown('<div class="sop-chat-top-title">CHARGÉ S&amp;OP 😎</div>', unsafe_allow_html=True)
+            st.markdown(
+                '<div class="sop-chat-top-title">CHARGÉ S&amp;OP 😎</div>'
+                '<div class="sop-chat-top-sub">● En ligne</div>',
+                unsafe_allow_html=True,
+            )
 
         cle = _cle_api()
         if not cle:
@@ -309,11 +349,11 @@ def render_chatbot(df_view):
             st.error("Installez le package : pip install openai")
             return
 
-        zone = st.container(height=290, border=False)
+        zone = st.container(height=400, border=False)
         if not historique:
             zone.markdown(
                 '<div class="sop-bubble-row bot"><div class="sop-bubble bot">'
-                'Bonjour ! Je suis le <strong>Chargé S&amp;OP 😎</strong>. Comment puis-je vous aider ?'
+                'Bonjour ! Je suis le <strong>Chargé S&amp;OP 😎</strong>. Posez-moi une question sur vos ventes 2026, ruptures ou prévisions 2027.'
                 '</div></div>',
                 unsafe_allow_html=True,
             )
