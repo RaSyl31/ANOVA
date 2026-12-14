@@ -3457,13 +3457,17 @@ st.markdown(
             box-shadow: 0 0 18px 4px rgba(251, 191, 36, 0.85), 0 6px 22px rgba(239, 68, 68, 0.8);
         }
     }
-    .st-key-btn_sop_alert {
+    .st-key-btn_sop_alert,
+    .st-key-btn_sop_alert > div,
+    .st-key-btn_sop_alert [data-testid="stButton"] {
         display: flex !important;
         justify-content: flex-end !important;
+        width: 100% !important;
     }
     .st-key-btn_sop_alert button {
         width: auto !important;
         min-width: unset !important;
+        margin-left: auto !important;
         background: linear-gradient(135deg, #EF4444 0%, #C81E1E 100%) !important;
         color: #FFFFFF !important;
         border: 2px solid #FBBF24 !important;
