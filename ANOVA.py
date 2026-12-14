@@ -3626,13 +3626,71 @@ def parse_en_cours_route_file(uploaded_file) -> pd.DataFrame:
     })
 
 
+def inferer_dluo_mois(article_name: str) -> int:
+    """
+    Déduit la DLUO (durée de vie en mois) selon le conditionnement :
+    - Verre (VER) : 12 mois
+    - Canettes (CAN) : 12 mois
+    - PET 35 cl : 4 mois
+    - PET 50 cl : 5 mois
+    - PET 150 cl (et autres PET) : 6 mois
+    - Fûts (FUT) : 6 mois
+    """
+    s = str(article_name).upper()
+    if re.search(r"\bCAN\b", s):
+        return 12
+    if re.search(r"\bVER\b", s):
+        return 12
+    if re.search(r"\bPET\b", s):
+        if re.search(r"\b35\s*CL\b", s):
+            return 4
+        if re.search(r"\b50\s*CL\b", s):
+            return 5
+        if re.search(r"\b150\s*CL\b", s):
+            return 6
+        return 6
+    if re.search(r"\bFUT\b", s):
+        return 6
+    return 12
+
+
+def _calculer_couverture_jours(stock_fin: float, prevs: list[float], idx: int, avg_weekly: float) -> float:
+    """Calcule la couverture réelle en jours à partir des prévisions futures."""
+    if stock_fin <= 0:
+        return 0.0
+    rem = float(stock_fin)
+    jours = 0.0
+    n_sem = len(prevs)
+    for k in range(idx + 1, n_sem):
+        d = prevs[k]
+        if d <= 0:
+            jours += 7.0
+            continue
+        if rem >= d:
+            jours += 7.0
+            rem -= d
+        else:
+            jours += 7.0 * (rem / d)
+            rem = 0.0
+            break
+    if rem > 0 and avg_weekly > 0:
+        jours += 7.0 * (rem / avg_weekly)
+    return round(min(jours, 999.0), 1)
+
+
 def calculer_heijunka_depuis_sop(
     df_in: pd.DataFrame,
     week_labels: list[str],
     stocks_df: pd.DataFrame,
     col_prefix: str = "W_Net_",
+    fenetre_lissage_sem: int = 4,
+    ratio_dluo_max: float = 0.75,
+    seuil_critique_jours: float = 7.0,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Calcule le planning de production lissé (Heijunka) par SKU sans contrainte d'usine."""
+    """
+    Calcule un planning de production variable lissé (Heijunka par fenêtre glissante)
+    sous contrainte de DLUO par produit, et identifie les semaines critiques de couverture.
+    """
     w_cols = [f"{col_prefix}{w}" for w in week_labels if f"{col_prefix}{w}" in df_in.columns]
     if not w_cols:
         return pd.DataFrame(), pd.DataFrame()
@@ -3643,20 +3701,22 @@ def calculer_heijunka_depuis_sop(
     stocks_clean["sku_code"] = stocks_clean["sku_code"].astype(str).str.strip()
     agg_df["sku_code"] = agg_df["sku_code"].astype(str).str.strip()
 
-    for col_num in ("Stock_En_Main_hl", "Stock_En_Cours_Route_hl", "Stock_Securite_Jours"):
+    for col_num in ("Stock_En_Main_hl", "Stock_En_Cours_Route_hl", "Stock_Securite_Jours", "DLUO_Mois"):
         if col_num not in stocks_clean.columns:
-            stocks_clean[col_num] = 0.0
+            stocks_clean[col_num] = np.nan
 
     merged = agg_df.merge(
-        stocks_clean[["sku_code", "Stock_En_Main_hl", "Stock_En_Cours_Route_hl", "Stock_Securite_Jours"]],
+        stocks_clean[["sku_code", "Stock_En_Main_hl", "Stock_En_Cours_Route_hl", "Stock_Securite_Jours", "DLUO_Mois"]],
         on="sku_code",
         how="left",
     )
     for col_num in ("Stock_En_Main_hl", "Stock_En_Cours_Route_hl", "Stock_Securite_Jours"):
         merged[col_num] = pd.to_numeric(merged[col_num], errors="coerce").fillna(0.0)
+    merged["DLUO_Mois"] = pd.to_numeric(merged["DLUO_Mois"], errors="coerce")
 
     n_sem = len(w_cols)
     active_weeks = [c.replace(col_prefix, "") for c in w_cols]
+    fenetre = max(1, int(fenetre_lissage_sem))
 
     lignes_detail = []
     lignes_synthese = []
@@ -3668,28 +3728,45 @@ def calculer_heijunka_depuis_sop(
         stk_route = float(row["Stock_En_Cours_Route_hl"])
         stk_init_total = stk_main + stk_route
         ss_jours = float(row["Stock_Securite_Jours"])
+        dluo_mois = int(row["DLUO_Mois"]) if pd.notna(row["DLUO_Mois"]) and row["DLUO_Mois"] > 0 else inferer_dluo_mois(article)
 
-        prevs = [float(row[c]) for c in w_cols]
+        prevs = [max(0.0, float(row[c])) for c in w_cols]
         total_prev = sum(prevs)
 
         if total_prev <= 0 and stk_init_total <= 0:
             continue
 
+        avg_weekly = total_prev / n_sem if n_sem > 0 else 0.0
         ss_cibles = [round(p * (ss_jours / 7.0), 2) for p in prevs]
         ss_final = ss_cibles[-1] if ss_cibles else 0.0
 
-        besoin_net_total = max(0.0, total_prev + ss_final - stk_init_total)
-        cadence_pure = round(besoin_net_total / n_sem, 2) if n_sem > 0 else 0.0
+        # Plafond DLUO : couverture maximale autorisée en semaines et en jours
+        horizon_dluo_sem = max(1, int(round(dluo_mois * 4.33 * ratio_dluo_max)))
+        dluo_max_jours = round(dluo_mois * 30.4 * ratio_dluo_max, 1)
 
-        prod_lissee = [0.0] * n_sem
+        stock_max_dluo = []
+        for t in range(n_sem):
+            if t + 1 < n_sem:
+                fut = prevs[t + 1 : min(n_sem, t + 1 + horizon_dluo_sem)]
+                manque = max(0, horizon_dluo_sem - len(fut))
+                plafond = sum(fut) + manque * avg_weekly
+            else:
+                plafond = horizon_dluo_sem * (prevs[t] if prevs[t] > 0 else avg_weekly)
+            stock_max_dluo.append(round(plafond, 2))
+
+        # Lissage Heijunka variable par fenêtre glissante + respect DLUO
+        prod_var = [0.0] * n_sem
         stock_courant = stk_init_total
         for t in range(n_sem):
-            prev_restant = sum(prevs[t:])
-            besoin_restant = max(0.0, prev_restant + ss_final - stock_courant)
-            cadence_req = besoin_restant / (n_sem - t)
+            h_eff = min(fenetre, horizon_dluo_sem, n_sem - t)
+            fin_fen = t + h_eff - 1
+            dem_fen = sum(prevs[t : fin_fen + 1])
+            besoin_fen = max(0.0, dem_fen + ss_cibles[fin_fen] - stock_courant)
+            cadence_req = besoin_fen / h_eff
 
+            # Éviter toute rupture ou passage sous le SS à l'intérieur de la fenêtre
             cumul_p = 0.0
-            for k in range(t, n_sem):
+            for k in range(t, fin_fen + 1):
                 cumul_p += prevs[k]
                 besoin_k = cumul_p + ss_cibles[k] - stock_courant
                 if besoin_k > 0:
@@ -3697,37 +3774,69 @@ def calculer_heijunka_depuis_sop(
                     if cadence_k > cadence_req:
                         cadence_req = cadence_k
 
-            prod_t = round(max(0.0, cadence_req), 2)
-            prod_lissee[t] = prod_t
+            # Plafonnement strict par la DLUO (ne pas produire ce qui dépasserait la durée de vie)
+            prod_max_dluo_t = max(0.0, stock_max_dluo[t] + prevs[t] - stock_courant)
+            prod_t = round(min(max(0.0, cadence_req), prod_max_dluo_t), 2)
+
+            prod_var[t] = prod_t
             stock_courant = round(stock_courant + prod_t - prevs[t], 2)
 
         stk_deb = stk_init_total
+        nb_crit = 0
+        nb_dluo = 0
+        couvs = []
+
         for idx, sem in enumerate(active_weeks):
             p_sem = prevs[idx]
-            prod_sem = prod_lissee[idx]
+            prod_sem = prod_var[idx]
             stk_fin = round(stk_deb + prod_sem - p_sem, 2)
+            couv_j = _calculer_couverture_jours(stk_fin, prevs, idx, avg_weekly)
+            couvs.append(couv_j)
+
+            if stk_fin <= 0 and p_sem > 0:
+                statut = "🔴 CRITIQUE (Rupture)"
+                nb_crit += 1
+            elif couv_j < seuil_critique_jours and total_prev > 0:
+                statut = f"🟠 CRITIQUE (< {int(seuil_critique_jours)} j)"
+                nb_crit += 1
+            elif couv_j > dluo_max_jours and stk_fin > 0:
+                statut = "🟣 RISQUE DLUO"
+                nb_dluo += 1
+            else:
+                statut = "🟢 OK"
+
             lignes_detail.append({
                 "sku_code": sku,
                 "Article": article,
+                "DLUO_Mois": dluo_mois,
                 "Semaine": sem,
                 "Stock_Debut_Total_hl": round(stk_deb, 2),
                 "Demande_Prev_hl": round(p_sem, 2),
                 "Prod_Heijunka_hl": prod_sem,
                 "Stock_Fin_hl": stk_fin,
                 "Stock_Secu_hl": ss_cibles[idx],
+                "Plafond_DLUO_hl": stock_max_dluo[idx],
+                "Couverture_Jours": couv_j,
+                "Statut_Couverture": statut,
             })
             stk_deb = stk_fin
 
+        besoin_net_total = max(0.0, total_prev + ss_final - stk_init_total)
         lignes_synthese.append({
             "sku_code": sku,
             "Article": article,
+            "DLUO_Mois": dluo_mois,
             "Stock_En_Main_hl": round(stk_main, 2),
             "Stock_En_Cours_Route_hl": round(stk_route, 2),
             "Stock_Total_Dispo_hl": round(stk_init_total, 2),
             "Demande_Totale_hl": round(total_prev, 2),
             "Besoin_Net_Total_hl": round(besoin_net_total, 2),
-            "Cadence_Heijunka_Moy_hl": cadence_pure,
-            "Prod_Totale_Planifiee_hl": round(sum(prod_lissee), 2),
+            "Prod_Totale_Planifiee_hl": round(sum(prod_var), 2),
+            "Prod_Min_Sem_hl": round(min(prod_var), 2) if prod_var else 0.0,
+            "Prod_Max_Sem_hl": round(max(prod_var), 2) if prod_var else 0.0,
+            "Couverture_Min_Jours": round(min(couvs), 1) if couvs else 0.0,
+            "Nb_Semaines_Critiques": nb_crit,
+            "Nb_Semaines_Risque_DLUO": nb_dluo,
         })
 
     return pd.DataFrame(lignes_detail), pd.DataFrame(lignes_synthese)
@@ -5825,28 +5934,59 @@ with tab_momentum:
 
 
 with tab_heijunka:
-    st.subheader("📦 Besoin plannifié (Heijunka) — Sans contraintes d'usine")
+    st.subheader("📦 Besoin plannifié (Heijunka) — Variable sous contrainte DLUO")
     if df_view.empty:
         st.info("Aucune donnée S&OP chargée pour calculer le besoin Heijunka.")
     else:
-        c_hj1, c_hj2 = st.columns([2, 1])
+        c_hj1, c_hj2, c_hj3, c_hj4 = st.columns([2, 1, 1, 1])
         with c_hj1:
             source_dem_hj = st.radio(
-                "Base de prévision de vente hebdomadaire 2027",
+                "Base de prévision hebdomadaire 2027",
                 options=["Demande Contrainte (W_Net_)", "Demande Non Contrainte (W_NC_)"],
                 index=0,
                 horizontal=True,
                 key="hj_source_demande",
             )
         with c_hj2:
+            fenetre_hj = st.slider(
+                "Fenêtre lissage (sem.)",
+                min_value=1,
+                max_value=12,
+                value=4,
+                step=1,
+                help="Nombre de semaines sur lequel la production s'adapte à la saisonnalité (quantités variables).",
+                key="hj_fenetre_lissage",
+            )
+        with c_hj3:
+            seuil_crit_hj = st.number_input(
+                "Seuil critique (jours)",
+                min_value=1,
+                max_value=30,
+                value=7,
+                step=1,
+                help="Alerte couverture critique si le stock projeté passe sous ce nombre de jours.",
+                key="hj_seuil_critique",
+            )
+        with c_hj4:
             ss_jours_def_hj = st.number_input(
-                "Stock de sécurité global (jours)",
+                "Stock sécurité (jours)",
                 min_value=0,
                 max_value=60,
                 value=0,
                 step=1,
                 key="hj_ss_jours_defaut",
             )
+
+        ratio_dluo_pct = st.slider(
+            "Plafond de couverture autorisé (% de la DLUO)",
+            min_value=50,
+            max_value=100,
+            value=75,
+            step=5,
+            help="Limite le stock projeté à ce % de la durée de vie (ex: 75% de 4 mois = ~3 mois max en entrepôt).",
+            key="hj_ratio_dluo",
+        )
+
         col_pref_hj = "W_Net_" if "W_Net_" in source_dem_hj else "W_NC_"
 
         skus_hj = (
@@ -5857,7 +5997,7 @@ with tab_heijunka:
         )
         skus_hj["sku_code"] = skus_hj["sku_code"].astype(str).str.strip()
 
-        with st.expander("📥 Importer les fichiers Stock en Main & En-cours de Route", expanded=True):
+        with st.expander("📥 Importer Stock en Main, En-cours de Route & DLUO par SKU", expanded=True):
             up_hj1, up_hj2 = st.columns(2)
             with up_hj1:
                 up_main_hj = st.file_uploader(
@@ -5873,6 +6013,7 @@ with tab_heijunka:
                 )
 
             base_stk_hj = skus_hj.copy()
+            base_stk_hj["DLUO_Mois"] = base_stk_hj["Article"].apply(inferer_dluo_mois)
             base_stk_hj["Stock_En_Main_hl"] = 0.0
             base_stk_hj["Stock_En_Cours_Route_hl"] = 0.0
             base_stk_hj["Stock_Securite_Jours"] = int(ss_jours_def_hj)
@@ -5900,34 +6041,59 @@ with tab_heijunka:
             )
 
         detail_hj_df, synthese_hj_df = calculer_heijunka_depuis_sop(
-            df_view, week_labels_2027, edited_stocks_hj, col_prefix=col_pref_hj
+            df_view,
+            week_labels_2027,
+            edited_stocks_hj,
+            col_prefix=col_pref_hj,
+            fenetre_lissage_sem=int(fenetre_hj),
+            ratio_dluo_max=float(ratio_dluo_pct) / 100.0,
+            seuil_critique_jours=float(seuil_crit_hj),
         )
 
         if detail_hj_df.empty:
             st.warning("Aucune colonne hebdomadaire (W_Net_ / W_NC_) trouvée pour le calcul Heijunka.")
         else:
-            hk1, hk2, hk3, hk4, hk5 = st.columns(5)
+            nb_crit_total = int(synthese_hj_df["Nb_Semaines_Critiques"].sum())
+            nb_dluo_total = int(synthese_hj_df["Nb_Semaines_Risque_DLUO"].sum())
+
+            hk1, hk2, hk3, hk4, hk5, hk6 = st.columns(6)
             hk1.metric("Demande Totale 2027", f"{synthese_hj_df['Demande_Totale_hl'].sum():,.0f} hl".replace(",", " "))
-            hk2.metric("Stock en Main", f"{synthese_hj_df['Stock_En_Main_hl'].sum():,.0f} hl".replace(",", " "))
-            hk3.metric("Stock en Route", f"{synthese_hj_df['Stock_En_Cours_Route_hl'].sum():,.0f} hl".replace(",", " "))
-            hk4.metric("Besoin Net Prod.", f"{synthese_hj_df['Besoin_Net_Total_hl'].sum():,.0f} hl".replace(",", " "))
-            hk5.metric("Prod. Heijunka", f"{synthese_hj_df['Prod_Totale_Planifiee_hl'].sum():,.0f} hl".replace(",", " "))
+            hk2.metric("Stock Total Init.", f"{synthese_hj_df['Stock_Total_Dispo_hl'].sum():,.0f} hl".replace(",", " "))
+            hk3.metric("Besoin Net Prod.", f"{synthese_hj_df['Besoin_Net_Total_hl'].sum():,.0f} hl".replace(",", " "))
+            hk4.metric("Prod. Planifiée", f"{synthese_hj_df['Prod_Totale_Planifiee_hl'].sum():,.0f} hl".replace(",", " "))
+            hk5.metric("Semaines Critiques", f"{nb_crit_total}", delta="Couverture faible" if nb_crit_total > 0 else "OK", delta_color="inverse")
+            hk6.metric("Alertes DLUO", f"{nb_dluo_total}", delta="Surstock > DLUO" if nb_dluo_total > 0 else "OK", delta_color="inverse")
+
+            crit_df = detail_hj_df[detail_hj_df["Statut_Couverture"] != "🟢 OK"].copy()
+            if not crit_df.empty:
+                st.warning(
+                    f"⚠️ **{len(crit_df)} semaine(s)-SKU en alerte** détectée(s) "
+                    f"({nb_crit_total} en couverture critique < {int(seuil_crit_hj)} j / rupture, {nb_dluo_total} en risque DLUO)."
+                )
+                with st.expander("🚨 Voir les semaines critiques en couverture & alertes DLUO", expanded=True):
+                    render_sop_table(
+                        crit_df.sort_values(["Couverture_Jours", "Demande_Prev_hl"], ascending=[True, False]),
+                        max_rows=300,
+                    )
+            else:
+                st.success("✅ Aucune semaine critique en couverture ni de dépassement DLUO sur l'horizon.")
 
             sku_sel_hj = st.selectbox(
-                "Visualiser la trajectoire Heijunka d'un SKU",
+                "Visualiser la trajectoire Heijunka variable & couverture d'un SKU",
                 options=synthese_hj_df["Article"].tolist(),
                 key="heijunka_sku_sel",
             )
             sub_hj = detail_hj_df[detail_hj_df["Article"] == sku_sel_hj]
+            dluo_sku_sel = int(sub_hj["DLUO_Mois"].iloc[0]) if not sub_hj.empty else 12
 
             fig_hj = go.Figure()
             fig_hj.add_trace(go.Bar(
                 x=sub_hj["Semaine"], y=sub_hj["Demande_Prev_hl"],
-                name="Prévision Vente (hl)", marker_color="#38BDF8", opacity=0.75,
+                name="Prévision Vente (hl)", marker_color="#38BDF8", opacity=0.72,
             ))
             fig_hj.add_trace(go.Scatter(
                 x=sub_hj["Semaine"], y=sub_hj["Prod_Heijunka_hl"],
-                name="Production Lissée Heijunka (hl)", mode="lines+markers",
+                name="Production Variable Heijunka (hl)", mode="lines+markers",
                 line=dict(color="#BEF264", width=3),
             ))
             fig_hj.add_trace(go.Scatter(
@@ -5935,30 +6101,55 @@ with tab_heijunka:
                 name="Stock Projeté Fin Semaine (hl)", mode="lines",
                 line=dict(color="#6EE7B7", width=2, dash="dot"),
             ))
+            fig_hj.add_trace(go.Scatter(
+                x=sub_hj["Semaine"], y=sub_hj["Plafond_DLUO_hl"],
+                name=f"Plafond Stock DLUO ({dluo_sku_sel} mois × {ratio_dluo_pct}%)", mode="lines",
+                line=dict(color="#A78BFA", width=1.8, dash="dash"),
+            ))
+
+            sub_crit = sub_hj[sub_hj["Statut_Couverture"].str.contains("CRITIQUE", na=False)]
+            if not sub_crit.empty:
+                fig_hj.add_trace(go.Scatter(
+                    x=sub_crit["Semaine"],
+                    y=sub_crit["Stock_Fin_hl"],
+                    name="Semaine Critique Couverture",
+                    mode="markers",
+                    marker=dict(color="#EF4444", size=12, symbol="diamond", line=dict(color="#FFFFFF", width=1.5)),
+                ))
+                for sem_c in sub_crit["Semaine"].tolist():
+                    fig_hj.add_vrect(
+                        x0=sem_c, x1=sem_c,
+                        fillcolor="rgba(239, 68, 68, 0.18)", line_width=0,
+                    )
+
             fig_hj.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="rgba(11, 43, 38, 0.55)",
                 plot_bgcolor="rgba(5, 31, 32, 0.72)",
-                title=f"Lissage Heijunka vs Demande — {sku_sel_hj}",
+                title=f"Planning Variable Heijunka (DLUO {dluo_sku_sel} mois) — {sku_sel_hj}",
                 xaxis_title="Semaine 2027",
                 yaxis_title="Volume (hl)",
                 barmode="group",
-                height=440,
+                height=460,
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
             )
             fig_hj = style_plotly_readable(fig_hj)
             st.plotly_chart(fig_hj, use_container_width=True)
 
-            st.markdown("#### Synthèse Besoin Net & Cadence Heijunka par SKU")
-            render_sop_table(synthese_hj_df.sort_values("Besoin_Net_Total_hl", ascending=False), max_rows=300)
+            st.markdown("#### Synthèse Besoin Net, DLUO & Semaines Critiques par SKU")
+            render_sop_table(
+                synthese_hj_df.sort_values(["Nb_Semaines_Critiques", "Besoin_Net_Total_hl"], ascending=[False, False]),
+                max_rows=300,
+            )
 
-            st.markdown("#### Planning Hebdomadaire Détaillé (Heijunka)")
+            st.markdown("#### Planning Hebdomadaire Détaillé (Variable & Couverture)")
             render_sop_table(detail_hj_df, max_rows=500)
 
             buf_hj = io.BytesIO()
             with pd.ExcelWriter(buf_hj, engine="openpyxl") as writer_hj:
                 synthese_hj_df.to_excel(writer_hj, sheet_name="Synthese_Heijunka", index=False)
                 detail_hj_df.to_excel(writer_hj, sheet_name="Planning_Hebdo_Heijunka", index=False)
+                crit_df.to_excel(writer_hj, sheet_name="Semaines_Critiques", index=False)
             st.download_button(
                 label="📥 Télécharger le Besoin Planifié Heijunka (.xlsx)",
                 data=buf_hj.getvalue(),
