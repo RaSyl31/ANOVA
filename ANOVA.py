@@ -547,9 +547,66 @@ DEFAULT_NEW_SKU_VOLUMES_2027 = {
 }
 
 
+NORD_AGENCIES_2027 = {"03", "18", "19", "21"}
+AUTRES_AGENCIES_2027 = {"01", "04", "05", "06", "07", "08", "09", "11", "12", "23", "24"}
+
+
 def norm_article_name(article: str) -> str:
     s = str(article).strip()
     return (s.split("-", 1)[1] if "-" in s else s).strip().lower()
+
+
+def is_sku_present_in_agency_2027(article: str, ag_code: str) -> bool:
+    m_ag = re.match(r"^(\d{2})", str(ag_code).strip())
+    if not m_ag:
+        return True
+    ag2 = m_ag.group(1)
+    norm = norm_article_name(article)
+    compact = re.sub(r"\s+", " ", norm)
+    tokens = set(re.findall(r"[a-z0-9]+", compact))
+    seg, _ = classify_segment_brand(article)
+
+    if "bob" in tokens:
+        return ag2 in AUTRES_AGENCIES_2027
+    if "gold" in tokens and "blonde" in tokens and "65" in tokens and "ver" in tokens:
+        return ag2 in NORD_AGENCIES_2027
+    if "cristal" in tokens and ("30 cl" in compact or "30cl" in compact):
+        return ag2 in NORD_AGENCIES_2027
+    if "cristal" in tokens and ("100 cl" in compact or "100cl" in compact):
+        return ag2 in NORD_AGENCIES_2027
+    if seg == "BG" and "pet" in tokens and ("35 cl" in compact or "35cl" in compact):
+        return ag2 in AUTRES_AGENCIES_2027
+    return True
+
+
+def apply_sku_agency_presence_2027(df_in: pd.DataFrame, week_labels: list[str]) -> pd.DataFrame:
+    if df_in.empty:
+        return df_in
+    df_out = df_in.copy()
+    mask_ok = pd.Series(
+        [is_sku_present_in_agency_2027(a, g) for a, g in zip(df_out["Article"], df_out["ag_code"])],
+        index=df_out.index,
+    )
+    if mask_ok.all():
+        return df_out
+    zero_cols = (
+        ["SARR_NC_hl_m", "Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl"]
+        + [f"Prev_2027_{m}" for m in MOIS_LBL]
+        + [f"Rup_2027_{m}" for m in MOIS_LBL]
+        + [f"Net_2027_{m}" for m in MOIS_LBL]
+        + [f"W_NC_{w}" for w in week_labels]
+        + [f"W_Rup_{w}" for w in week_labels]
+        + [f"W_Net_{w}" for w in week_labels]
+    )
+    zero_cols = [c for c in zero_cols if c in df_out.columns]
+    df_out.loc[~mask_ok, zero_cols] = 0.0
+    df_out["Ajustement_2027_hl"] = df_out["Baseline_2027_NC_hl"] - df_out["PV_Annualise_2026_hl"]
+    df_out["Ajustement_2027_%"] = np.where(
+        df_out["PV_Annualise_2026_hl"] > 0,
+        (df_out["Baseline_2027_NC_hl"] / df_out["PV_Annualise_2026_hl"] - 1.0) * 100.0,
+        np.nan,
+    )
+    return df_out
 
 
 def get_hist_zero_sku_codes(dh_df: pd.DataFrame) -> set[str]:
@@ -662,7 +719,13 @@ def add_custom_new_products_2027(
         if not sku_cd or sku_cd == art_name:
             sku_cd = f"NEW_{len(new_rows) + 1}"
 
-        for _, ag_r in ag_ref.iterrows():
+        ag_ok = ag_ref[ag_ref["ag_code"].apply(lambda g: is_sku_present_in_agency_2027(art_name, g))].copy()
+        if ag_ok.empty:
+            ag_ok = ag_ref.copy()
+        ag_ok_sum = float(ag_ok["share"].sum())
+        if ag_ok_sum > 0:
+            ag_ok["share"] = ag_ok["share"] / ag_ok_sum
+        for _, ag_r in ag_ok.iterrows():
             v_ag = vol_tot * float(ag_r["share"])
             if v_ag <= 0:
                 continue
@@ -815,8 +878,14 @@ def calibrate_q1_2027_targets(
     mask_scope = df_out["Actif_3M"].copy() if only_active_scope else pd.Series(True, index=df_out.index)
     if filter_active_2027:
         custom_norms = {norm_article_name(x.get("Article", "")) for x in (custom_products or [])}
-        mask_scope = mask_scope & df_out["Article"].astype(str).apply(norm_article_name).isin(
-            ACTIVE_SKUS_2027_NORM | custom_norms
+        mask_pres = pd.Series(
+            [is_sku_present_in_agency_2027(a, g) for a, g in zip(df_out["Article"], df_out["ag_code"])],
+            index=df_out.index,
+        )
+        mask_scope = (
+            mask_scope
+            & df_out["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | custom_norms)
+            & mask_pres
         )
     if not mask_scope.any():
         mask_scope = pd.Series(True, index=df_out.index)
@@ -3682,6 +3751,8 @@ if st.session_state["new_sku_apply_enabled"]:
         week_meta_2027,
     )
 
+df_res = apply_sku_agency_presence_2027(df_res, week_labels_2027)
+
 if calibrate_q1_2027:
     df_res = calibrate_q1_2027_targets(
         df_res,
@@ -3717,6 +3788,10 @@ if filter_active_2027_list:
     df_view = df_view[
         df_view["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | custom_norms)
     ].copy()
+_mask_pres_view = [
+    is_sku_present_in_agency_2027(a, g) for a, g in zip(df_view["Article"], df_view["ag_code"])
+]
+df_view = df_view[_mask_pres_view].copy()
 
 # Classification Segment & Marque
 _seg_brand_view = df_view["Article"].apply(classify_segment_brand)
