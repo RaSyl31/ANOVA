@@ -3475,9 +3475,23 @@ def extraire_hl_par_col(article_name: str) -> float:
     return 0.0
 
 
+def _open_excel_safe(uploaded_file):
+    try:
+        return pd.ExcelFile(uploaded_file)
+    except ImportError as exc:
+        st.error(
+            f"Impossible de lire le fichier `{getattr(uploaded_file, 'name', 'Excel')}` : "
+            "ajoutez `xlrd>=2.0.1` dans votre fichier `requirements.txt` (ou enregistrez le fichier au format `.xlsx`). "
+            f"Détail : {exc}"
+        )
+        return None
+
+
 def parse_stock_en_main_file(uploaded_file) -> pd.DataFrame:
     """Parse dynamiquement le fichier de stock en main (feuille 'Export' ou 1ère feuille)."""
-    xl = pd.ExcelFile(uploaded_file)
+    xl = _open_excel_safe(uploaded_file)
+    if xl is None:
+        return pd.DataFrame(columns=["sku_code", "Article_Stock", "Stock_En_Main_cols", "Stock_En_Main_hl"])
     sheet = "Export" if "Export" in xl.sheet_names else xl.sheet_names[0]
     raw = xl.parse(sheet, header=None)
 
@@ -3539,7 +3553,9 @@ def parse_stock_en_main_file(uploaded_file) -> pd.DataFrame:
 
 def parse_en_cours_route_file(uploaded_file) -> pd.DataFrame:
     """Parse dynamiquement le fichier des en-cours de route (.xls/.xlsx), sans sous-totaux."""
-    xl = pd.ExcelFile(uploaded_file)
+    xl = _open_excel_safe(uploaded_file)
+    if xl is None:
+        return pd.DataFrame(columns=["sku_code", "Article_En_Cours", "Stock_En_Cours_cols", "Stock_En_Cours_Route_hl"])
     sheet = "En-cours de route" if "En-cours de route" in xl.sheet_names else xl.sheet_names[0]
     raw = xl.parse(sheet, header=None)
 
