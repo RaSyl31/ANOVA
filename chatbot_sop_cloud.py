@@ -1,6 +1,8 @@
 """Assistant S&OP via l'API gratuite Google Gemini. Réutilise les calculs de chatbot_sop.py."""
+import html
 import json
 import os
+import re
 import time
 
 import streamlit as st
@@ -31,7 +33,7 @@ SYSTEME = (
 
 SUGGESTIONS = (
     "Top 5 ruptures 2026 ?",
-    "Quelle agence a le plus de volume en 2027 ?",
+    "Top agences 2027 ?",
 )
 
 FLOATING_CHAT_CSS = """
@@ -44,20 +46,19 @@ FLOATING_CHAT_CSS = """
     width: auto !important;
 }
 .st-key-sop_chat_fab button {
-    background: linear-gradient(135deg, #0B3B36 0%, #14534B 100%) !important;
-    color: #F4F7F5 !important;
-    border: 1px solid rgba(110, 231, 183, 0.48) !important;
+    background: linear-gradient(135deg, #7A74D9 0%, #5F58C7 100%) !important;
+    color: #FFFFFF !important;
+    border: 1px solid rgba(255, 255, 255, 0.45) !important;
     border-radius: 999px !important;
-    padding: 0.62rem 1.2rem !important;
+    padding: 0.65rem 1.25rem !important;
     font-weight: 700 !important;
     font-size: 0.94rem !important;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48) !important;
+    box-shadow: 0 12px 30px rgba(72, 66, 165, 0.42) !important;
     transition: transform 0.18s ease, box-shadow 0.18s ease !important;
 }
 .st-key-sop_chat_fab button:hover {
     transform: translateY(-2px) !important;
-    border-color: #6EE7B7 !important;
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.58) !important;
+    box-shadow: 0 16px 34px rgba(72, 66, 165, 0.55) !important;
 }
 
 .st-key-sop_chat_window,
@@ -65,59 +66,122 @@ FLOATING_CHAT_CSS = """
     position: fixed !important;
     bottom: 38px !important;
     right: 24px !important;
-    width: 390px !important;
+    width: 370px !important;
     max-width: calc(100vw - 28px) !important;
     z-index: 9999 !important;
-    background: rgba(6, 30, 31, 0.97) !important;
-    border: 1px solid rgba(110, 231, 183, 0.35) !important;
-    border-radius: 16px !important;
-    padding: 10px 12px 10px 12px !important;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.62) !important;
-    backdrop-filter: blur(10px) !important;
+    background: linear-gradient(180deg, #ECEFFF 0%, #E5EDFA 62%, #D7ECEA 100%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.85) !important;
+    border-radius: 22px !important;
+    padding: 12px 14px 12px 14px !important;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.35) !important;
+    color: #2E334D !important;
 }
 
-.sop-chat-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 2px 0 4px 0;
+.st-key-sop_chat_window [data-testid="stHorizontalBlock"] button {
+    border-radius: 999px !important;
 }
-.sop-chat-avatar {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #CE2424 0%, #991B1B 100%);
-    color: #FFFFFF;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.95rem;
-    flex-shrink: 0;
-    box-shadow: 0 2px 8px rgba(206, 36, 36, 0.4);
+
+.st-key-chat_cloud_reset button,
+.st-key-sop_chat_minimize button {
+    background: rgba(255, 255, 255, 0.88) !important;
+    color: #5B57B5 !important;
+    border: 1px solid rgba(91, 87, 181, 0.16) !important;
+    border-radius: 50% !important;
+    min-height: 30px !important;
+    height: 30px !important;
+    width: 30px !important;
+    padding: 0 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 2px 6px rgba(91, 87, 181, 0.12) !important;
 }
-.sop-chat-title {
-    font-weight: 700;
+
+.sop-chat-top-title {
+    text-align: right;
+    font-weight: 800;
     font-size: 0.96rem;
-    color: #F4F7F5;
-    line-height: 1.15;
+    letter-spacing: 0.03em;
+    color: #5B57B5;
+    padding-top: 4px;
+    line-height: 1.2;
 }
-.sop-chat-status {
-    font-size: 0.74rem;
-    color: #6EE7B7;
+
+.sop-bubble-row {
     display: flex;
-    align-items: center;
-    gap: 5px;
-    margin-top: 2px;
+    width: 100%;
+    margin: 7px 0;
 }
-.sop-chat-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #22C55E;
-    display: inline-block;
+.sop-bubble-row.bot {
+    justify-content: flex-start;
+}
+.sop-bubble-row.user {
+    justify-content: flex-end;
+}
+.sop-bubble {
+    max-width: 84%;
+    padding: 10px 14px;
+    font-size: 0.88rem;
+    line-height: 1.42;
+    word-wrap: break-word;
+    box-shadow: 0 3px 10px rgba(72, 66, 165, 0.09);
+}
+.sop-bubble.bot {
+    background: rgba(255, 255, 255, 0.92);
+    color: #313652;
+    border-radius: 18px 18px 18px 4px;
+}
+.sop-bubble.user {
+    background: linear-gradient(135deg, #7E78DF 0%, #6E67D6 100%);
+    color: #FFFFFF;
+    border-radius: 18px 18px 4px 18px;
+}
+
+.st-key-sop_sug_1 button,
+.st-key-sop_sug_2 button {
+    background: rgba(255, 255, 255, 0.78) !important;
+    color: #5B57B5 !important;
+    border: 1px solid rgba(122, 116, 217, 0.3) !important;
+    border-radius: 999px !important;
+    font-size: 0.78rem !important;
+    padding: 0.25rem 0.65rem !important;
+}
+
+.st-key-sop_chat_window [data-testid="stForm"] {
+    background: rgba(255, 255, 255, 0.62) !important;
+    border-radius: 16px !important;
+    padding: 4px 6px !important;
+    border: 1px solid rgba(255, 255, 255, 0.8) !important;
+}
+.st-key-sop_chat_window input[type="text"] {
+    background: rgba(255, 255, 255, 0.92) !important;
+    color: #2E334D !important;
+    border: none !important;
+    border-radius: 12px !important;
+    font-size: 0.88rem !important;
+}
+.st-key-sop_chat_window input[type="text"]::placeholder {
+    color: #8B91AD !important;
+}
+.st-key-sop_chat_window [data-testid="stFormSubmitButton"] button {
+    background: transparent !important;
+    color: #5B57B5 !important;
+    border: none !important;
+    font-size: 1.1rem !important;
+    font-weight: 700 !important;
+}
+.st-key-sop_chat_window [data-testid="stExpander"] {
+    background: rgba(255, 255, 255, 0.75) !important;
+    border-radius: 12px !important;
+    border: 1px solid rgba(91, 87, 181, 0.16) !important;
+    color: #2E334D !important;
 }
 </style>
 """
+
+
+def _format_bubble_html(text: str) -> str:
+    safe = html.escape(str(text or ""))
+    safe = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
+    return safe.replace("\n", "<br>")
 
 
 def _cle_api():
@@ -223,28 +287,17 @@ def render_chatbot(df_view):
 
     with fenetre:
         st.markdown('<span class="sop-chat-win-marker"></span>', unsafe_allow_html=True)
-        col_hdr, col_rst, col_min = st.columns([6.5, 1.3, 1.3])
-        with col_hdr:
-            st.markdown(
-                """
-                <div class="sop-chat-header">
-                    <div class="sop-chat-avatar">😎</div>
-                    <div>
-                        <div class="sop-chat-title">Chargé S&amp;OP 😎</div>
-                        <div class="sop-chat-status"><span class="sop-chat-dot"></span>En ligne</div>
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        with col_rst:
-            if st.button("↻", key="chat_cloud_reset", help="Nouvelle conversation"):
-                historique.clear()
-                st.rerun()
+        col_min, col_rst, col_ttl = st.columns([1.1, 1.1, 6.2])
         with col_min:
-            if st.button("—", key="sop_chat_minimize", help="Réduire"):
+            if st.button("✕", key="sop_chat_minimize", help="Fermer"):
                 st.session_state["sop_chat_open"] = False
                 st.rerun()
+        with col_rst:
+            if st.button("—", key="chat_cloud_reset", help="Nouvelle conversation"):
+                historique.clear()
+                st.rerun()
+        with col_ttl:
+            st.markdown('<div class="sop-chat-top-title">CHARGÉ S&amp;OP 😎</div>', unsafe_allow_html=True)
 
         cle = _cle_api()
         if not cle:
@@ -256,16 +309,25 @@ def render_chatbot(df_view):
             st.error("Installez le package : pip install openai")
             return
 
-        zone = st.container(height=290)
+        zone = st.container(height=290, border=False)
         if not historique:
-            zone.chat_message("assistant").markdown(
-                "Bonjour ! Je suis votre **Chargé S&OP 😎**. Posez-moi une question sur vos ventes 2026, ruptures ou prévisions 2027."
+            zone.markdown(
+                '<div class="sop-bubble-row bot"><div class="sop-bubble bot">'
+                'Bonjour ! Je suis le <strong>Chargé S&amp;OP 😎</strong>. Comment puis-je vous aider ?'
+                '</div></div>',
+                unsafe_allow_html=True,
             )
         for m in historique:
-            bulle = zone.chat_message(m["role"])
-            bulle.markdown(m["content"])
-            if m.get("resultats"):
-                bulle.expander("Vérifier les chiffres").json(m["resultats"])
+            role_cls = "user" if m["role"] == "user" else "bot"
+            zone.markdown(
+                f'<div class="sop-bubble-row {role_cls}"><div class="sop-bubble {role_cls}">'
+                f'{_format_bubble_html(m["content"])}'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
+        if historique and historique[-1].get("resultats"):
+            with zone.expander("Vérifier les chiffres"):
+                st.json(historique[-1]["resultats"])
 
         question_a_traiter = None
         if not historique:
@@ -276,10 +338,10 @@ def render_chatbot(df_view):
                 question_a_traiter = SUGGESTIONS[1]
 
         with st.form("sop_chat_form", clear_on_submit=True, border=False):
-            col_inp, col_btn = st.columns([5.2, 1.1])
+            col_inp, col_btn = st.columns([5.3, 1.0])
             saisie = col_inp.text_input(
                 "Message",
-                placeholder="Posez votre question S&OP...",
+                placeholder="Écrivez votre message...",
                 label_visibility="collapsed",
                 key="sop_chat_text_input",
             )
@@ -288,7 +350,12 @@ def render_chatbot(df_view):
                 question_a_traiter = saisie.strip()
 
         if question_a_traiter:
-            zone.chat_message("user").markdown(question_a_traiter)
+            zone.markdown(
+                f'<div class="sop-bubble-row user"><div class="sop-bubble user">'
+                f'{_format_bubble_html(question_a_traiter)}'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
             try:
                 with zone:
                     with st.spinner("Analyse en cours…"):
