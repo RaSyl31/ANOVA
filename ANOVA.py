@@ -3446,6 +3446,36 @@ _render_dynamic_bg(st.session_state.get("filter_segment_top", []))
 
 st.markdown(
     """
+    <style>
+    .st-key-btn_sop_alert button {
+        background: linear-gradient(135deg, #EF4444 0%, #C81E1E 100%) !important;
+        color: #FFFFFF !important;
+        border: 2px solid #FBBF24 !important;
+        border-radius: 14px !important;
+        padding: 0.48rem 0.95rem !important;
+        font-weight: 800 !important;
+        font-size: 0.95rem !important;
+        letter-spacing: 0.04em !important;
+        box-shadow: 0 8px 22px rgba(220, 38, 38, 0.42) !important;
+        transition: transform 0.16s ease, box-shadow 0.16s ease !important;
+    }
+    .st-key-btn_sop_alert button p {
+        color: #FFFFFF !important;
+        font-weight: 800 !important;
+    }
+    .st-key-btn_sop_alert button:hover {
+        transform: translateY(-2px) !important;
+        box-shadow: 0 12px 28px rgba(220, 38, 38, 0.58) !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+_, _col_alert_top = st.columns([5.0, 1.4])
+_alert_btn_slot = _col_alert_top.empty()
+
+st.markdown(
+    """
     <div class="sop-hero">
         <div class="sop-eyebrow">● Outil S&OP</div>
         <h1 class="sop-hero-title">PREVISION DES VENTES</h1>
@@ -3696,6 +3726,103 @@ with col_f6:
     sel_act = st.multiselect("Filtrer par Décision S&OP", sorted(df_view["Action_SOP"].unique()))
 if sel_act:
     df_view = df_view[df_view["Action_SOP"].isin(sel_act)]
+
+# --- Alertes S&OP (respectant les filtres actifs df_view) ---
+_df_al_mom = df_view[df_view["sku_code"].astype(str) != "132ANN"].copy()
+_df_al_mom["Momentum_hl_m"] = _df_al_mom["SARR_Recent_3M_hl_m"] - _df_al_mom["SARR_Base_8M_hl_m"]
+_df_al_mom = _df_al_mom[
+    (_df_al_mom["SARR_Base_8M_hl_m"] > 0) & (_df_al_mom["Momentum_%"] < 0)
+].sort_values("Momentum_hl_m", ascending=True)
+
+_df_al_rup = df_view[df_view["Tx_Rupture_%"] >= 5.0].sort_values(
+    ["Tx_Rupture_%", "Rup_Total_2026_hl"], ascending=[False, False]
+).copy()
+
+_n_al_mom = len(_df_al_mom)
+_n_al_rup = len(_df_al_rup)
+_n_al_tot = _n_al_mom + _n_al_rup
+
+
+def _render_alerts_body():
+    _f_parts = []
+    for _lbl, _vals in [
+        ("Agence", sel_ag),
+        ("Segment", sel_seg),
+        ("Marque", sel_marque),
+        ("SKU", sel_sku),
+        ("Format", sel_fmt),
+        ("Décision", sel_act),
+    ]:
+        if _vals:
+            _f_parts.append(f"{_lbl} : {', '.join(_vals)}")
+    st.caption(
+        "Périmètre filtré : " + (" | ".join(_f_parts) if _f_parts else "Toutes agences & tous segments")
+    )
+
+    _ak1, _ak2 = st.columns(2)
+    _ak1.metric("📉 Momentum en baisse (< 0 %)", f"{_n_al_mom} couples")
+    _ak2.metric("🚨 Ruptures élevées (≥ 5 %)", f"{_n_al_rup} couples")
+
+    _t_al1, _t_al2 = st.tabs([
+        f"📉 Momentum en baisse ({_n_al_mom})",
+        f"🚨 Ruptures élevées ≥ 5 % ({_n_al_rup})",
+    ])
+    with _t_al1:
+        if _df_al_mom.empty:
+            st.success("Aucun couple SKU × Agence en baisse sur le périmètre filtré.")
+        else:
+            _cols_al_mom = [
+                "nom agence", "Article", "Format",
+                "SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Momentum_hl_m", "Momentum_%",
+                "Real_2026_hl", "Signal_Momentum",
+            ]
+            render_sop_table(_df_al_mom[_cols_al_mom], max_rows=300)
+            _buf_alm = io.BytesIO()
+            with pd.ExcelWriter(_buf_alm, engine="openpyxl") as _w_alm:
+                _df_al_mom[_cols_al_mom].to_excel(_w_alm, sheet_name="Alertes_Momentum_Baisse", index=False)
+            st.download_button(
+                "📥 Télécharger Alertes Momentum (.xlsx)",
+                data=_buf_alm.getvalue(),
+                file_name="Alertes_Momentum_Baisse.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_alert_mom_xlsx",
+            )
+    with _t_al2:
+        if _df_al_rup.empty:
+            st.success("Aucun couple SKU × Agence avec un taux de rupture ≥ 5 % sur le périmètre filtré.")
+        else:
+            _cols_al_rup = [
+                "nom agence", "Article", "Format",
+                "Tx_Rupture_%", "Rup_Total_2026_hl", "Real_2026_hl",
+                "Baseline_2027_NC_hl", "Action_SOP",
+            ]
+            render_sop_table(_df_al_rup[_cols_al_rup], max_rows=300)
+            _buf_alr = io.BytesIO()
+            with pd.ExcelWriter(_buf_alr, engine="openpyxl") as _w_alr:
+                _df_al_rup[_cols_al_rup].to_excel(_w_alr, sheet_name="Alertes_Ruptures_Elevees", index=False)
+            st.download_button(
+                "📥 Télécharger Alertes Ruptures (.xlsx)",
+                data=_buf_alr.getvalue(),
+                file_name="Alertes_Ruptures_Elevees.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_alert_rup_xlsx",
+            )
+
+
+with _alert_btn_slot.container():
+    if st.button(f"⚠️ ALERT ({_n_al_tot})", key="btn_sop_alert", use_container_width=True):
+        if hasattr(st, "dialog"):
+            @st.dialog("🚨 Alertes S&OP — Momentum en baisse & Ruptures élevées", width="large")
+            def _show_sop_alerts_dialog():
+                _render_alerts_body()
+
+            _show_sop_alerts_dialog()
+        else:
+            st.session_state["show_sop_alerts_inline"] = not st.session_state.get("show_sop_alerts_inline", False)
+
+if not hasattr(st, "dialog") and st.session_state.get("show_sop_alerts_inline"):
+    with st.expander("🚨 Alertes S&OP — Momentum en baisse & Ruptures élevées", expanded=True):
+        _render_alerts_body()
 
 # KPI Globaux
 k1, k2, k3, k4, k5 = st.columns(5)
