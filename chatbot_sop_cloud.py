@@ -70,12 +70,8 @@ FLOATING_CHAT_CSS = """
     position: fixed !important;
     bottom: 42px !important;
     right: 26px !important;
-    width: 470px !important;
-    min-width: 340px !important;
-    max-width: calc(100vw - 28px) !important;
+    width: min(820px, calc(100vw - 44px)) !important;
     max-height: calc(100vh - 70px) !important;
-    resize: both !important;
-    overflow: auto !important;
     z-index: 9999 !important;
     background: linear-gradient(180deg, #0B2B26 0%, #061D1E 100%) !important;
     border: 1.5px solid rgba(110, 231, 183, 0.38) !important;
@@ -84,17 +80,10 @@ FLOATING_CHAT_CSS = """
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72) !important;
     color: #F4F7F5 !important;
     font-family: "Plus Jakarta Sans", sans-serif !important;
-    transition: width 0.2s ease !important;
-}
-
-.st-key-sop_chat_window:has(.sop-chat-expanded),
-[data-testid="stVerticalBlockBorderWrapper"]:has(.sop-chat-expanded) {
-    width: min(820px, calc(100vw - 44px)) !important;
 }
 
 .st-key-chat_cloud_reset button,
-.st-key-sop_chat_minimize button,
-.st-key-sop_chat_expand button {
+.st-key-sop_chat_minimize button {
     background: rgba(22, 56, 50, 0.96) !important;
     color: #6EE7B7 !important;
     border: 1px solid rgba(110, 231, 183, 0.40) !important;
@@ -108,15 +97,13 @@ FLOATING_CHAT_CSS = """
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32) !important;
 }
 .st-key-chat_cloud_reset button p,
-.st-key-sop_chat_minimize button p,
-.st-key-sop_chat_expand button p {
+.st-key-sop_chat_minimize button p {
     color: #6EE7B7 !important;
     font-weight: 700 !important;
     margin: 0 !important;
 }
 .st-key-chat_cloud_reset button:hover,
-.st-key-sop_chat_minimize button:hover,
-.st-key-sop_chat_expand button:hover {
+.st-key-sop_chat_minimize button:hover {
     background: #1B4B43 !important;
     border-color: #6EE7B7 !important;
 }
@@ -321,7 +308,6 @@ def _executer_question(question, historique, df_view, cle):
 def render_chatbot(df_view):
     st.markdown(FLOATING_CHAT_CSS, unsafe_allow_html=True)
     is_open = st.session_state.setdefault("sop_chat_open", False)
-    is_expanded = st.session_state.setdefault("sop_chat_expanded", False)
     historique = st.session_state.setdefault("chat_sop_cloud", [])
 
     if not is_open:
@@ -336,16 +322,11 @@ def render_chatbot(df_view):
         fenetre = st.container()
 
     with fenetre:
-        exp_cls = " sop-chat-expanded" if is_expanded else ""
-        st.markdown(f'<span class="sop-chat-win-marker{exp_cls}"></span>', unsafe_allow_html=True)
-        col_min, col_exp, col_rst, col_ttl = st.columns([0.9, 0.9, 0.9, 6.0])
+        st.markdown('<span class="sop-chat-win-marker"></span>', unsafe_allow_html=True)
+        col_min, col_rst, col_ttl = st.columns([0.9, 0.9, 7.2])
         with col_min:
             if st.button("✕", key="sop_chat_minimize", help="Fermer"):
                 st.session_state["sop_chat_open"] = False
-                st.rerun()
-        with col_exp:
-            if st.button("⤡" if is_expanded else "⤢", key="sop_chat_expand", help="Réduire" if is_expanded else "Agrandir"):
-                st.session_state["sop_chat_expanded"] = not is_expanded
                 st.rerun()
         with col_rst:
             if st.button("↻", key="chat_cloud_reset", help="Nouvelle conversation"):
@@ -368,7 +349,7 @@ def render_chatbot(df_view):
             st.error("Installez le package : pip install openai")
             return
 
-        zone = st.container(height=540 if is_expanded else 400, border=False)
+        zone = st.container(height=540, border=False)
         if not historique:
             zone.markdown(
                 '<div class="sop-bubble-row bot"><div class="sop-bubble bot">'
@@ -397,7 +378,7 @@ def render_chatbot(df_view):
                 question_a_traiter = SUGGESTIONS[1]
 
         with st.form("sop_chat_form", clear_on_submit=True, border=False):
-            col_inp, col_btn = st.columns([5.3, 1.0])
+            col_inp, col_btn = st.columns([5.8, 0.8])
             saisie = col_inp.text_input(
                 "Message",
                 placeholder="Écrivez votre message...",
