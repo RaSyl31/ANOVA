@@ -1082,6 +1082,73 @@ def extract_2026_weekly_profiles(df_2026_raw: pd.DataFrame | None) -> dict:
     }
 
 
+def get_calendar_holidays_comparison(year_ref: int = 2026, year_target: int = 2027) -> pd.DataFrame:
+    """Compare les fêtes calendaires (mois & semaine ISO) entre 2026 et 2027."""
+    def _build_map(y: int) -> dict[str, tuple[datetime.date, float]]:
+        p_dt = compute_easter_date(y)
+        return {
+            "Jour de l'An":        (datetime.date(y, 1, 1), 1.15),
+            "Journée de la Femme": (datetime.date(y, 3, 8), 1.05),
+            "Commémoration 1947":  (datetime.date(y, 3, 29), 1.00),
+            "Pâques":              (p_dt, 1.25),
+            "Lundi de Pâques":     (p_dt + datetime.timedelta(days=1), 1.15),
+            "Fête du Travail":     (datetime.date(y, 5, 1), 1.05),
+            "Ascension":           (p_dt + datetime.timedelta(days=39), 1.08),
+            "Pentecôte":           (p_dt + datetime.timedelta(days=49), 1.08),
+            "Lundi de Pentecôte":  (p_dt + datetime.timedelta(days=50), 1.05),
+            "Fête Nationale":      (datetime.date(y, 6, 26), 1.20),
+            "Assomption":          (datetime.date(y, 8, 15), 1.05),
+            "Toussaint":           (datetime.date(y, 11, 1), 1.05),
+            "Noël":                (datetime.date(y, 12, 25), 1.20),
+        }
+
+    m_ref = _build_map(year_ref)
+    m_tgt = _build_map(year_target)
+    rows = []
+    for name, (d_ref, boost) in m_ref.items():
+        d_tgt, _ = m_tgt[name]
+        iy_r, iw_r, _ = d_ref.isocalendar()
+        iy_t, iw_t, _ = d_tgt.isocalendar()
+        rows.append({
+            "Fete": name,
+            "Date_2026": d_ref.isoformat(),
+            "Mois_2026": d_ref.month,
+            "Mois_2026_Lbl": MOIS_LBL[d_ref.month - 1],
+            "Semaine_2026": f"S{iw_r:02d}-{iy_r}",
+            "Date_2027": d_tgt.isoformat(),
+            "Mois_2027": d_tgt.month,
+            "Mois_2027_Lbl": MOIS_LBL[d_tgt.month - 1],
+            "Semaine_2027": f"S{iw_t:02d}-{iy_t}",
+            "Glissement_Mois": d_ref.month != d_tgt.month,
+            "Boost_Pre_Fete": boost,
+        })
+    return pd.DataFrame(rows)
+
+
+def apply_calendar_holiday_shift_2027(
+    coeff_matrix: np.ndarray,
+    holidays_cmp: pd.DataFrame | None = None,
+) -> np.ndarray:
+    """
+    Échange les coefficients saisonniers entre le mois 2026 et le mois 2027 pour les fêtes
+    qui changent de mois (Pâques : Avril 2026 -> Mars 2027), afin d'échanger Mars 2027 et Avril 2027
+    à total annuel strictement constant.
+    """
+    c = np.asarray(coeff_matrix, dtype=float).copy()
+    if c.size == 0:
+        return c
+    if holidays_cmp is None:
+        holidays_cmp = get_calendar_holidays_comparison(2026, 2027)
+    shifted = holidays_cmp[holidays_cmp["Glissement_Mois"]]
+    if shifted.empty:
+        return c
+    for _, row in shifted[["Mois_2026", "Mois_2027"]].drop_duplicates().iterrows():
+        idx_src = int(row["Mois_2026"]) - 1  # Avril = 3
+        idx_dst = int(row["Mois_2027"]) - 1  # Mars  = 2
+        c[:, [idx_dst, idx_src]] = c[:, [idx_src, idx_dst]]
+    return c
+
+
 def build_2027_worked_days_weights(
     holidays_iso: tuple[str, ...],
     dow_weights: dict[int, float] | None = None,
@@ -2121,9 +2188,10 @@ def load_and_prepare_data(
     )
     df_res["Source_Saisonnalite"] = src_series
 
-    # --- H. Prévisions mensuelles 2027 ---
+    # --- H. Prévisions mensuelles 2027 (avec échange Mars / Avril pour Pâques 2027) ---
+    coeff_matrix_2027 = apply_calendar_holiday_shift_2027(coeff_matrix)
     sarr_nc_2027_arr = (df_res["SARR_NC_hl_m"].to_numpy(dtype=float) * growth_factor_2027 * coef_action)[:, None]
-    pred_2027_nc_m = sarr_nc_2027_arr * coeff_matrix if not df_res.empty else np.empty((0, 12))
+    pred_2027_nc_m = sarr_nc_2027_arr * coeff_matrix_2027 if not df_res.empty else np.empty((0, 12))
     pred_2027_rup_m = pred_2027_nc_m * tx_rup_ratio[:, None] if not df_res.empty else np.empty((0, 12))
     pred_2027_net_m = pred_2027_nc_m - pred_2027_rup_m if not df_res.empty else np.empty((0, 12))
 
