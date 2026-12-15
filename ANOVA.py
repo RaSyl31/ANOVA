@@ -5000,7 +5000,7 @@ with tab3:
         rename_2027 = {col: m for col, m in zip(active_m_cols, MOIS_LBL)}
 
         df_2027_disp = df_27[
-            ["nom agence", "Article", "Format", "SARR_NC_hl_m", "Tx_Rupture_%"]
+            ["nom agence", "Article", "Format", "Segment", "SARR_NC_hl_m", "Tx_Rupture_%"]
             + active_m_cols
             + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl"]
         ].copy()
@@ -5202,7 +5202,7 @@ with tab3:
         rename_w_2027 = {col: w for col, w in zip(active_w_cols, week_labels_2027)}
 
         df_2027_w_disp = df_27[
-            ["nom agence", "Article", "Format", "Tx_Rupture_%"]
+            ["nom agence", "Article", "Format", "Segment", "Tx_Rupture_%"]
             + active_w_cols
             + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl"]
         ].copy()
@@ -5624,12 +5624,13 @@ with tab_contraintes:
         df_c_init = pd.DataFrame(active_source_list)
         if "Type contrainte" not in df_c_init.columns:
             df_c_init["Type contrainte"] = type_contrainte_options[0]
+        df_c_init["Supprimer"] = False
         df_c_init = df_c_init[
-            ["Agence", "SKU", "Mois", "Type contrainte", "Mode", "Valeur", "Commentaire"]
+            ["Supprimer", "Agence", "SKU", "Mois", "Type contrainte", "Mode", "Valeur", "Commentaire"]
         ]
     else:
         df_c_init = pd.DataFrame(
-            columns=["Agence", "SKU", "Mois", "Type contrainte", "Mode", "Valeur", "Commentaire"]
+            columns=["Supprimer", "Agence", "SKU", "Mois", "Type contrainte", "Mode", "Valeur", "Commentaire"]
         )
 
     if st.session_state["other_constraints_2027"]:
@@ -5645,6 +5646,12 @@ with tab_contraintes:
             hide_index=True,
             num_rows="dynamic",
             column_config={
+                "Supprimer": st.column_config.CheckboxColumn(
+                    "Supprimer",
+                    help="Cochez les contraintes à supprimer",
+                    default=False,
+                    width="small",
+                ),
                 "Agence": st.column_config.SelectboxColumn(
                     "Agence", options=ag_options, default="Toutes les agences", required=True
                 ),
@@ -5687,11 +5694,13 @@ with tab_contraintes:
         with col_btn_c1:
             submit_constraints = st.form_submit_button("✅ Valider les contraintes", type="primary")
         with col_btn_c2:
-            reset_constraints = st.form_submit_button("🗑️ Effacer toutes les contraintes")
+            delete_selected_constraints = st.form_submit_button("🗑️ Supprimer la sélection")
 
-    def _extract_clean_constraints(df_ed):
+    def _extract_clean_constraints(df_ed, exclude_checked: bool = False):
         rows = []
         for _, cr in df_ed.iterrows():
+            if exclude_checked and bool(cr.get("Supprimer", False)):
+                continue
             ag_v = str(cr.get("Agence", "") or "").strip()
             sku_v = str(cr.get("SKU", "") or "").strip()
             mois_v = str(cr.get("Mois", "") or "").strip()
@@ -5726,11 +5735,16 @@ with tab_contraintes:
         st.success(f"{len(clean_rows)} contrainte(s) validée(s) et appliquée(s) aux prévisions 2027.")
         st.rerun()
 
-    if reset_constraints:
-        st.session_state["other_constraints_2027"] = []
-        st.session_state["simulated_constraints_2027"] = None
-        st.session_state["other_constraints_general_comment"] = ""
-        st.rerun()
+    if delete_selected_constraints:
+        nb_checked = int(edited_constraints["Supprimer"].fillna(False).astype(bool).sum()) if "Supprimer" in edited_constraints.columns else 0
+        if nb_checked == 0:
+            st.warning("Cochez au moins une contrainte dans la colonne « Supprimer » avant de cliquer sur « 🗑️ Supprimer la sélection ».")
+        else:
+            remaining_rows = _extract_clean_constraints(edited_constraints, exclude_checked=True)
+            st.session_state["other_constraints_2027"] = remaining_rows
+            st.session_state["simulated_constraints_2027"] = None
+            st.session_state["other_constraints_general_comment"] = gen_comment if remaining_rows else ""
+            st.rerun()
 
     # --- Panneau de simulation avant validation ---
     sim_list = st.session_state["simulated_constraints_2027"]
