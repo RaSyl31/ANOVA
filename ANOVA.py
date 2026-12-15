@@ -6731,10 +6731,10 @@ with tab_heijunka:
             hk5.metric("Semaines Critiques", f"{nb_crit_total}", delta="Couverture faible" if nb_crit_total > 0 else "OK", delta_color="inverse")
             hk6.metric("Alertes DLUO", f"{nb_dluo_total}", delta="Surstock > DLUO" if nb_dluo_total > 0 else "OK", delta_color="inverse")
             st.session_state.setdefault("sop_tabs_context", {})["heijunka"] = {
-                "demande_totale_hl": round(float(tot_dem_hj), 1),
-                "stock_initial_hl": round(float(tot_stk_hj), 1),
-                "besoin_net_prod_hl": round(float(tot_bes_hj), 1),
-                "prod_planifiee_hl": round(float(tot_prod_hj), 1),
+                "demande_totale_hl": round(float(synthese_hj_df["Demande_Totale_hl"].sum()), 1),
+                "stock_initial_hl": round(float(synthese_hj_df["Stock_Total_Dispo_hl"].sum()), 1),
+                "besoin_net_prod_hl": round(float(synthese_hj_df["Besoin_Net_Total_hl"].sum()), 1),
+                "prod_planifiee_hl": round(float(synthese_hj_df["Prod_Totale_Planifiee_hl"].sum()), 1),
                 "nb_semaines_critiques": int(nb_crit_total),
                 "nb_alertes_dluo": int(nb_dluo_total),
                 "synthese_sku_top15": synthese_hj_df.head(15).to_dict("records"),
