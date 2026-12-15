@@ -6224,13 +6224,53 @@ with tab_heijunka:
             else:
                 st.success("✅ Aucune semaine critique en couverture ni de dépassement DLUO sur l'horizon.")
 
-            sku_sel_hj = st.selectbox(
-                "Visualiser la trajectoire Heijunka variable & couverture d'un SKU",
-                options=synthese_hj_df["Article"].tolist(),
-                key="heijunka_sku_sel",
-            )
-            sub_hj = detail_hj_df[detail_hj_df["Article"] == sku_sel_hj]
-            dluo_sku_sel = int(sub_hj["DLUO_Mois"].iloc[0]) if not sub_hj.empty else 12
+            sku_opts_hj = synthese_hj_df["Article"].tolist()
+            col_hj_sel1, col_hj_sel2 = st.columns([3.6, 1.0])
+            with col_hj_sel2:
+                st.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
+                sel_all_hj = st.checkbox("Sélectionner tout", value=False, key="heijunka_sku_all")
+            with col_hj_sel1:
+                sku_sel_hj_list = st.multiselect(
+                    "Visualiser la trajectoire Heijunka variable & couverture (SKU)",
+                    options=sku_opts_hj,
+                    default=[sku_opts_hj[0]] if sku_opts_hj else [],
+                    disabled=sel_all_hj,
+                    key="heijunka_sku_sel_multi",
+                )
+
+            active_skus_hj = sku_opts_hj if (sel_all_hj or not sku_sel_hj_list) else sku_sel_hj_list
+            sub_hj_raw = detail_hj_df[detail_hj_df["Article"].isin(active_skus_hj)].copy()
+            if len(active_skus_hj) == 1:
+                sub_hj = sub_hj_raw.copy()
+                dluo_sku_sel = int(sub_hj["DLUO_Mois"].iloc[0]) if not sub_hj.empty else 12
+                plafond_lbl_hj = f"Plafond Stock DLUO ({dluo_sku_sel} mois × {ratio_dluo_pct}%)"
+                title_hj = f"Planning Variable Heijunka (DLUO {dluo_sku_sel} mois) — {active_skus_hj[0]}"
+            else:
+                sem_order_hj = detail_hj_df["Semaine"].drop_duplicates().tolist()
+                sub_hj = (
+                    sub_hj_raw.groupby("Semaine", sort=False, as_index=False)[
+                        ["Demande_Prev_hl", "Prod_Heijunka_hl", "Stock_Fin_hl", "Plafond_DLUO_hl"]
+                    ]
+                    .sum()
+                )
+                sub_hj["Semaine"] = pd.Categorical(sub_hj["Semaine"], categories=sem_order_hj, ordered=True)
+                sub_hj = sub_hj.sort_values("Semaine").reset_index(drop=True)
+                sub_hj["Semaine"] = sub_hj["Semaine"].astype(str)
+                crit_sems_set = set(
+                    sub_hj_raw.loc[
+                        sub_hj_raw["Statut_Couverture"].str.contains("CRITIQUE", na=False), "Semaine"
+                    ].tolist()
+                )
+                sub_hj["Statut_Couverture"] = np.where(
+                    sub_hj["Semaine"].isin(crit_sems_set), "CRITIQUE", "OK"
+                )
+                plafond_lbl_hj = f"Plafond Stock DLUO cumulé (× {ratio_dluo_pct}%)"
+                scope_lbl_hj = (
+                    f"Tous les SKU ({len(active_skus_hj)})"
+                    if (sel_all_hj or len(active_skus_hj) == len(sku_opts_hj))
+                    else f"{len(active_skus_hj)} SKU sélectionnés"
+                )
+                title_hj = f"Planning Variable Heijunka — {scope_lbl_hj}"
 
             fig_hj = go.Figure()
             fig_hj.add_trace(go.Bar(
@@ -6249,7 +6289,7 @@ with tab_heijunka:
             ))
             fig_hj.add_trace(go.Scatter(
                 x=sub_hj["Semaine"], y=sub_hj["Plafond_DLUO_hl"],
-                name=f"Plafond Stock DLUO ({dluo_sku_sel} mois × {ratio_dluo_pct}%)", mode="lines",
+                name=plafond_lbl_hj, mode="lines",
                 line=dict(color="#A78BFA", width=1.8, dash="dash"),
             ))
 
@@ -6272,7 +6312,7 @@ with tab_heijunka:
                 template="plotly_dark",
                 paper_bgcolor="rgba(11, 43, 38, 0.55)",
                 plot_bgcolor="rgba(5, 31, 32, 0.72)",
-                title=f"Planning Variable Heijunka (DLUO {dluo_sku_sel} mois) — {sku_sel_hj}",
+                title=title_hj,
                 xaxis_title="Semaine 2027",
                 yaxis_title="Volume (hl)",
                 barmode="group",
