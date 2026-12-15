@@ -7260,13 +7260,24 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn, ag_name_map=None, 
                        if len(_hors_tot) else np.zeros(12, float))
         b_tot = _res_tot["B"].sum(axis=0) + _hors_tot_m
 
-    c_ed, c_help = st.columns([1.2, 2.0])
+    c_ed, c_help = st.columns([1.85, 1.35])
     with c_ed:
+        ed_df = pd.DataFrame({
+            "Mois": MOIS_LBL,
+            "Prévision (hl)": [round(float(v), 1) for v in p_tot],
+            "Budget (hl)": [round(float(v), 1) for v in b_tot] if b_tot is not None else [np.nan] * 12,
+            "Objectif commercial (hl)": st.session_state["obj_vals"],
+        })
         ed = st.data_editor(
-            pd.DataFrame({"Mois": MOIS_LBL, "Objectif commercial (hl)": st.session_state["obj_vals"]}),
-            hide_index=True, use_container_width=True, disabled=["Mois"], height=460,
-            column_config={"Objectif commercial (hl)": st.column_config.NumberColumn(
-                "Objectif commercial (hl)", min_value=0.0, step=100.0, format="%.1f")},
+            ed_df,
+            hide_index=True, use_container_width=True,
+            disabled=["Mois", "Prévision (hl)", "Budget (hl)"], height=460,
+            column_config={
+                "Prévision (hl)": st.column_config.NumberColumn("Prévision (hl)", format="%.1f"),
+                "Budget (hl)": st.column_config.NumberColumn("Budget (hl)", format="%.1f"),
+                "Objectif commercial (hl)": st.column_config.NumberColumn(
+                    "Objectif commercial (hl)", min_value=0.0, step=100.0, format="%.1f"),
+            },
             key=f"editor_obj_{st.session_state['obj_ver']}",
         )
     with c_help:
