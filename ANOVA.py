@@ -3854,9 +3854,31 @@ SEGMENT_BG_FILES = {
     "Energy": "ENERGY.png",
 }
 
-def _render_dynamic_bg(selected_segments: list | None = None):
+BRAND_BG_FILES = {
+    "Beaufort": "Logo Beaufort.png",
+    "Booster": "Logo Booster.png",
+    "Caprice": "Logo caprice.png",
+    "Cristal": "Logo Cristal.png",
+    "Cristalline": "Logo cristalline.png",
+    "Eau vive": "Logo eau vive.png",
+    "FOSA": "Logo FOSA.png",
+    "FRESH": "Logo Fresh.png",
+    "Gold": "Logo Gold.png",
+    "Queen": "Logo Queens.png",
+    "THB": "Logo THB.png",
+    "Tonic": "Logo Tonic.png",
+    "World Cola": "Logo World Cola.png",
+    "XXL": "Logo XXL.png",
+}
+
+def _render_dynamic_bg(selected_segments: list | None = None, selected_brands: list | None = None):
     bg_filename = "STAR.png"
-    if selected_segments and len(selected_segments) == 1:
+    if selected_brands:
+        if len(selected_brands) == 1:
+            bg_filename = BRAND_BG_FILES.get(str(selected_brands[0]), "STAR.png")
+        else:
+            bg_filename = "STAR.png"
+    elif selected_segments and len(selected_segments) == 1:
         bg_filename = SEGMENT_BG_FILES.get(str(selected_segments[0]), "STAR.png")
     bg_path = Path(__file__).resolve().parent / bg_filename
     if not bg_path.exists():
@@ -3906,7 +3928,7 @@ def _render_dynamic_bg(selected_segments: list | None = None):
             unsafe_allow_html=True,
         )
 
-_render_dynamic_bg(st.session_state.get("filter_segment_top", []))
+_render_dynamic_bg(st.session_state.get("filter_segment_top", []), st.session_state.get("filter_marque_top", []))
 
 st.markdown(
     """
@@ -4194,12 +4216,12 @@ with col_f2:
     sel_seg = st.multiselect("Filtrer par Segment", sorted(df_view["Segment"].unique()), key="filter_segment_top")
 if sel_seg:
     df_view = df_view[df_view["Segment"].isin(sel_seg)]
-_render_dynamic_bg(sel_seg)
 
 with col_f3:
-    sel_marque = st.multiselect("Filtrer par Marque", sorted(df_view["Marque"].unique()))
+    sel_marque = st.multiselect("Filtrer par Marque", sorted(df_view["Marque"].unique()), key="filter_marque_top")
 if sel_marque:
     df_view = df_view[df_view["Marque"].isin(sel_marque)]
+_render_dynamic_bg(sel_seg, sel_marque)
 
 col_f4, col_f5, col_f6 = st.columns(3)
 with col_f4:
