@@ -5015,6 +5015,28 @@ tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab_heijunka, tab5, tab_m
     "💰 Budget & Objectif commercial",
 ])
 
+st.session_state["sop_tabs_context"] = {
+    "filtres_actifs": {
+        "Agence": sel_ag, "Segment": sel_seg, "Marque": sel_marque,
+        "SKU": sel_sku, "Format": sel_fmt, "Decision_SOP": sel_act,
+    },
+    "previsions_mensuelles_2027": {
+        m: {
+            "Non_Contrainte_hl": round(float(df_view[f"Prev_2027_{m}"].sum()), 1) if not df_view.empty else 0.0,
+            "Nette_hl": round(float(df_view[f"Net_2027_{m}"].sum()), 1) if not df_view.empty else 0.0,
+        }
+        for m in MOIS_LBL
+    },
+    "calendrier_2027_vs_2026": get_calendar_holidays_comparison(2026, 2027)[
+        ["Fete", "Date_2027", "Semaine_2027", "Date_2026", "Semaine_2026", "Glissement_Mois"]
+    ].to_dict("records"),
+    "contraintes_2027": st.session_state.get("other_constraints_2027", []),
+    "nouveaux_sku_2027": {
+        "overrides_hl": st.session_state.get("new_sku_overrides_map", {}),
+        "produits_ajoutes": st.session_state.get("custom_new_products_2027", []),
+    },
+}
+
 with tab1:
     st.subheader("Plan d'action par couple SKU × Agence")
     cols_show = [
@@ -6708,6 +6730,15 @@ with tab_heijunka:
             hk4.metric("Prod. Planifiée", f"{synthese_hj_df['Prod_Totale_Planifiee_hl'].sum():,.0f} hl".replace(",", " "))
             hk5.metric("Semaines Critiques", f"{nb_crit_total}", delta="Couverture faible" if nb_crit_total > 0 else "OK", delta_color="inverse")
             hk6.metric("Alertes DLUO", f"{nb_dluo_total}", delta="Surstock > DLUO" if nb_dluo_total > 0 else "OK", delta_color="inverse")
+            st.session_state.setdefault("sop_tabs_context", {})["heijunka"] = {
+                "demande_totale_hl": round(float(tot_dem_hj), 1),
+                "stock_initial_hl": round(float(tot_stk_hj), 1),
+                "besoin_net_prod_hl": round(float(tot_bes_hj), 1),
+                "prod_planifiee_hl": round(float(tot_prod_hj), 1),
+                "nb_semaines_critiques": int(nb_crit_total),
+                "nb_alertes_dluo": int(nb_dluo_total),
+                "synthese_sku_top15": synthese_hj_df.head(15).to_dict("records"),
+            }
 
             crit_df = detail_hj_df[detail_hj_df["Statut_Couverture"] != "🟢 OK"].copy()
             if not crit_df.empty:
@@ -6938,6 +6969,10 @@ with tab_mix:
         km1, km2, km3, km4 = st.columns(4)
         km1.metric("Segments actifs", f"{len(df_mix_seg)}")
         km2.metric("Marques actives", f"{df_mix_brand['Marque'].nunique()}")
+        st.session_state.setdefault("sop_tabs_context", {})["mix_segment_marque"] = {
+            "segments": df_mix_seg.to_dict("records"),
+            "marques_top20": df_mix_brand.drop(columns=["_seg_ord"], errors="ignore").head(20).to_dict("records"),
+        }
         km3.metric("Prévision 2027 globale (hl)", f"{tot_2027_mix:,.0f}".replace(",", " "))
         if not df_mix_seg.empty:
             top_seg_row = df_mix_seg.iloc[0]
@@ -7609,6 +7644,20 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn, ag_name_map=None, 
                 table_fn(_hors_disp[["ag_code", "Article_budget", "Budget_total_hl"]]
                          .sort_values("Budget_total_hl", ascending=False), max_rows=100)
 
+    st.session_state.setdefault("sop_tabs_context", {})["budget_objectif_2027"] = {
+        "fichier_budget_charge": bool(has_b),
+        "base_prevision": base_lbl,
+        "budget_2027_total_hl": round(float(bud_y), 1) if has_b else None,
+        "budget_fichier_complet_hl": round(float(tot_file), 1) if has_b else None,
+        "budget_hors_perimetre_prev_hl": round(float(tot_hors), 1) if has_b else 0.0,
+        "prevision_2027_hl": round(float(prev_y), 1),
+        "objectif_commercial_2027_hl": round(float(obj_y), 1),
+        "ecart_prev_vs_budget_hl": round(float(prev_y - bud_y), 1) if has_b else None,
+        "ecart_prev_vs_budget_pct": round(float((prev_y / bud_y - 1) * 100), 2) if (has_b and bud_y > 0) else None,
+        "synthese_mensuelle": df_m.to_dict("records"),
+        "top20_sku_agence": det.head(20).to_dict("records"),
+    }
+
     # --- Export ---
     buf = io.BytesIO()
     det_m = df_all.loc[m_, ["nom agence", "Article"]].copy()
@@ -7669,7 +7718,13 @@ with tab_budget:
 
 # Widget flottant de discussion instantanée en bas à droite : Chargé S&OP 😎
 try:
+    import inspect as _inspect
     from chatbot_sop_cloud import render_chatbot
-    render_chatbot(df_view)
+    _bot_sig = _inspect.signature(render_chatbot)
+    _tabs_ctx = st.session_state.get("sop_tabs_context", {})
+    if "tabs_context" in _bot_sig.parameters:
+        render_chatbot(df_view, tabs_context=_tabs_ctx)
+    else:
+        render_chatbot(df_view)
 except Exception as exc:
     st.error(f"Impossible de charger le Chargé S&OP : {exc}")
