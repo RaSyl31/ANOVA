@@ -26,9 +26,55 @@ OUTIL = {
         "parameters": TOOL["input_schema"],
     },
 }
+ONGLETS_DISPONIBLES = [
+    "tout",
+    "budget_objectif_2027",
+    "heijunka",
+    "mix_segment_marque",
+    "previsions_mensuelles_2027",
+    "calendrier_2027_vs_2026",
+    "contraintes_2027",
+    "nouveaux_sku_2027",
+    "filtres_actifs",
+]
+OUTIL_ONGLETS = {
+    "type": "function",
+    "function": {
+        "name": "consulter_onglet",
+        "description": (
+            "Lit les données et KPIs en direct des onglets de l'outil S&OP : "
+            "budget_objectif_2027 (fichier budget importé, budget total/hors prévision, objectif saisi, écarts, synthèse mensuelle, top 20 SKU×agence), "
+            "heijunka (demande, stock initial, besoin net, prod planifiée, semaines critiques, alertes DLUO, top 15 SKU), "
+            "mix_segment_marque (segments et top 20 marques), "
+            "previsions_mensuelles_2027 (prévisions non contraintes et nettes Jan–Déc), "
+            "calendrier_2027_vs_2026 (fêtes, semaines, glissement Pâques), "
+            "contraintes_2027, nouveaux_sku_2027 et filtres_actifs."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "onglet": {
+                    "type": "string",
+                    "enum": ONGLETS_DISPONIBLES,
+                    "description": "Nom de l'onglet à consulter ('tout' pour une vue d'ensemble).",
+                },
+                "filtre_texte": {
+                    "type": "string",
+                    "description": "Filtre texte optionnel (ex: un mois, un SKU, une agence, un segment ou une marque).",
+                },
+            },
+            "required": ["onglet"],
+        },
+    },
+}
 SYSTEME = (
-    "Tu es le Chargé S&OP, un analyste S&OP expert. Réponds brièvement en français, avec les unités. "
-    "Appelle toujours l'outil pour obtenir un chiffre et n'en invente aucun."
+    "Tu es le Chargé S&OP, un analyste S&OP expert de l'outil STAR Madagascar. "
+    "Réponds brièvement en français, avec les unités (hl, %, jours, semaines). "
+    "Appelle toujours un outil avant de donner un chiffre et n'invente aucune donnée : "
+    f"utilise `{TOOL['name']}` pour analyser les ventes 2026, ruptures, agences, SKU et momentum sur le périmètre filtré ; "
+    "utilise `consulter_onglet` pour toute question sur le Budget & Objectif commercial 2027, "
+    "le Besoin planifié (Heijunka / Stock / DLUO), le MIX Segment/Marque, les prévisions mensuelles 2027, "
+    "le calendrier 2027 vs 2026, les contraintes 2027, les nouveaux SKU 2027 ou les filtres actifs."
 )
 
 SUGGESTIONS = (
@@ -265,7 +311,7 @@ def _creer_completion(client, messages):
                 return client.chat.completions.create(
                     model=mdl,
                     messages=messages,
-                    tools=[OUTIL],
+                    tools=[OUTIL, OUTIL_ONGLETS],
                 )
             except Exception as exc:
                 dernier_err = exc
@@ -277,19 +323,96 @@ def _creer_completion(client, messages):
     raise dernier_err
 
 
-def _repondre(client, historique, df):
-    messages = [{"role": "system", "content": SYSTEME}] + historique[-7:]
+def _json_safe(obj):
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, float) and obj != obj:  # NaN
+        return None
+    if hasattr(obj, "item"):
+        try:
+            v = obj.item()
+            return None if (isinstance(v, float) and v != v) else v
+        except Exception:
+            return str(obj)
+    return obj
+
+
+def _consulter_onglet(tabs_context, onglet="tout", filtre_texte=""):
+    ctx = tabs_context if isinstance(tabs_context, dict) else {}
+    if not ctx:
+        return {"info": "Aucun contexte d'onglet disponible pour le moment."}
+
+    ft = str(filtre_texte or "").strip().lower()
+
+    def _filtrer_liste(items, limit=30):
+        if not isinstance(items, list):
+            return items
+        if ft:
+            items = [
+                it for it in items
+                if ft in json.dumps(_json_safe(it), ensure_ascii=False).lower()
+            ]
+        return items[:limit]
+
+    if onglet == "tout":
+        resume = {}
+        for k, v in ctx.items():
+            if isinstance(v, dict):
+                sub = {}
+                for sk, sv in v.items():
+                    if isinstance(sv, list):
+                        sub[sk] = _filtrer_liste(sv, limit=12)
+                    else:
+                        sub[sk] = sv
+                resume[k] = sub
+            elif isinstance(v, list):
+                resume[k] = _filtrer_liste(v, limit=15)
+            else:
+                resume[k] = v
+        return _json_safe(resume)
+
+    if onglet not in ctx:
+        return {
+            "info": f"Onglet '{onglet}' non encore calculé ou vide.",
+            "onglets_disponibles": list(ctx.keys()),
+        }
+
+    section = ctx[onglet]
+    if isinstance(section, dict):
+        out = {}
+        for sk, sv in section.items():
+            out[sk] = _filtrer_liste(sv, limit=40) if isinstance(sv, list) else sv
+        return _json_safe(out)
+    if isinstance(section, list):
+        return _json_safe(_filtrer_liste(section, limit=40))
+    return _json_safe(section)
+
+
+def _repondre(client, historique, df, tabs_context=None):
+    ctx = tabs_context if tabs_context is not None else st.session_state.get("sop_tabs_context", {})
+    dispo = list(ctx.keys()) if isinstance(ctx, dict) else []
+    sys_msg = SYSTEME
+    if dispo:
+        sys_msg += f" Onglets actuellement chargés : {', '.join(dispo)}."
+    messages = [{"role": "system", "content": sys_msg}] + historique[-7:]
     resultats = []
-    for _ in range(5):
+    for _ in range(6):
         msg = _creer_completion(client, messages).choices[0].message
         if not msg.tool_calls:
             return msg.content or "Pas de réponse, reformulez.", resultats
         messages.append(msg.model_dump(exclude_none=True))
         for appel in msg.tool_calls:
             try:
-                sortie = analyser(df, **json.loads(appel.function.arguments))
+                args = json.loads(appel.function.arguments or "{}")
+                if appel.function.name == "consulter_onglet":
+                    sortie = _consulter_onglet(ctx, **args)
+                else:
+                    sortie = analyser(df, **args)
             except Exception as exc:
                 sortie = {"erreur": str(exc)}
+            sortie = _json_safe(sortie)
             resultats.append(sortie)
             messages.append(
                 {
@@ -301,19 +424,20 @@ def _repondre(client, historique, df):
     return "Question trop complexe : découpez-la.", resultats
 
 
-def _executer_question(question, historique, df_view, cle):
+def _executer_question(question, historique, df_view, cle, tabs_context=None):
     from openai import OpenAI
 
     texte, resultats = _repondre(
         OpenAI(base_url=GEMINI_OPENAI_BASE_URL, api_key=cle),
         historique + [{"role": "user", "content": question}],
         df_view,
+        tabs_context=tabs_context,
     )
     historique.append({"role": "user", "content": question})
     historique.append({"role": "assistant", "content": texte, "resultats": resultats})
 
 
-def render_chatbot(df_view):
+def render_chatbot(df_view, tabs_context=None):
     st.markdown(FLOATING_CHAT_CSS, unsafe_allow_html=True)
     is_open = st.session_state.setdefault("sop_chat_open", False)
     historique = st.session_state.setdefault("chat_sop_cloud", [])
@@ -408,7 +532,7 @@ def render_chatbot(df_view):
             try:
                 with zone:
                     with st.spinner("Analyse en cours…"):
-                        _executer_question(question_a_traiter, historique, df_view, cle)
+                        _executer_question(question_a_traiter, historique, df_view, cle, tabs_context=tabs_context)
                 st.rerun()
             except Exception as exc:
                 msg_err = str(exc).lower()
