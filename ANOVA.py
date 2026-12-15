@@ -4445,7 +4445,7 @@ with col_ppt_dl:
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab_heijunka, tab5 = st.tabs([
+tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab_heijunka, tab5, tab_mix = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "📈 Momentum",
@@ -4454,6 +4454,7 @@ tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab_heijunka, tab5 = st.t
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "📦 Besoin plannifié (Heijunka)",
     "🗺️ Carte Madagascar (Agences)",
+    "📊 MIX Segment/marque",
 ])
 
 with tab1:
@@ -6222,6 +6223,212 @@ with tab_heijunka:
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 key="dl_heijunka_xlsx",
             )
+
+with tab_mix:
+    st.subheader("MIX Segment & Marque — Part des segments et poids des marques")
+
+    if df_view.empty:
+        st.info("Aucune donnée disponible pour la sélection actuelle.")
+    else:
+        mode_mix = st.radio(
+            "Base de volume 2027 pour le calcul du MIX",
+            ["Prévision 2027 Net (Contrainte)", "Prévision 2027 Non Contrainte (Demande brute)"],
+            horizontal=True,
+            key="mix_mode_vol_2027",
+        )
+        is_mix_net = mode_mix.startswith("Prévision 2027 Net")
+        col_mix_2027 = "Prev_2027_Contrainte_hl" if is_mix_net else "Baseline_2027_NC_hl"
+
+        df_mix_base = df_view.copy()
+        df_mix_base["_Vol_2026_ref_hl"] = (
+            df_mix_base["Real_2026_hl"] if is_mix_net else (df_mix_base["SARR_NC_hl_m"] * 12.0)
+        )
+        df_mix_base["_Vol_2027_ref_hl"] = df_mix_base[col_mix_2027]
+
+        # 1) Agrégation par Segment
+        df_mix_seg = (
+            df_mix_base.groupby("Segment", as_index=False)
+            .agg(
+                Nb_SKU=("Article", "nunique"),
+                Vol_2026_hl=("_Vol_2026_ref_hl", "sum"),
+                Prev_2027_hl=("_Vol_2027_ref_hl", "sum"),
+            )
+            .sort_values("Prev_2027_hl", ascending=False)
+            .reset_index(drop=True)
+        )
+        tot_2026_mix = float(df_mix_seg["Vol_2026_hl"].sum())
+        tot_2027_mix = float(df_mix_seg["Prev_2027_hl"].sum())
+
+        df_mix_seg["Part_2026_%"] = np.where(
+            tot_2026_mix > 0, df_mix_seg["Vol_2026_hl"] / tot_2026_mix * 100.0, 0.0
+        )
+        df_mix_seg["Part_Global_2027_%"] = np.where(
+            tot_2027_mix > 0, df_mix_seg["Prev_2027_hl"] / tot_2027_mix * 100.0, 0.0
+        )
+        df_mix_seg["Ecart_Part_%"] = df_mix_seg["Part_Global_2027_%"] - df_mix_seg["Part_2026_%"]
+
+        # 2) Agrégation par Segment × Marque
+        df_mix_brand = (
+            df_mix_base.groupby(["Segment", "Marque"], as_index=False)
+            .agg(
+                Nb_SKU=("Article", "nunique"),
+                Vol_2026_hl=("_Vol_2026_ref_hl", "sum"),
+                Prev_2027_hl=("_Vol_2027_ref_hl", "sum"),
+            )
+        )
+        seg_tot_2026 = df_mix_brand.groupby("Segment")["Vol_2026_hl"].transform("sum")
+        seg_tot_2027 = df_mix_brand.groupby("Segment")["Prev_2027_hl"].transform("sum")
+
+        df_mix_brand["Poids_Segment_2026_%"] = np.where(
+            seg_tot_2026 > 0, df_mix_brand["Vol_2026_hl"] / seg_tot_2026 * 100.0, 0.0
+        )
+        df_mix_brand["Poids_Segment_2027_%"] = np.where(
+            seg_tot_2027 > 0, df_mix_brand["Prev_2027_hl"] / seg_tot_2027 * 100.0, 0.0
+        )
+        df_mix_brand["Ecart_Poids_%"] = (
+            df_mix_brand["Poids_Segment_2027_%"] - df_mix_brand["Poids_Segment_2026_%"]
+        )
+        df_mix_brand["Part_Global_2027_%"] = np.where(
+            tot_2027_mix > 0, df_mix_brand["Prev_2027_hl"] / tot_2027_mix * 100.0, 0.0
+        )
+        seg_order_map = {s: idx for idx, s in enumerate(df_mix_seg["Segment"].tolist())}
+        df_mix_brand["_seg_ord"] = df_mix_brand["Segment"].map(seg_order_map).fillna(999)
+        df_mix_brand = (
+            df_mix_brand.sort_values(["_seg_ord", "Poids_Segment_2027_%"], ascending=[True, False])
+            .drop(columns=["_seg_ord"])
+            .reset_index(drop=True)
+        )
+
+        # KPIs synthétiques
+        km1, km2, km3, km4 = st.columns(4)
+        km1.metric("Segments actifs", f"{len(df_mix_seg)}")
+        km2.metric("Marques actives", f"{df_mix_brand['Marque'].nunique()}")
+        km3.metric("Prévision 2027 globale (hl)", f"{tot_2027_mix:,.0f}".replace(",", " "))
+        if not df_mix_seg.empty:
+            top_seg_row = df_mix_seg.iloc[0]
+            km4.metric(
+                "Segment leader",
+                str(top_seg_row["Segment"]),
+                f"{top_seg_row['Part_Global_2027_%']:.2f}% du volume global",
+            )
+        else:
+            km4.metric("Segment leader", "—")
+
+        # --- SECTION 1 : Part en % des Segments par rapport au volume global ---
+        st.markdown("#### 1. Part des Segments par rapport au volume (Prévision globale 2027)")
+        col_seg_chart, col_seg_tbl = st.columns([1.05, 1.25])
+        with col_seg_chart:
+            seg_palette = ["#6EE7B7", "#14B8A6", "#38BDF8", "#F59E0B", "#A78BFA", "#F472B6"]
+            fig_seg_pie = go.Figure(
+                data=[
+                    go.Pie(
+                        labels=df_mix_seg["Segment"],
+                        values=df_mix_seg["Prev_2027_hl"],
+                        hole=0.52,
+                        textinfo="label+percent",
+                        textposition="outside",
+                        marker=dict(
+                            colors=seg_palette[: len(df_mix_seg)],
+                            line=dict(color="#051F20", width=2),
+                        ),
+                        hovertemplate=(
+                            "<b>%{label}</b><br>"
+                            "Prévision 2027 : %{value:,.0f} hl<br>"
+                            "Part globale : %{percent}<extra></extra>"
+                        ),
+                    )
+                ]
+            )
+            fig_seg_pie.update_layout(
+                title="Répartition du volume global 2027 par Segment (%)",
+                height=420,
+                showlegend=True,
+                legend=dict(orientation="h", yanchor="bottom", y=-0.15, xanchor="center", x=0.5),
+            )
+            fig_seg_pie = style_plotly_readable(fig_seg_pie)
+            st.plotly_chart(fig_seg_pie, use_container_width=True)
+
+        with col_seg_tbl:
+            st.markdown("**Tableau — Poids des Segments dans la prévision globale**")
+            render_sop_table(df_mix_seg, max_rows=50)
+
+        # --- SECTION 2 : Poids des Marques dans chaque Segment ---
+        st.markdown("#### 2. Poids des Marques dans chaque Segment (% intra-segment)")
+        brand_palette = [
+            "#6EE7B7", "#14B8A6", "#38BDF8", "#F59E0B", "#FB7185",
+            "#A78BFA", "#34D399", "#FBBF24", "#60A5FA", "#F472B6",
+            "#2DD4BF", "#93C5FD", "#FCA5A5", "#C4B5FD",
+        ]
+        fig_brand_stack = go.Figure()
+        seg_list_ordered = df_mix_seg["Segment"].tolist()
+        for b_idx, brand_name in enumerate(df_mix_brand["Marque"].unique()):
+            sub_b = (
+                df_mix_brand[df_mix_brand["Marque"] == brand_name]
+                .set_index("Segment")
+                .reindex(seg_list_ordered)
+                .fillna(0.0)
+            )
+            text_vals = [
+                f"{brand_name} ({p_val:.1f}%)" if p_val >= 6.0 else ""
+                for p_val in sub_b["Poids_Segment_2027_%"]
+            ]
+            fig_brand_stack.add_trace(
+                go.Bar(
+                    name=brand_name,
+                    x=seg_list_ordered,
+                    y=sub_b["Poids_Segment_2027_%"],
+                    text=text_vals,
+                    textposition="inside",
+                    insidetextanchor="middle",
+                    customdata=np.stack(
+                        [sub_b["Prev_2027_hl"], sub_b["Part_Global_2027_%"]], axis=-1
+                    ),
+                    marker_color=brand_palette[b_idx % len(brand_palette)],
+                    hovertemplate=(
+                        "<b>%{x} — " + str(brand_name) + "</b><br>"
+                        "Poids dans le segment : %{y:.2f}%<br>"
+                        "Prévision 2027 : %{customdata[0]:,.0f} hl<br>"
+                        "Part globale : %{customdata[1]:.2f}%<extra></extra>"
+                    ),
+                )
+            )
+        fig_brand_stack.update_layout(
+            barmode="stack",
+            title="Poids (%) de chaque Marque à l'intérieur de chaque Segment (Base 100%)",
+            xaxis_title="Segment",
+            yaxis_title="Poids dans le segment (%)",
+            yaxis=dict(range=[0, 100], ticksuffix="%"),
+            height=480,
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        )
+        fig_brand_stack = style_plotly_readable(fig_brand_stack)
+        st.plotly_chart(fig_brand_stack, use_container_width=True)
+
+        col_f_seg_mix, _ = st.columns([1.4, 2.6])
+        with col_f_seg_mix:
+            seg_focus_mix = st.selectbox(
+                "Filtrer le tableau détaillé par Segment",
+                ["Tous les segments"] + seg_list_ordered,
+                key="mix_focus_segment_tbl",
+            )
+        df_mix_brand_disp = (
+            df_mix_brand
+            if seg_focus_mix == "Tous les segments"
+            else df_mix_brand[df_mix_brand["Segment"] == seg_focus_mix]
+        )
+        render_sop_table(df_mix_brand_disp, max_rows=200)
+
+        buf_mix = io.BytesIO()
+        with pd.ExcelWriter(buf_mix, engine="openpyxl") as writer_mix:
+            df_mix_seg.to_excel(writer_mix, sheet_name="MIX_Segments", index=False)
+            df_mix_brand.to_excel(writer_mix, sheet_name="MIX_Marques_par_Segment", index=False)
+        st.download_button(
+            label="📥 Télécharger MIX Segment & Marque (.xlsx)",
+            data=buf_mix.getvalue(),
+            file_name="MIX_Segment_Marque_2027.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_mix_seg_marque_xlsx",
+        )
 
 # Widget flottant de discussion instantanée en bas à droite : Chargé S&OP 😎
 try:
