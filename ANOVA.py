@@ -3872,7 +3872,7 @@ BRAND_BG_FILES = {
 }
 
 @st.cache_data(show_spinner=False)
-def _load_rounded_logo_b64(path_str: str, mtime: float) -> str:
+def _load_rounded_logo_b64(path_str: str, mtime: float) -> tuple[str, float]:
     bg_path = Path(path_str)
     raw = bg_path.read_bytes()
     try:
@@ -3885,6 +3885,7 @@ def _load_rounded_logo_b64(path_str: str, mtime: float) -> str:
                 if bbox:
                     im = im.crop(bbox)
                     w, h = im.size
+                aspect = w / max(1, h)
                 radius = max(12, int(min(w, h) * 0.16))
                 scale = 4
                 mask_full = Image.new("L", (w * scale, h * scale), 0)
@@ -3899,10 +3900,10 @@ def _load_rounded_logo_b64(path_str: str, mtime: float) -> str:
                 im.putalpha(alpha)
                 buf = io.BytesIO()
                 im.save(buf, format="PNG")
-                return base64.b64encode(buf.getvalue()).decode("ascii")
+                return base64.b64encode(buf.getvalue()).decode("ascii"), aspect
     except Exception:
         pass
-    return base64.b64encode(raw).decode("ascii")
+    return base64.b64encode(raw).decode("ascii"), 1.0
 
 
 def _render_dynamic_bg(selected_segments: list | None = None, selected_brands: list | None = None):
@@ -3918,7 +3919,12 @@ def _render_dynamic_bg(selected_segments: list | None = None, selected_brands: l
     if not bg_path.exists():
         bg_path = Path(__file__).resolve().parent / "STAR.png"
     if bg_path.exists():
-        bg_b64 = _load_rounded_logo_b64(str(bg_path), bg_path.stat().st_mtime)
+        bg_b64, bg_aspect = _load_rounded_logo_b64(str(bg_path), bg_path.stat().st_mtime)
+        is_wide_banner = bg_aspect >= 2.2
+        box_top = "5%" if is_wide_banner else "10%"
+        box_height = "90%" if is_wide_banner else "80%"
+        box_width = "58%" if is_wide_banner else "50%"
+        box_right = "1.5rem" if is_wide_banner else "2.0rem"
         st.markdown(
             f"""
             <style>
@@ -3943,10 +3949,10 @@ def _render_dynamic_bg(selected_segments: list | None = None, selected_brands: l
                 .sop-hero::after {{
                     content: "";
                     position: absolute;
-                    top: 10%;
-                    right: 2.2rem;
-                    width: 42%;
-                    height: 80%;
+                    top: {box_top};
+                    right: {box_right};
+                    width: {box_width};
+                    height: {box_height};
                     transform-origin: right center;
                     background-image: url("data:image/png;base64,{bg_b64}");
                     background-repeat: no-repeat;
