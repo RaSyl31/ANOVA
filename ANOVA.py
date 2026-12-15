@@ -3443,7 +3443,7 @@ def build_sop_pptx_report(
         fig_mix_ppt.patch.set_facecolor("#FFFFFF")
         ax_mix_ppt.set_facecolor("#FFFFFF")
         _seg_plot = df_ppt_seg.sort_values("Part_27_%", ascending=True)
-        _cols_seg_ppt = [HEX_GREEN if i == len(_seg_plot) - 1 else HEX_TEAL for i in range(len(_seg_plot))]
+        _cols_seg_ppt = ["#00B050" if i == len(_seg_plot) - 1 else "#CE2424" for i in range(len(_seg_plot))]
         bars_mix = ax_mix_ppt.barh(_seg_plot["Segment"], _seg_plot["Part_27_%"], color=_cols_seg_ppt, height=0.58)
         for _b_m, _p_m, _v_m in zip(bars_mix, _seg_plot["Part_27_%"], _seg_plot["Prev_2027_Contrainte_hl"]):
             ax_mix_ppt.text(
@@ -3453,10 +3453,10 @@ def build_sop_pptx_report(
                 va="center",
                 fontsize=8.5,
                 fontweight="bold",
-                color=HEX_DARK,
+                color="#262626",
             )
         ax_mix_ppt.set_xlim(0, max(float(_seg_plot["Part_27_%"].max()) * 1.42, 15.0))
-        ax_mix_ppt.set_title("Part des Segments (% du volume 2027)", fontsize=10.5, fontweight="bold", color=HEX_DARK, pad=10)
+        ax_mix_ppt.set_title("Part des Segments (% du volume 2027)", fontsize=10.5, fontweight="bold", color="#262626", pad=10)
         ax_mix_ppt.spines["top"].set_visible(False)
         ax_mix_ppt.spines["right"].set_visible(False)
         ax_mix_ppt.grid(axis="x", linestyle="--", alpha=0.3)
@@ -3538,12 +3538,12 @@ def build_sop_pptx_report(
             ax_hj_ppt.set_facecolor("#FFFFFF")
             _x_hj = np.arange(len(_hj_agg))
             ax_hj_ppt.bar(_x_hj, _hj_agg["Demande_Prev_hl"], color="#38BDF8", alpha=0.65, label="Demande (hl)")
-            ax_hj_ppt.plot(_x_hj, _hj_agg["Prod_Heijunka_hl"], color=HEX_GREEN, linewidth=2.2, label="Production Heijunka (hl)")
-            ax_hj_ppt.plot(_x_hj, _hj_agg["Stock_Fin_hl"], color=HEX_WARN, linestyle="--", linewidth=1.8, label="Stock Fin Semaine (hl)")
+            ax_hj_ppt.plot(_x_hj, _hj_agg["Prod_Heijunka_hl"], color="#00B050", linewidth=2.2, label="Production Heijunka (hl)")
+            ax_hj_ppt.plot(_x_hj, _hj_agg["Stock_Fin_hl"], color="#F59E0B", linestyle="--", linewidth=1.8, label="Stock Fin Semaine (hl)")
             _step_tk = max(1, len(_x_hj) // 10)
             ax_hj_ppt.set_xticks(_x_hj[::_step_tk])
             ax_hj_ppt.set_xticklabels(_hj_agg["Semaine"].astype(str).iloc[::_step_tk], rotation=35, fontsize=7.5)
-            ax_hj_ppt.set_title("Trajectoire Hebdomadaire Globale Heijunka (hl)", fontsize=10, fontweight="bold", color=HEX_DARK)
+            ax_hj_ppt.set_title("Trajectoire Hebdomadaire Globale Heijunka (hl)", fontsize=10, fontweight="bold", color="#262626")
             ax_hj_ppt.spines["top"].set_visible(False)
             ax_hj_ppt.spines["right"].set_visible(False)
             ax_hj_ppt.grid(axis="y", linestyle="--", alpha=0.3)
