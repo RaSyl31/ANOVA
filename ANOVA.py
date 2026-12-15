@@ -4867,7 +4867,7 @@ with col_ppt_dl:
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab_heijunka, tab5, tab_mix = st.tabs([
+tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab_heijunka, tab5, tab_mix, tab_budget = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "📈 Momentum",
@@ -4877,6 +4877,7 @@ tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab_heijunka, tab5, tab_m
     "📦 Besoin plannifié (Heijunka)",
     "🗺️ Carte Madagascar (Agences)",
     "📊 MIX Segment/marque",
+    "💰 Budget & Objectif commercial",
 ])
 
 with tab1:
@@ -7122,6 +7123,271 @@ with tab_mix:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_mix_seg_marque_xlsx",
         )
+
+# ==============================================================================
+# 5. ONGLET « BUDGET & OBJECTIF COMMERCIAL » (ajout)
+# ==============================================================================
+BO_BASES = {
+    "Prévision nette (contrainte)": "Net_2027_",
+    "Prévision non contrainte (demande brute)": "Prev_2027_",
+}
+
+
+def _bo_ag_code(v) -> str:
+    s = str(v).strip().split("-")[0].strip()
+    return s.zfill(2) if s.isdigit() else s
+
+
+def _bo_art_budget(v) -> str:  # le budget n'a pas de code article : on ne coupe pas sur « - »
+    return " ".join(str(v).split()).lower()
+
+
+def _bo_art_app(v) -> str:  # « CODE-Libellé » -> « libellé »
+    s = str(v).strip()
+    return " ".join((s.split("-", 1)[1] if "-" in s else s).split()).lower()
+
+
+@st.cache_data(show_spinner=False)
+def bo_parse_budget(content: bytes) -> pd.DataFrame:
+    raw = pd.read_excel(io.BytesIO(content))
+    raw.columns = [str(c).strip() for c in raw.columns]
+    mcols = [str(i) for i in range(1, 13)]
+    missing = [c for c in ["Article", "Agence"] + mcols if c not in raw.columns]
+    if missing:
+        raise ValueError("Colonnes manquantes : " + ", ".join(missing))
+    d = raw.dropna(subset=["Article", "Agence"]).copy()
+    d = d[d["Article"].astype(str).str.strip().str.lower() != "total"]
+    for c in mcols:
+        d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0.0)
+    d["ag_code"] = d["Agence"].map(_bo_ag_code)
+    d["art_norm"] = d["Article"].map(_bo_art_budget)
+    d["Article_budget"] = d["Article"].astype(str).str.strip()
+    out = d.groupby(["ag_code", "art_norm"], as_index=False).agg(
+        {"Article_budget": "first", **{c: "sum" for c in mcols}}
+    )
+    return out.rename(columns=dict(zip(mcols, [f"B_{m}" for m in MOIS_LBL])))
+
+
+def bo_compute_budget_view(df_all, mask, budget, obj, prefix):
+    """Calcule budget, prévision et objectif réparti par ligne (SKU × agence) et par mois.
+
+    df_all : portefeuille complet (clé de répartition), mask : lignes visibles après filtres,
+    budget : sortie de bo_parse_budget (ou None), obj : 12 objectifs mensuels (NaN = non saisi).
+    """
+    P = df_all[[f"{prefix}{m}" for m in MOIS_LBL]].to_numpy(float)
+    tot = P.sum(axis=0)
+    weights = np.divide(P, tot, out=np.zeros_like(P), where=tot > 0)
+    A = weights * np.nan_to_num(np.asarray(obj, float))[None, :]  # objectif réparti par le poids
+
+    B = np.zeros_like(P)
+    hors = pd.DataFrame()
+    if budget is not None:
+        keys = pd.MultiIndex.from_arrays(
+            [df_all["ag_code"].map(_bo_ag_code), df_all["Article"].map(_bo_art_app)]
+        )
+        bi = budget.set_index(["ag_code", "art_norm"])
+        B = bi[[f"B_{m}" for m in MOIS_LBL]].reindex(keys).fillna(0.0).to_numpy(float)
+        B[keys.duplicated()] = 0.0  # évite de compter deux fois un budget
+        hors = bi[~bi.index.isin(keys)].reset_index()
+    return {"P": P, "A": A, "B": B, "tot": tot, "mask": np.asarray(mask), "hors": hors}
+
+
+def _bo_pct(a, b):
+    return np.where(b > 0, (a / np.where(b > 0, b, 1) - 1.0) * 100.0, np.nan)
+
+
+def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
+    st.subheader("Budget & Objectif commercial 2027")
+    if df_all.empty:
+        st.info("Aucune donnée de prévision disponible.")
+        return
+
+    c_up, c_base = st.columns([1.6, 1.4])
+    with c_up:
+        up = st.file_uploader("Fichier Budget (Excel : Article, Agence, colonnes 1 à 12)",
+                              type=["xlsx"], key="up_budget_2027")
+    with c_base:
+        base_lbl = st.radio("Base de la prévision (clé de répartition et comparaison)",
+                            list(BO_BASES), key="radio_budget_base")
+    prefix = BO_BASES[base_lbl]
+
+    budget = None
+    if up is not None:
+        try:
+            budget = bo_parse_budget(up.getvalue())
+        except Exception as exc:
+            st.error(f"Lecture du budget impossible : {exc}")
+
+    # --- Saisie des objectifs mensuels ---
+    st.session_state.setdefault("obj_vals", [None] * 12)
+    st.session_state.setdefault("obj_ver", 0)
+    p_tot = df_all[[f"{prefix}{m}" for m in MOIS_LBL]].sum().to_numpy(float)
+    b_tot = None
+    if budget is not None:
+        b_tot = bo_compute_budget_view(df_all, np.ones(len(df_all), bool), budget,
+                                    [np.nan] * 12, prefix)["B"].sum(axis=0)
+
+    c_ed, c_help = st.columns([1.2, 2.0])
+    with c_ed:
+        ed = st.data_editor(
+            pd.DataFrame({"Mois": MOIS_LBL, "Objectif commercial (hl)": st.session_state["obj_vals"]}),
+            hide_index=True, use_container_width=True, disabled=["Mois"], height=460,
+            column_config={"Objectif commercial (hl)": st.column_config.NumberColumn(
+                "Objectif commercial (hl)", min_value=0.0, step=100.0, format="%.1f")},
+            key=f"editor_obj_{st.session_state['obj_ver']}",
+        )
+    with c_help:
+        st.caption(
+            "Saisissez l'objectif national de chaque mois. Il est réparti sur chaque couple "
+            "SKU × agence selon son **poids dans la prévision du mois** (base choisie), calculé "
+            "sur tout le portefeuille : les filtres affichent donc la part correspondante."
+        )
+        b1, b2, b3 = st.columns(3)
+        new_vals = None
+        if b1.button("Pré-remplir : prévision", key="obj_fill_prev"):
+            new_vals = [round(float(v), 1) for v in p_tot]
+        if b2.button("Pré-remplir : budget", key="obj_fill_bud", disabled=b_tot is None):
+            new_vals = [round(float(v), 1) for v in b_tot]
+        if b3.button("Effacer", key="obj_clear"):
+            new_vals = [None] * 12
+        if new_vals is not None:
+            st.session_state["obj_vals"] = new_vals
+            st.session_state["obj_ver"] += 1
+            st.rerun()
+        obj = pd.to_numeric(ed["Objectif commercial (hl)"], errors="coerce").to_numpy(float)
+        st.metric("Objectif annuel saisi (national)", f"{np.nansum(obj):,.0f} hl".replace(",", " "))
+
+    entered = ~np.isnan(obj)
+    res = bo_compute_budget_view(df_all, df_all.index.isin(df_view.index), budget, obj, prefix)
+    if (entered & (obj > 0) & (res["tot"] <= 0)).any():
+        st.warning("Certains mois ont un objectif mais aucune prévision à répartir : objectif non réparti.")
+
+    m_ = res["mask"]
+    prev_m = res["P"][m_].sum(axis=0)
+    bud_m = res["B"][m_].sum(axis=0)
+    obj_m = np.where(entered, res["A"][m_].sum(axis=0), np.nan)
+    has_b = budget is not None
+
+    # --- KPI ---
+    prev_y, obj_y = float(prev_m.sum()), float(np.nansum(obj_m))
+    bud_y = float(bud_m.sum())
+    k = st.columns(4)
+    k[0].metric("Prévision 2027 (hl)", f"{prev_y:,.0f}".replace(",", " "))
+    k[1].metric("Budget 2027 (hl)", f"{bud_y:,.0f}".replace(",", " ") if has_b else "—")
+    k[2].metric("Objectif commercial (hl)", f"{obj_y:,.0f}".replace(",", " "))
+    if has_b and bud_y > 0:
+        k[3].metric("Prévision vs Budget", f"{prev_y - bud_y:+,.0f} hl".replace(",", " "),
+                    f"{(prev_y / bud_y - 1) * 100:+.2f}%")
+    else:
+        k[3].metric("Prévision vs Budget", "—")
+
+    # --- Graphique combiné ---
+    fig = go.Figure()
+    if has_b:
+        fig.add_trace(go.Bar(x=MOIS_LBL, y=bud_m, name="Budget", marker_color="#14B8A6",
+                             hovertemplate="<b>%{x}</b><br>Budget : %{y:,.0f} hl<extra></extra>"))
+    fig.add_trace(go.Bar(x=MOIS_LBL, y=prev_m, name=f"Prévision ({'nette' if prefix == 'Net_2027_' else 'non contrainte'})",
+                         marker_color="#6EE7B7",
+                         hovertemplate="<b>%{x}</b><br>Prévision : %{y:,.0f} hl<extra></extra>"))
+    fig.add_trace(go.Scatter(x=MOIS_LBL, y=obj_m, name="Objectif commercial", mode="lines+markers",
+                             line=dict(color="#FBBF24", width=3), marker=dict(size=9),
+                             connectgaps=False,
+                             hovertemplate="<b>%{x}</b><br>Objectif : %{y:,.0f} hl<extra></extra>"))
+    fig.update_layout(
+        template="plotly_dark", barmode="group", height=470,
+        paper_bgcolor="rgba(11, 43, 38, 0.55)", plot_bgcolor="rgba(5, 31, 32, 0.72)",
+        title="Objectif commercial vs Prévision vs Budget 2027 (hl)",
+        yaxis=dict(title="Volume (hl)", tickformat=",.0f", gridcolor="rgba(142, 182, 155, 0.14)"),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(t=80, b=45, l=65, r=25),
+    )
+    st.plotly_chart(style_fn(fig), use_container_width=True)
+
+    # --- Tableau mensuel ---
+    nb = np.where(entered, obj_m, np.nan)
+    df_m = pd.DataFrame({
+        "Mois": MOIS_LBL,
+        "Budget (hl)": bud_m if has_b else np.nan,
+        "Prévision (hl)": prev_m,
+        "Objectif (hl)": nb,
+    })
+    df_m["Ecart Prév vs Budget (hl)"] = df_m["Prévision (hl)"] - df_m["Budget (hl)"]
+    df_m["Ecart Prév vs Budget %"] = _bo_pct(df_m["Prévision (hl)"], df_m["Budget (hl)"].fillna(0))
+    df_m["Ecart Obj vs Budget (hl)"] = df_m["Objectif (hl)"] - df_m["Budget (hl)"]
+    df_m["Ecart Obj vs Budget %"] = _bo_pct(df_m["Objectif (hl)"], df_m["Budget (hl)"].fillna(0))
+    df_m["Ecart Obj vs Prév (hl)"] = df_m["Objectif (hl)"] - df_m["Prévision (hl)"]
+    df_m["Ecart Obj vs Prév %"] = _bo_pct(df_m["Objectif (hl)"], df_m["Prévision (hl)"])
+    tot_row = {"Mois": "TOTAL", "Budget (hl)": bud_y if has_b else np.nan,
+               "Prévision (hl)": prev_y, "Objectif (hl)": obj_y if entered.any() else np.nan}
+    # Les écarts du total ne portent que sur les mois avec objectif saisi
+    pe, be = float(prev_m[entered].sum()), float(bud_m[entered].sum())
+    tot_row["Ecart Prév vs Budget (hl)"] = prev_y - bud_y if has_b else np.nan
+    tot_row["Ecart Prév vs Budget %"] = float(_bo_pct(np.array([prev_y]), np.array([bud_y]))[0]) if has_b else np.nan
+    tot_row["Ecart Obj vs Budget (hl)"] = obj_y - be if (has_b and entered.any()) else np.nan
+    tot_row["Ecart Obj vs Budget %"] = float(_bo_pct(np.array([obj_y]), np.array([be]))[0]) if (has_b and entered.any()) else np.nan
+    tot_row["Ecart Obj vs Prév (hl)"] = obj_y - pe if entered.any() else np.nan
+    tot_row["Ecart Obj vs Prév %"] = float(_bo_pct(np.array([obj_y]), np.array([pe]))[0]) if entered.any() else np.nan
+    df_m = pd.concat([df_m, pd.DataFrame([tot_row])], ignore_index=True)
+    table_fn(df_m, max_rows=20)
+    if entered.any() and not entered.all():
+        st.caption("Les écarts du TOTAL « Objectif » ne portent que sur les mois où un objectif est saisi.")
+
+    # --- Détail SKU × Agence ---
+    det = df_all.loc[m_, ["nom agence", "Article", "Segment", "Marque", "Format"]].copy()
+    det["Budget_2027_hl"] = res["B"][m_].sum(axis=1)
+    det["Prevision_2027_hl"] = res["P"][m_].sum(axis=1)
+    det["Objectif_2027_hl"] = res["A"][m_].sum(axis=1)
+    det["Ecart_Prev_vs_Budget_%"] = _bo_pct(det["Prevision_2027_hl"], det["Budget_2027_hl"])
+    det["Ecart_Obj_vs_Prev_%"] = _bo_pct(det["Objectif_2027_hl"], det["Prevision_2027_hl"])
+    det = det.sort_values("Objectif_2027_hl", ascending=False)
+    st.markdown("#### Détail par couple SKU × Agence")
+    table_fn(det, max_rows=300)
+
+    # --- Rapprochement du budget ---
+    hors = res["hors"]
+    if has_b:
+        tot_file = float(budget[[f"B_{m}" for m in MOIS_LBL]].to_numpy().sum())
+        tot_hors = float(hors[[f"B_{m}" for m in MOIS_LBL]].to_numpy().sum()) if len(hors) else 0.0
+        with st.expander(f"Rapprochement du budget : {tot_hors:,.0f} hl sur {tot_file:,.0f} hl "
+                         "hors périmètre de la prévision".replace(",", " ")):
+            st.caption("Ces lignes (SKU × agence absents de la prévision filtrée sur le portefeuille actif) "
+                       "ne sont pas comparées. Les filtres Agence / SKU agissent uniquement sur les lignes rapprochées.")
+            if len(hors):
+                hors = hors.assign(Budget_total_hl=hors[[f"B_{m}" for m in MOIS_LBL]].sum(axis=1))
+                table_fn(hors[["ag_code", "Article_budget", "Budget_total_hl"]]
+                         .sort_values("Budget_total_hl", ascending=False), max_rows=100)
+
+    # --- Export ---
+    buf = io.BytesIO()
+    det_m = df_all.loc[m_, ["nom agence", "Article"]].copy()
+    for lbl, arr in (("Budget", res["B"]), ("Prevision", res["P"]), ("Objectif", res["A"])):
+        for i, mo in enumerate(MOIS_LBL):
+            det_m[f"{lbl}_{mo}"] = arr[m_][:, i]
+    with pd.ExcelWriter(buf, engine="openpyxl") as w:
+        df_m.to_excel(w, sheet_name="Synthese_mensuelle", index=False)
+        det.to_excel(w, sheet_name="Detail_annuel", index=False)
+        det_m.to_excel(w, sheet_name="Detail_mensuel", index=False)
+    st.download_button("📥 Télécharger Budget / Prévision / Objectif (.xlsx)", data=buf.getvalue(),
+                       file_name="Budget_Prevision_Objectif_2027.xlsx",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                       key="dl_budget_obj_xlsx")
+
+
+with tab_budget:
+    # Portefeuille complet avant les filtres de l'écran (clé de répartition) : mêmes règles que df_view
+    _bo_all = df_res[df_res["Actif_3M"]].copy() if only_active else df_res.copy()
+    if filter_active_2027_list:
+        _bo_custom = {norm_article_name(x.get("Article", "")) for x in st.session_state["custom_new_products_2027"]}
+        _bo_all = _bo_all[
+            _bo_all["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | _bo_custom)
+        ].copy()
+    _bo_all = _bo_all[
+        [is_sku_present_in_agency_2027(a, g) for a, g in zip(_bo_all["Article"], _bo_all["ag_code"])]
+    ].copy()
+    _bo_sb = _bo_all["Article"].apply(classify_segment_brand)
+    _bo_all["Segment"] = _bo_sb.apply(lambda x: x[0])
+    _bo_all["Marque"] = _bo_sb.apply(lambda x: x[1])
+    bo_render_budget_tab(_bo_all, df_view, render_sop_table, style_plotly_readable)
 
 # Widget flottant de discussion instantanée en bas à droite : Chargé S&OP 😎
 try:
