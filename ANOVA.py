@@ -856,7 +856,7 @@ def apply_other_constraints_2027(
 Q1_2027_TARGETS = {
     "Jan": 333790.0,
     "Fév": 274080.0,
-    "Mar": 346482.0,
+    "Mar": 370641.0,
 }
 
 
@@ -4483,7 +4483,7 @@ with st.sidebar:
         help="Conserve uniquement la liste des 69 SKU encore actifs validés pour 2027.",
     )
     calibrate_q1_2027 = st.checkbox(
-        "Calibrer T1 2027 (Jan 333 790 / Fév 274 080 / Mar 346 482 hl)",
+        "Calibrer T1 2027 (Jan 333 790 / Fév 274 080 / Mar 370 641 hl)",
         value=True,
         help="Aligne proportionnellement la répartition de Janvier, Février et Mars 2027 sur les volumes cibles validés.",
     )
