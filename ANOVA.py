@@ -2270,6 +2270,7 @@ def build_sop_pptx_report(
     constraints_rows: list | None = None,
     constraints_comment: str = "",
     active_filters: dict | None = None,
+    heijunka_data: dict | None = None,
 ) -> bytes:
     """Génère un reporting PowerPoint S&OP orienté points clés & Momentum Top/Flop (9 slides)."""
     from pptx import Presentation
@@ -3405,10 +3406,191 @@ def build_sop_pptx_report(
     )
 
     # --------------------------------------------------------------------------
-    # SLIDE 12 : DÉCISIONS & PLAN D'ACTION S&OP
+    # SLIDE 12 : MIX SEGMENT & MARQUE (PRÉVISION 2027)
+    # --------------------------------------------------------------------------
+    s_mix = prs.slides.add_slide(blank_layout)
+    _add_header(s_mix, "MIX Segment & Marque — Prévision 2027", "Part de chaque segment dans le volume global et poids des marques principales", 12)
+
+    df_ppt_mix = df_view.copy()
+    if "Segment" not in df_ppt_mix.columns or "Marque" not in df_ppt_mix.columns:
+        _sb_ppt = df_ppt_mix["Article"].apply(classify_segment_brand)
+        df_ppt_mix["Segment"] = _sb_ppt.apply(lambda x: x[0])
+        df_ppt_mix["Marque"] = _sb_ppt.apply(lambda x: x[1])
+
+    df_ppt_seg = (
+        df_ppt_mix.groupby("Segment", as_index=False)[["Real_2026_hl", "Prev_2027_Contrainte_hl"]]
+        .sum()
+        .sort_values("Prev_2027_Contrainte_hl", ascending=False)
+        .reset_index(drop=True)
+    )
+    _tot_mix_27 = float(df_ppt_seg["Prev_2027_Contrainte_hl"].sum())
+    _tot_mix_26 = float(df_ppt_seg["Real_2026_hl"].sum())
+    df_ppt_seg["Part_27_%"] = np.where(_tot_mix_27 > 0, df_ppt_seg["Prev_2027_Contrainte_hl"] / _tot_mix_27 * 100.0, 0.0)
+    df_ppt_seg["Part_26_%"] = np.where(_tot_mix_26 > 0, df_ppt_seg["Real_2026_hl"] / _tot_mix_26 * 100.0, 0.0)
+
+    df_ppt_brand = (
+        df_ppt_mix.groupby(["Segment", "Marque"], as_index=False)[["Prev_2027_Contrainte_hl"]]
+        .sum()
+        .sort_values("Prev_2027_Contrainte_hl", ascending=False)
+        .reset_index(drop=True)
+    )
+    _seg_tot_ppt = df_ppt_brand.groupby("Segment")["Prev_2027_Contrainte_hl"].transform("sum")
+    df_ppt_brand["Poids_Seg_%"] = np.where(_seg_tot_ppt > 0, df_ppt_brand["Prev_2027_Contrainte_hl"] / _seg_tot_ppt * 100.0, 0.0)
+    df_ppt_brand["Part_Glob_%"] = np.where(_tot_mix_27 > 0, df_ppt_brand["Prev_2027_Contrainte_hl"] / _tot_mix_27 * 100.0, 0.0)
+
+    if not df_ppt_seg.empty:
+        fig_mix_ppt, ax_mix_ppt = plt.subplots(figsize=(5.6, 3.8), dpi=180)
+        fig_mix_ppt.patch.set_facecolor("#FFFFFF")
+        ax_mix_ppt.set_facecolor("#FFFFFF")
+        _seg_plot = df_ppt_seg.sort_values("Part_27_%", ascending=True)
+        _cols_seg_ppt = [HEX_GREEN if i == len(_seg_plot) - 1 else HEX_TEAL for i in range(len(_seg_plot))]
+        bars_mix = ax_mix_ppt.barh(_seg_plot["Segment"], _seg_plot["Part_27_%"], color=_cols_seg_ppt, height=0.58)
+        for _b_m, _p_m, _v_m in zip(bars_mix, _seg_plot["Part_27_%"], _seg_plot["Prev_2027_Contrainte_hl"]):
+            ax_mix_ppt.text(
+                _b_m.get_width() + 0.8,
+                _b_m.get_y() + _b_m.get_height() / 2.0,
+                f"{_p_m:.1f}% ({_fmt_n(_v_m)} hl)",
+                va="center",
+                fontsize=8.5,
+                fontweight="bold",
+                color=HEX_DARK,
+            )
+        ax_mix_ppt.set_xlim(0, max(float(_seg_plot["Part_27_%"].max()) * 1.42, 15.0))
+        ax_mix_ppt.set_title("Part des Segments (% du volume 2027)", fontsize=10.5, fontweight="bold", color=HEX_DARK, pad=10)
+        ax_mix_ppt.spines["top"].set_visible(False)
+        ax_mix_ppt.spines["right"].set_visible(False)
+        ax_mix_ppt.grid(axis="x", linestyle="--", alpha=0.3)
+        fig_mix_ppt.tight_layout()
+        buf_mix_ppt = io.BytesIO()
+        fig_mix_ppt.savefig(buf_mix_ppt, format="png", dpi=180)
+        plt.close(fig_mix_ppt)
+        buf_mix_ppt.seek(0)
+        s_mix.shapes.add_picture(buf_mix_ppt, Inches(0.45), Inches(1.35), width=Inches(5.65))
+
+    _seg_tbl_rows = [
+        [
+            str(r["Segment"]),
+            _fmt_n(r["Real_2026_hl"]),
+            _fmt_n(r["Prev_2027_Contrainte_hl"]),
+            f"{r['Part_27_%']:.2f}%",
+            f"{(r['Part_27_%'] - r['Part_26_%']):+.2f}%",
+        ]
+        for _, r in df_ppt_seg.head(8).iterrows()
+    ]
+    _add_table(
+        s_mix, 6.25, 1.35, 6.6, 2.25,
+        ["Segment", "Réal 2026", "Prév 2027", "Part 2027", "Δ Part"],
+        _seg_tbl_rows,
+        [Inches(1.4), Inches(1.3), Inches(1.3), Inches(1.3), Inches(1.3)],
+        font_size=8.5,
+        right_align_cols={1, 2, 3, 4},
+    )
+
+    _brand_tbl_rows = [
+        [
+            str(r["Marque"]),
+            str(r["Segment"]),
+            _fmt_n(r["Prev_2027_Contrainte_hl"]),
+            f"{r['Poids_Seg_%']:.1f}%",
+            f"{r['Part_Glob_%']:.2f}%",
+        ]
+        for _, r in df_ppt_brand.head(10).iterrows()
+    ]
+    _add_table(
+        s_mix, 6.25, 3.75, 6.6, 3.35,
+        ["Top Marques", "Segment", "Prév 2027 (hl)", "Poids Seg.", "Part Glob."],
+        _brand_tbl_rows,
+        [Inches(1.6), Inches(1.2), Inches(1.4), Inches(1.2), Inches(1.2)],
+        font_size=8.0,
+        right_align_cols={2, 3, 4},
+    )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 13 : BESOIN PLANIFIÉ (HEIJUNKA)
+    # --------------------------------------------------------------------------
+    s_hj = prs.slides.add_slide(blank_layout)
+    _add_header(s_hj, "Besoin Planifié (Heijunka) — Synthèse Production & Couverture", "Lissage hebdomadaire sous contrainte DLUO et détection des semaines critiques", 13)
+
+    _hj_syn = heijunka_data.get("synthese") if isinstance(heijunka_data, dict) else None
+    _hj_det = heijunka_data.get("detail") if isinstance(heijunka_data, dict) else None
+    if _hj_syn is not None and not _hj_syn.empty:
+        _tot_dem_hj = float(_hj_syn["Demande_Totale_hl"].sum())
+        _tot_stk_hj = float(_hj_syn["Stock_Total_Dispo_hl"].sum())
+        _tot_bes_hj = float(_hj_syn["Besoin_Net_Total_hl"].sum())
+        _tot_prod_hj = float(_hj_syn["Prod_Totale_Planifiee_hl"].sum())
+        _nb_crit_hj = int(_hj_syn["Nb_Semaines_Critiques"].sum())
+        _nb_dluo_hj = int(_hj_syn["Nb_Semaines_Risque_DLUO"].sum())
+
+        _add_kpi_card(s_hj, 0.45, 1.32, 2.35, 0.92, "Stock Dispo Initial", f"{_fmt_n(_tot_stk_hj)} hl", "Main + En-cours", C_TEAL)
+        _add_kpi_card(s_hj, 2.95, 1.32, 2.35, 0.92, "Demande 2027", f"{_fmt_n(_tot_dem_hj)} hl", "Horizon planifié", C_DARK2)
+        _add_kpi_card(s_hj, 5.45, 1.32, 2.35, 0.92, "Besoin Net Total", f"{_fmt_n(_tot_bes_hj)} hl", "À produire", C_POS)
+        _add_kpi_card(s_hj, 7.95, 1.32, 2.35, 0.92, "Prod. Planifiée", f"{_fmt_n(_tot_prod_hj)} hl", f"Fenêtre {heijunka_data.get('fenetre', 4)} sem.", C_TEAL)
+        _add_kpi_card(s_hj, 10.45, 1.32, 2.40, 0.92, "Semaines Critiques", f"{_nb_crit_hj}", f"Risque DLUO : {_nb_dluo_hj}", C_NEG if _nb_crit_hj > 0 else C_POS)
+
+        if _hj_det is not None and not _hj_det.empty:
+            _sem_ord_p = _hj_det["Semaine"].drop_duplicates().tolist()
+            _hj_agg = _hj_det.groupby("Semaine", sort=False, as_index=False)[["Demande_Prev_hl", "Prod_Heijunka_hl", "Stock_Fin_hl"]].sum()
+            _hj_agg["Semaine"] = pd.Categorical(_hj_agg["Semaine"], categories=_sem_ord_p, ordered=True)
+            _hj_agg = _hj_agg.sort_values("Semaine")
+
+            fig_hj_ppt, ax_hj_ppt = plt.subplots(figsize=(6.2, 3.6), dpi=180)
+            fig_hj_ppt.patch.set_facecolor("#FFFFFF")
+            ax_hj_ppt.set_facecolor("#FFFFFF")
+            _x_hj = np.arange(len(_hj_agg))
+            ax_hj_ppt.bar(_x_hj, _hj_agg["Demande_Prev_hl"], color="#38BDF8", alpha=0.65, label="Demande (hl)")
+            ax_hj_ppt.plot(_x_hj, _hj_agg["Prod_Heijunka_hl"], color=HEX_GREEN, linewidth=2.2, label="Production Heijunka (hl)")
+            ax_hj_ppt.plot(_x_hj, _hj_agg["Stock_Fin_hl"], color=HEX_WARN, linestyle="--", linewidth=1.8, label="Stock Fin Semaine (hl)")
+            _step_tk = max(1, len(_x_hj) // 10)
+            ax_hj_ppt.set_xticks(_x_hj[::_step_tk])
+            ax_hj_ppt.set_xticklabels(_hj_agg["Semaine"].astype(str).iloc[::_step_tk], rotation=35, fontsize=7.5)
+            ax_hj_ppt.set_title("Trajectoire Hebdomadaire Globale Heijunka (hl)", fontsize=10, fontweight="bold", color=HEX_DARK)
+            ax_hj_ppt.spines["top"].set_visible(False)
+            ax_hj_ppt.spines["right"].set_visible(False)
+            ax_hj_ppt.grid(axis="y", linestyle="--", alpha=0.3)
+            ax_hj_ppt.legend(fontsize=7.5, loc="upper right")
+            fig_hj_ppt.tight_layout()
+            buf_hj_ppt = io.BytesIO()
+            fig_hj_ppt.savefig(buf_hj_ppt, format="png", dpi=180)
+            plt.close(fig_hj_ppt)
+            buf_hj_ppt.seek(0)
+            s_hj.shapes.add_picture(buf_hj_ppt, Inches(0.45), Inches(2.45), width=Inches(6.15))
+
+        _hj_top = _hj_syn.sort_values(["Besoin_Net_Total_hl", "Nb_Semaines_Critiques"], ascending=[False, False]).head(11)
+        _hj_tbl_rows = [
+            [
+                str(r["Article"])[:28],
+                f"{int(r['DLUO_Mois'])}m",
+                _fmt_n(r["Stock_Total_Dispo_hl"]),
+                _fmt_n(r["Besoin_Net_Total_hl"]),
+                _fmt_n(r["Prod_Totale_Planifiee_hl"]),
+                str(int(r["Nb_Semaines_Critiques"])),
+            ]
+            for _, r in _hj_top.iterrows()
+        ]
+        _add_table(
+            s_hj, 6.75, 2.45, 6.1, 4.6,
+            ["Top SKU (Besoin Net)", "DLUO", "Stock", "Besoin Net", "Prod. Plan.", "Crit."],
+            _hj_tbl_rows,
+            [Inches(2.15), Inches(0.6), Inches(0.85), Inches(0.95), Inches(0.95), Inches(0.6)],
+            font_size=7.8,
+            right_align_cols={1, 2, 3, 4, 5},
+        )
+    else:
+        _add_callout_box(
+            s_hj, 0.5, 2.2, 12.33, 2.4,
+            "Aucune donnée hebdomadaire Heijunka disponible",
+            [
+                "Vérifiez que les prévisions hebdomadaires 2027 sont bien calculées sur le périmètre filtré.",
+                "Vous pouvez importer vos fichiers Stock en Main & En-cours de Route dans l'onglet « Besoin plannifié (Heijunka) » avant de générer le PPT.",
+            ],
+            C_WARN,
+        )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 14 : DÉCISIONS & PLAN D'ACTION S&OP
     # --------------------------------------------------------------------------
     s9 = prs.slides.add_slide(blank_layout)
-    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 12)
+    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 14)
 
     _add_callout_box(
         s9, 0.5, 1.4, 6.0, 2.6,
@@ -4485,6 +4667,32 @@ with col_ppt_btn:
                 "Format": sel_fmt,
                 "Décision": sel_act,
             }
+            _hj_ppt_data = st.session_state.get("heijunka_ppt_payload")
+            if _hj_ppt_data is None and not df_view.empty:
+                _skus_hj_def = (
+                    df_view[["sku_code", "Article"]]
+                    .drop_duplicates()
+                    .sort_values("Article")
+                    .reset_index(drop=True)
+                )
+                _skus_hj_def["sku_code"] = _skus_hj_def["sku_code"].astype(str).str.strip()
+                _skus_hj_def["DLUO_Mois"] = _skus_hj_def["Article"].apply(inferer_dluo_mois)
+                _skus_hj_def["Stock_En_Main_hl"] = 0.0
+                _skus_hj_def["Stock_En_Cours_Route_hl"] = 0.0
+                _skus_hj_def["Stock_Securite_Jours"] = int(st.session_state.get("hj_ss_jours_defaut", 0))
+                _det_def, _syn_def = calculer_heijunka_depuis_sop(
+                    df_view,
+                    _skus_hj_def,
+                    fenetre_lissage=int(st.session_state.get("hj_fenetre_lissage", 4)),
+                    seuil_critique_jours=int(st.session_state.get("hj_seuil_critique", 7)),
+                    col_prefix="W_Net_",
+                    ratio_dluo=float(st.session_state.get("hj_ratio_dluo", 75)) / 100.0,
+                )
+                _hj_ppt_data = {
+                    "synthese": _syn_def,
+                    "detail": _det_def,
+                    "fenetre": int(st.session_state.get("hj_fenetre_lissage", 4)),
+                }
             st.session_state["sop_pptx_bytes"] = build_sop_pptx_report(
                 df_view=df_view,
                 market_growth_info=market_growth_info,
@@ -4492,6 +4700,7 @@ with col_ppt_btn:
                 constraints_rows=st.session_state.get("other_constraints_2027", []),
                 constraints_comment=st.session_state.get("other_constraints_general_comment", ""),
                 active_filters=_active_f,
+                heijunka_data=_hj_ppt_data,
             )
             st.session_state["sop_pptx_name"] = f"Reporting_SOP_2027_{datetime.date.today().strftime('%Y%m%d')}.pptx"
         except ImportError:
@@ -6199,6 +6408,13 @@ with tab_heijunka:
         if detail_hj_df.empty:
             st.warning("Aucune colonne hebdomadaire (W_Net_ / W_NC_) trouvée pour le calcul Heijunka.")
         else:
+            st.session_state["heijunka_ppt_payload"] = {
+                "synthese": synthese_hj_df,
+                "detail": detail_hj_df,
+                "fenetre": fenetre_hj,
+                "seuil_crit": seuil_crit_hj,
+                "ratio_dluo": ratio_dluo_pct,
+            }
             nb_crit_total = int(synthese_hj_df["Nb_Semaines_Critiques"].sum())
             nb_dluo_total = int(synthese_hj_df["Nb_Semaines_Risque_DLUO"].sum())
 
@@ -6272,6 +6488,12 @@ with tab_heijunka:
                 )
                 title_hj = f"Planning Variable Heijunka — {scope_lbl_hj}"
 
+            zoom_hj_axis = st.checkbox(
+                "Zoomer sur Production & Stock (Plafond DLUO sur axe secondaire à droite)",
+                value=True,
+                key="hj_zoom_dual_axis",
+            )
+
             fig_hj = go.Figure()
             fig_hj.add_trace(go.Bar(
                 x=sub_hj["Semaine"], y=sub_hj["Demande_Prev_hl"],
@@ -6285,12 +6507,13 @@ with tab_heijunka:
             fig_hj.add_trace(go.Scatter(
                 x=sub_hj["Semaine"], y=sub_hj["Stock_Fin_hl"],
                 name="Stock Projeté Fin Semaine (hl)", mode="lines",
-                line=dict(color="#6EE7B7", width=2, dash="dot"),
+                line=dict(color="#6EE7B7", width=2.4, dash="dot"),
             ))
             fig_hj.add_trace(go.Scatter(
                 x=sub_hj["Semaine"], y=sub_hj["Plafond_DLUO_hl"],
                 name=plafond_lbl_hj, mode="lines",
                 line=dict(color="#A78BFA", width=1.8, dash="dash"),
+                yaxis="y2" if zoom_hj_axis else "y",
             ))
 
             sub_crit = sub_hj[sub_hj["Statut_Couverture"].str.contains("CRITIQUE", na=False)]
@@ -6300,25 +6523,34 @@ with tab_heijunka:
                     y=sub_crit["Stock_Fin_hl"],
                     name="Semaine Critique Couverture",
                     mode="markers",
-                    marker=dict(color="#EF4444", size=12, symbol="diamond", line=dict(color="#FFFFFF", width=1.5)),
+                    marker=dict(color="#EF4444", size=9, opacity=0.88, symbol="diamond", line=dict(color="#FFFFFF", width=1.2)),
                 ))
                 for sem_c in sub_crit["Semaine"].tolist():
                     fig_hj.add_vrect(
                         x0=sem_c, x1=sem_c,
-                        fillcolor="rgba(239, 68, 68, 0.18)", line_width=0,
+                        fillcolor="rgba(239, 68, 68, 0.14)", line_width=0,
                     )
 
-            fig_hj.update_layout(
+            layout_hj_kwargs = dict(
                 template="plotly_dark",
                 paper_bgcolor="rgba(11, 43, 38, 0.55)",
                 plot_bgcolor="rgba(5, 31, 32, 0.72)",
                 title=title_hj,
                 xaxis_title="Semaine 2027",
-                yaxis_title="Volume (hl)",
+                yaxis_title="Volume Demande / Production / Stock (hl)",
                 barmode="group",
-                height=460,
+                height=500,
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
             )
+            if zoom_hj_axis:
+                layout_hj_kwargs["yaxis2"] = dict(
+                    title="Plafond Stock DLUO (hl)",
+                    overlaying="y",
+                    side="right",
+                    showgrid=False,
+                    rangemode="tozero",
+                )
+            fig_hj.update_layout(**layout_hj_kwargs)
             fig_hj = style_plotly_readable(fig_hj)
             st.plotly_chart(fig_hj, use_container_width=True)
 
@@ -6480,9 +6712,10 @@ with tab_mix:
             st.markdown("**Tableau — Poids des Segments dans la prévision globale**")
             render_sop_table(df_mix_seg, max_rows=50)
 
-        # --- SECTION 2 : Poids des Marques (Global ou par Segment) ---
-        st.markdown("#### 2. Poids des Marques (% du volume global ou intra-segment)")
+        # --- SECTION 2 : Poids des Marques & SKU rattachés ---
+        st.markdown("#### 2. Poids des Marques & Détail par SKU")
         seg_list_ordered = df_mix_seg["Segment"].tolist()
+        brand_list_ordered = df_mix_brand.sort_values("Prev_2027_hl", ascending=False)["Marque"].unique().tolist()
         seg_palette = ["#6EE7B7", "#14B8A6", "#38BDF8", "#F59E0B", "#A78BFA", "#F472B6"]
         seg_color_map = {s: seg_palette[i % len(seg_palette)] for i, s in enumerate(seg_list_ordered)}
 
@@ -6496,127 +6729,200 @@ with tab_mix:
             b64_str, _ = _load_rounded_logo_b64(str(fpath), fpath.stat().st_mtime)
             return b64_str
 
-        col_mix_opt1, _ = st.columns([1.4, 2.6])
+        col_mix_opt1, col_mix_opt2, col_mix_opt3 = st.columns([1.2, 1.3, 1.3])
         with col_mix_opt1:
+            vue_mix_mode = st.radio(
+                "Niveau d'affichage",
+                ["Par Marque", "Voir par SKU"],
+                horizontal=True,
+                key="mix_view_level",
+            )
+        with col_mix_opt2:
             seg_focus_mix = st.selectbox(
                 "Filtrer par Segment",
                 ["Tous les segments"] + seg_list_ordered,
                 key="mix_focus_segment_tbl",
             )
-
-        is_all_segments = seg_focus_mix == "Tous les segments"
-        metric_col_mix = "Part_Global_2027_%" if is_all_segments else "Poids_Segment_2027_%"
-
-        df_mix_brand_disp = (
-            df_mix_brand.sort_values("Part_Global_2027_%", ascending=False).copy()
-            if is_all_segments
-            else df_mix_brand[df_mix_brand["Segment"] == seg_focus_mix].copy()
-        )
-        df_plot_brand = df_mix_brand_disp[df_mix_brand_disp[metric_col_mix] > 0].copy()
-        df_plot_brand["_y_label"] = df_plot_brand["Segment"] + " — " + df_plot_brand["Marque"]
-        # Trier du plus faible en bas au plus fort en haut
-        df_plot_brand = df_plot_brand.sort_values(metric_col_mix, ascending=True).reset_index(drop=True)
-
-        fig_brand_bar = go.Figure()
-        for seg_name in seg_list_ordered:
-            sub_s = df_plot_brand[df_plot_brand["Segment"] == seg_name]
-            if sub_s.empty:
-                continue
-            fig_brand_bar.add_trace(
-                go.Bar(
-                    name=seg_name,
-                    orientation="h",
-                    y=sub_s["_y_label"],
-                    x=sub_s[metric_col_mix],
-                    text=[
-                        f"{p_val:.2f}% ({vol:,.0f} hl)".replace(",", " ")
-                        for p_val, vol in zip(sub_s[metric_col_mix], sub_s["Prev_2027_hl"])
-                    ],
-                    textposition="outside",
-                    cliponaxis=False,
-                    marker_color=seg_color_map.get(seg_name, "#6EE7B7"),
-                    customdata=np.stack(
-                        [
-                            sub_s["Prev_2027_hl"],
-                            sub_s["Part_Global_2027_%"],
-                            sub_s["Poids_Segment_2027_%"],
-                            sub_s["Segment"],
-                            sub_s["Marque"],
-                        ],
-                        axis=-1,
-                    ),
-                    hovertemplate=(
-                        "<b>%{customdata[3]} — %{customdata[4]}</b><br>"
-                        "Part globale 2027 : %{customdata[1]:.2f}%<br>"
-                        "Poids dans le segment 2027 : %{customdata[2]:.2f}%<br>"
-                        "Prévision 2027 : %{customdata[0]:,.0f} hl<extra></extra>"
-                    ),
-                )
+        with col_mix_opt3:
+            _brands_for_seg = (
+                brand_list_ordered
+                if seg_focus_mix == "Tous les segments"
+                else df_mix_brand[df_mix_brand["Segment"] == seg_focus_mix]["Marque"].unique().tolist()
+            )
+            brand_focus_mix = st.selectbox(
+                "Filtrer par Marque (SKU rattachés)",
+                ["Toutes les marques"] + _brands_for_seg,
+                key="mix_focus_brand_tbl",
             )
 
-        # Logos uniquement sur l'axe Y (sans texte)
-        for _, r_b in df_plot_brand.iterrows():
-            b64_logo = _get_brand_logo_b64_mix(r_b["Marque"])
-            if b64_logo:
-                fig_brand_bar.add_layout_image(
-                    dict(
-                        source=f"data:image/png;base64,{b64_logo}",
-                        xref="paper",
-                        yref="y",
-                        x=-0.008,
-                        y=r_b["_y_label"],
-                        sizex=0.052,
-                        sizey=0.80,
-                        xanchor="right",
-                        yanchor="middle",
-                        layer="above",
+        is_all_segments = seg_focus_mix == "Tous les segments"
+        is_all_brands = brand_focus_mix == "Toutes les marques"
+        is_sku_view = (vue_mix_mode == "Voir par SKU") or (not is_all_brands)
+
+        # Préparation du MIX par SKU
+        df_mix_sku = (
+            df_mix_base.groupby(["Segment", "Marque", "Article", "Format"], as_index=False)
+            .agg(
+                Vol_2026_hl=("_Vol_2026_ref_hl", "sum"),
+                Prev_2027_hl=("_Vol_2027_ref_hl", "sum"),
+            )
+        )
+        _brand_tot_27 = df_mix_sku.groupby("Marque")["Prev_2027_hl"].transform("sum")
+        _seg_tot_27_sku = df_mix_sku.groupby("Segment")["Prev_2027_hl"].transform("sum")
+        df_mix_sku["Poids_Marque_2027_%"] = np.where(_brand_tot_27 > 0, df_mix_sku["Prev_2027_hl"] / _brand_tot_27 * 100.0, 0.0)
+        df_mix_sku["Poids_Segment_2027_%"] = np.where(_seg_tot_27_sku > 0, df_mix_sku["Prev_2027_hl"] / _seg_tot_27_sku * 100.0, 0.0)
+        df_mix_sku["Part_Global_2027_%"] = np.where(tot_2027_mix > 0, df_mix_sku["Prev_2027_hl"] / tot_2027_mix * 100.0, 0.0)
+
+        if not is_sku_view:
+            metric_col_mix = "Part_Global_2027_%" if is_all_segments else "Poids_Segment_2027_%"
+            df_mix_disp_tbl = (
+                df_mix_brand.sort_values("Part_Global_2027_%", ascending=False).copy()
+                if is_all_segments
+                else df_mix_brand[df_mix_brand["Segment"] == seg_focus_mix].copy()
+            )
+            df_plot_mix = df_mix_disp_tbl[df_mix_disp_tbl[metric_col_mix] > 0].copy()
+            df_plot_mix["_y_label"] = df_plot_mix["Segment"] + " — " + df_plot_mix["Marque"]
+            df_plot_mix = df_plot_mix.sort_values(metric_col_mix, ascending=True).reset_index(drop=True)
+
+            fig_brand_bar = go.Figure()
+            for seg_name in seg_list_ordered:
+                sub_s = df_plot_mix[df_plot_mix["Segment"] == seg_name]
+                if sub_s.empty:
+                    continue
+                fig_brand_bar.add_trace(
+                    go.Bar(
+                        name=seg_name,
+                        orientation="h",
+                        y=sub_s["_y_label"],
+                        x=sub_s[metric_col_mix],
+                        text=[
+                            f"{p_val:.2f}% ({vol:,.0f} hl)".replace(",", " ")
+                            for p_val, vol in zip(sub_s[metric_col_mix], sub_s["Prev_2027_hl"])
+                        ],
+                        textposition="outside",
+                        cliponaxis=False,
+                        marker_color=seg_color_map.get(seg_name, "#6EE7B7"),
+                        customdata=np.stack(
+                            [sub_s["Prev_2027_hl"], sub_s["Part_Global_2027_%"], sub_s["Poids_Segment_2027_%"], sub_s["Segment"], sub_s["Marque"]],
+                            axis=-1,
+                        ),
+                        hovertemplate=(
+                            "<b>%{customdata[3]} — %{customdata[4]}</b><br>"
+                            "Part globale 2027 : %{customdata[1]:.2f}%<br>"
+                            "Poids dans le segment 2027 : %{customdata[2]:.2f}%<br>"
+                            "Prévision 2027 : %{customdata[0]:,.0f} hl<extra></extra>"
+                        ),
                     )
                 )
 
-        max_pos_pct = float(df_plot_brand[metric_col_mix].max()) if not df_plot_brand.empty else 100.0
-        x_label_base = (
-            "Part du volume global (%)"
-            if is_all_segments
-            else f"Poids dans le segment {seg_focus_mix} (%)"
-        )
-        xaxis_cfg = dict(
-            type="linear",
-            range=[0, max(max_pos_pct * 1.25, 10.0)],
-            ticksuffix="%",
-            title=x_label_base,
-        )
+            for _, r_b in df_plot_mix.iterrows():
+                b64_logo = _get_brand_logo_b64_mix(r_b["Marque"])
+                if b64_logo:
+                    fig_brand_bar.add_layout_image(
+                        dict(
+                            source=f"data:image/png;base64,{b64_logo}",
+                            xref="paper", yref="y",
+                            x=-0.008, y=r_b["_y_label"],
+                            sizex=0.052, sizey=0.80,
+                            xanchor="right", yanchor="middle", layer="above",
+                        )
+                    )
 
-        chart_title_mix = (
-            "Poids (%) de chaque Marque par rapport au volume global 2027"
-            if is_all_segments
-            else f"Poids (%) des Marques dans le segment {seg_focus_mix} (2027)"
-        )
-        chart_h = max(420, 48 * len(df_plot_brand) + 120)
-        fig_brand_bar.update_layout(
-            barmode="overlay",
-            title=chart_title_mix,
-            xaxis=xaxis_cfg,
-            yaxis=dict(
-                title="",
-                showticklabels=False,
-                ticklen=0,
-                categoryorder="array",
-                categoryarray=df_plot_brand["_y_label"].tolist(),
-            ),
-            height=chart_h,
-            margin=dict(l=85, r=140, t=75, b=55),
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-        )
-        fig_brand_bar = style_plotly_readable(fig_brand_bar)
-        st.plotly_chart(fig_brand_bar, use_container_width=True)
+            max_pos_pct = float(df_plot_mix[metric_col_mix].max()) if not df_plot_mix.empty else 100.0
+            x_label_base = "Part du volume global (%)" if is_all_segments else f"Poids dans le segment {seg_focus_mix} (%)"
+            chart_title_mix = (
+                "Poids (%) de chaque Marque par rapport au volume global 2027"
+                if is_all_segments
+                else f"Poids (%) des Marques dans le segment {seg_focus_mix} (2027)"
+            )
+            fig_brand_bar.update_layout(
+                barmode="overlay",
+                title=chart_title_mix,
+                xaxis=dict(type="linear", range=[0, max(max_pos_pct * 1.25, 10.0)], ticksuffix="%", title=x_label_base),
+                yaxis=dict(title="", showticklabels=False, ticklen=0, categoryorder="array", categoryarray=df_plot_mix["_y_label"].tolist()),
+                height=max(420, 48 * len(df_plot_mix) + 120),
+                margin=dict(l=85, r=140, t=75, b=55),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            )
+            fig_brand_bar = style_plotly_readable(fig_brand_bar)
+            st.plotly_chart(fig_brand_bar, use_container_width=True)
+            st.markdown("**Tableau détaillé — Poids des Marques par Segment**")
+        else:
+            # Vue par SKU (tous les SKU ou SKU rattachés à la marque sélectionnée)
+            df_mix_disp_tbl = df_mix_sku.copy()
+            if not is_all_segments:
+                df_mix_disp_tbl = df_mix_disp_tbl[df_mix_disp_tbl["Segment"] == seg_focus_mix]
+            if not is_all_brands:
+                df_mix_disp_tbl = df_mix_disp_tbl[df_mix_disp_tbl["Marque"] == brand_focus_mix]
+
+            if not is_all_brands:
+                metric_col_sku = "Poids_Marque_2027_%"
+                x_label_sku = f"Poids dans la marque {brand_focus_mix} (%)"
+                chart_title_sku = f"SKU rattachés à la marque {brand_focus_mix} — Poids (%) et Volume 2027"
+            elif not is_all_segments:
+                metric_col_sku = "Poids_Segment_2027_%"
+                x_label_sku = f"Poids dans le segment {seg_focus_mix} (%)"
+                chart_title_sku = f"Tous les SKU du segment {seg_focus_mix} — Poids (%)"
+            else:
+                metric_col_sku = "Part_Global_2027_%"
+                x_label_sku = "Part du volume global (%)"
+                chart_title_sku = "Tous les SKU — Part du volume global 2027 (%)"
+
+            df_mix_disp_tbl = df_mix_disp_tbl.sort_values(metric_col_sku, ascending=False).reset_index(drop=True)
+            df_plot_sku = df_mix_disp_tbl[df_mix_disp_tbl[metric_col_sku] > 0].sort_values(metric_col_sku, ascending=True).reset_index(drop=True)
+
+            fig_sku_bar = go.Figure()
+            for seg_name in seg_list_ordered:
+                sub_s = df_plot_sku[df_plot_sku["Segment"] == seg_name]
+                if sub_s.empty:
+                    continue
+                fig_sku_bar.add_trace(
+                    go.Bar(
+                        name=seg_name,
+                        orientation="h",
+                        y=sub_s["Article"],
+                        x=sub_s[metric_col_sku],
+                        text=[
+                            f"{p_val:.2f}% ({vol:,.0f} hl)".replace(",", " ")
+                            for p_val, vol in zip(sub_s[metric_col_sku], sub_s["Prev_2027_hl"])
+                        ],
+                        textposition="outside",
+                        cliponaxis=False,
+                        marker_color=seg_color_map.get(seg_name, "#6EE7B7"),
+                        customdata=np.stack(
+                            [sub_s["Prev_2027_hl"], sub_s["Poids_Marque_2027_%"], sub_s["Poids_Segment_2027_%"], sub_s["Part_Global_2027_%"], sub_s["Marque"]],
+                            axis=-1,
+                        ),
+                        hovertemplate=(
+                            "<b>%{y}</b> (Marque : %{customdata[4]})<br>"
+                            "Poids dans la marque : %{customdata[1]:.2f}%<br>"
+                            "Poids dans le segment : %{customdata[2]:.2f}%<br>"
+                            "Part globale : %{customdata[3]:.2f}%<br>"
+                            "Prévision 2027 : %{customdata[0]:,.0f} hl<extra></extra>"
+                        ),
+                    )
+                )
+
+            max_sku_pct = float(df_plot_sku[metric_col_sku].max()) if not df_plot_sku.empty else 100.0
+            fig_sku_bar.update_layout(
+                barmode="overlay",
+                title=chart_title_sku,
+                xaxis=dict(type="linear", range=[0, max(max_sku_pct * 1.28, 10.0)], ticksuffix="%", title=x_label_sku),
+                yaxis=dict(title="", automargin=True, categoryorder="array", categoryarray=df_plot_sku["Article"].tolist()),
+                height=max(440, 28 * len(df_plot_sku) + 130),
+                margin=dict(l=220, r=140, t=75, b=55),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            )
+            fig_sku_bar = style_plotly_readable(fig_sku_bar)
+            st.plotly_chart(fig_sku_bar, use_container_width=True)
+            st.markdown(f"**Tableau détaillé — {len(df_mix_disp_tbl)} SKU**")
 
         # Tableau détaillé avec logo à côté de chaque nom de marque
-        st.markdown("**Tableau détaillé — Poids des Marques par Segment**")
-        headers_mix_html = "".join(f"<th>{html.escape(str(c))}</th>" for c in df_mix_brand_disp.columns)
+        headers_mix_html = "".join(f"<th>{html.escape(str(c))}</th>" for c in df_mix_disp_tbl.columns)
         rows_mix_html = []
-        for _, r_m in df_mix_brand_disp.head(200).iterrows():
+        for _, r_m in df_mix_disp_tbl.head(300).iterrows():
             cells_m = []
-            for col_m in df_mix_brand_disp.columns:
+            for col_m in df_mix_disp_tbl.columns:
                 val_m = r_m[col_m]
                 if col_m == "Marque":
                     b64_m = _get_brand_logo_b64_mix(str(val_m))
@@ -6659,10 +6965,13 @@ with tab_mix:
         with pd.ExcelWriter(buf_mix, engine="openpyxl") as writer_mix:
             df_mix_seg.to_excel(writer_mix, sheet_name="MIX_Segments", index=False)
             df_mix_brand.to_excel(writer_mix, sheet_name="MIX_Marques_par_Segment", index=False)
+            df_mix_sku.sort_values(["Segment", "Marque", "Prev_2027_hl"], ascending=[True, True, False]).to_excel(
+                writer_mix, sheet_name="MIX_SKU_par_Marque", index=False
+            )
         st.download_button(
-            label="📥 Télécharger MIX Segment & Marque (.xlsx)",
+            label="📥 Télécharger MIX Segment, Marque & SKU (.xlsx)",
             data=buf_mix.getvalue(),
-            file_name="MIX_Segment_Marque_2027.xlsx",
+            file_name="MIX_Segment_Marque_SKU_2027.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_mix_seg_marque_xlsx",
         )
