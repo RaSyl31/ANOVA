@@ -6352,8 +6352,8 @@ with tab_mix:
             st.markdown("**Tableau — Poids des Segments dans la prévision globale**")
             render_sop_table(df_mix_seg, max_rows=50)
 
-        # --- SECTION 2 : Poids des Marques dans chaque Segment ---
-        st.markdown("#### 2. Poids des Marques dans chaque Segment (% intra-segment)")
+        # --- SECTION 2 : Poids des Marques (Global ou par Segment) ---
+        st.markdown("#### 2. Poids des Marques (% du volume global ou intra-segment)")
         seg_list_ordered = df_mix_seg["Segment"].tolist()
         seg_palette = ["#6EE7B7", "#14B8A6", "#38BDF8", "#F59E0B", "#A78BFA", "#F472B6"]
         seg_color_map = {s: seg_palette[i % len(seg_palette)] for i, s in enumerate(seg_list_ordered)}
@@ -6384,15 +6384,18 @@ with tab_mix:
             )
         is_log_scale = scale_mix_mode.startswith("Échelle logarithmique")
 
+        is_all_segments = seg_focus_mix == "Tous les segments"
+        metric_col_mix = "Part_Global_2027_%" if is_all_segments else "Poids_Segment_2027_%"
+
         df_mix_brand_disp = (
-            df_mix_brand.copy()
-            if seg_focus_mix == "Tous les segments"
+            df_mix_brand.sort_values("Part_Global_2027_%", ascending=False).copy()
+            if is_all_segments
             else df_mix_brand[df_mix_brand["Segment"] == seg_focus_mix].copy()
         )
-        df_plot_brand = df_mix_brand_disp[df_mix_brand_disp["Poids_Segment_2027_%"] > 0].copy()
+        df_plot_brand = df_mix_brand_disp[df_mix_brand_disp[metric_col_mix] > 0].copy()
         df_plot_brand["_y_label"] = df_plot_brand["Segment"] + " — " + df_plot_brand["Marque"]
-        # Inverser l'ordre pour afficher le segment leader et la marque leader en haut
-        df_plot_brand = df_plot_brand.iloc[::-1].reset_index(drop=True)
+        # Trier du plus faible en bas au plus fort en haut
+        df_plot_brand = df_plot_brand.sort_values(metric_col_mix, ascending=True).reset_index(drop=True)
 
         fig_brand_bar = go.Figure()
         for seg_name in seg_list_ordered:
@@ -6404,29 +6407,34 @@ with tab_mix:
                     name=seg_name,
                     orientation="h",
                     y=sub_s["_y_label"],
-                    x=sub_s["Poids_Segment_2027_%"],
+                    x=sub_s[metric_col_mix],
                     text=[
                         f"{p_val:.2f}% ({vol:,.0f} hl)".replace(",", " ")
-                        for p_val, vol in zip(sub_s["Poids_Segment_2027_%"], sub_s["Prev_2027_hl"])
+                        for p_val, vol in zip(sub_s[metric_col_mix], sub_s["Prev_2027_hl"])
                     ],
                     textposition="outside",
                     cliponaxis=False,
                     marker_color=seg_color_map.get(seg_name, "#6EE7B7"),
                     customdata=np.stack(
-                        [sub_s["Prev_2027_hl"], sub_s["Part_Global_2027_%"], sub_s["Poids_Segment_2026_%"]],
+                        [
+                            sub_s["Prev_2027_hl"],
+                            sub_s["Part_Global_2027_%"],
+                            sub_s["Poids_Segment_2027_%"],
+                            sub_s["Segment"],
+                            sub_s["Marque"],
+                        ],
                         axis=-1,
                     ),
                     hovertemplate=(
-                        "<b>%{y}</b><br>"
-                        "Poids dans le segment 2027 : %{x:.2f}%<br>"
-                        "Poids dans le segment 2026 : %{customdata[2]:.2f}%<br>"
-                        "Prévision 2027 : %{customdata[0]:,.0f} hl<br>"
-                        "Part globale : %{customdata[1]:.2f}%<extra></extra>"
+                        "<b>%{customdata[3]} — %{customdata[4]}</b><br>"
+                        "Part globale 2027 : %{customdata[1]:.2f}%<br>"
+                        "Poids dans le segment 2027 : %{customdata[2]:.2f}%<br>"
+                        "Prévision 2027 : %{customdata[0]:,.0f} hl<extra></extra>"
                     ),
                 )
             )
 
-        # Ajout des logos à côté de chaque nom de marque sur l'axe Y
+        # Logos uniquement sur l'axe Y (sans texte)
         for _, r_b in df_plot_brand.iterrows():
             b64_logo = _get_brand_logo_b64_mix(r_b["Marque"])
             if b64_logo:
@@ -6435,49 +6443,62 @@ with tab_mix:
                         source=f"data:image/png;base64,{b64_logo}",
                         xref="paper",
                         yref="y",
-                        x=-0.006,
+                        x=-0.008,
                         y=r_b["_y_label"],
-                        sizex=0.042,
-                        sizey=0.76,
+                        sizex=0.052,
+                        sizey=0.80,
                         xanchor="right",
                         yanchor="middle",
                         layer="above",
                     )
                 )
 
-        min_pos_pct = float(df_plot_brand["Poids_Segment_2027_%"].min()) if not df_plot_brand.empty else 0.1
+        min_pos_pct = float(df_plot_brand[metric_col_mix].min()) if not df_plot_brand.empty else 0.1
+        max_pos_pct = float(df_plot_brand[metric_col_mix].max()) if not df_plot_brand.empty else 100.0
         log_min = np.floor(np.log10(max(min_pos_pct * 0.7, 0.01)) * 10) / 10
+        log_max = np.log10(max(max_pos_pct * 2.4, 15.0))
+        x_label_base = (
+            "Part du volume global (%)"
+            if is_all_segments
+            else f"Poids dans le segment {seg_focus_mix} (%)"
+        )
         xaxis_cfg = (
             dict(
                 type="log",
-                range=[log_min, np.log10(260.0)],
+                range=[log_min, log_max],
                 ticksuffix="%",
                 tickvals=[0.1, 0.5, 1, 2, 5, 10, 25, 50, 100],
                 ticktext=["0.1%", "0.5%", "1%", "2%", "5%", "10%", "25%", "50%", "100%"],
-                title="Poids dans le segment (% — échelle logarithmique)",
+                title=f"{x_label_base} — échelle logarithmique",
             )
             if is_log_scale
             else dict(
                 type="linear",
-                range=[0, 125],
+                range=[0, max(max_pos_pct * 1.25, 10.0)],
                 ticksuffix="%",
-                title="Poids dans le segment (%)",
+                title=x_label_base,
             )
         )
 
-        chart_h = max(420, 44 * len(df_plot_brand) + 120)
+        chart_title_mix = (
+            "Poids (%) de chaque Marque par rapport au volume global 2027"
+            if is_all_segments
+            else f"Poids (%) des Marques dans le segment {seg_focus_mix} (2027)"
+        )
+        chart_h = max(420, 48 * len(df_plot_brand) + 120)
         fig_brand_bar.update_layout(
             barmode="overlay",
-            title="Poids (%) de chaque Marque par Segment (toutes marques visibles avec logo)",
+            title=chart_title_mix,
             xaxis=xaxis_cfg,
             yaxis=dict(
                 title="",
-                ticklen=38,
-                tickcolor="rgba(0,0,0,0)",
-                automargin=True,
+                showticklabels=False,
+                ticklen=0,
+                categoryorder="array",
+                categoryarray=df_plot_brand["_y_label"].tolist(),
             ),
             height=chart_h,
-            margin=dict(l=220, r=140, t=75, b=55),
+            margin=dict(l=85, r=140, t=75, b=55),
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
         fig_brand_bar = style_plotly_readable(fig_brand_bar)
