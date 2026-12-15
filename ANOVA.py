@@ -2270,6 +2270,7 @@ def build_sop_pptx_report(
     constraints_rows: list | None = None,
     constraints_comment: str = "",
     active_filters: dict | None = None,
+    heijunka_data: dict | None = None,
 ) -> bytes:
     """Génère un reporting PowerPoint S&OP orienté points clés & Momentum Top/Flop (9 slides)."""
     from pptx import Presentation
@@ -3405,10 +3406,291 @@ def build_sop_pptx_report(
     )
 
     # --------------------------------------------------------------------------
-    # SLIDE 12 : DÉCISIONS & PLAN D'ACTION S&OP
+    # SLIDE 12 : MIX SEGMENT & MARQUE (PRÉVISION 2027)
+    # --------------------------------------------------------------------------
+    s_mix = prs.slides.add_slide(blank_layout)
+    _add_header(s_mix, "MIX Segment & Marque — Prévision 2027", "Part de chaque segment dans le volume global et poids des marques principales", 12)
+
+    df_ppt_mix = df_view.copy()
+    if "Segment" not in df_ppt_mix.columns or "Marque" not in df_ppt_mix.columns:
+        _sb_ppt = df_ppt_mix["Article"].apply(classify_segment_brand)
+        df_ppt_mix["Segment"] = _sb_ppt.apply(lambda x: x[0])
+        df_ppt_mix["Marque"] = _sb_ppt.apply(lambda x: x[1])
+
+    df_ppt_seg = (
+        df_ppt_mix.groupby("Segment", as_index=False)[["Real_2026_hl", "Prev_2027_Contrainte_hl"]]
+        .sum()
+        .sort_values("Prev_2027_Contrainte_hl", ascending=False)
+        .reset_index(drop=True)
+    )
+    _tot_mix_27 = float(df_ppt_seg["Prev_2027_Contrainte_hl"].sum())
+    _tot_mix_26 = float(df_ppt_seg["Real_2026_hl"].sum())
+    df_ppt_seg["Part_27_%"] = np.where(_tot_mix_27 > 0, df_ppt_seg["Prev_2027_Contrainte_hl"] / _tot_mix_27 * 100.0, 0.0)
+    df_ppt_seg["Part_26_%"] = np.where(_tot_mix_26 > 0, df_ppt_seg["Real_2026_hl"] / _tot_mix_26 * 100.0, 0.0)
+
+    df_ppt_brand = (
+        df_ppt_mix.groupby(["Segment", "Marque"], as_index=False)[["Prev_2027_Contrainte_hl"]]
+        .sum()
+        .sort_values("Prev_2027_Contrainte_hl", ascending=False)
+        .reset_index(drop=True)
+    )
+    _seg_tot_ppt = df_ppt_brand.groupby("Segment")["Prev_2027_Contrainte_hl"].transform("sum")
+    df_ppt_brand["Poids_Seg_%"] = np.where(_seg_tot_ppt > 0, df_ppt_brand["Prev_2027_Contrainte_hl"] / _seg_tot_ppt * 100.0, 0.0)
+    df_ppt_brand["Part_Glob_%"] = np.where(_tot_mix_27 > 0, df_ppt_brand["Prev_2027_Contrainte_hl"] / _tot_mix_27 * 100.0, 0.0)
+
+    if not df_ppt_seg.empty:
+        fig_mix_ppt, ax_mix_ppt = plt.subplots(figsize=(5.6, 3.8), dpi=180)
+        fig_mix_ppt.patch.set_facecolor("#FFFFFF")
+        ax_mix_ppt.set_facecolor("#FFFFFF")
+        _seg_plot = df_ppt_seg.sort_values("Part_27_%", ascending=True)
+        _cols_seg_ppt = ["#00B050" if i == len(_seg_plot) - 1 else "#CE2424" for i in range(len(_seg_plot))]
+        bars_mix = ax_mix_ppt.barh(_seg_plot["Segment"], _seg_plot["Part_27_%"], color=_cols_seg_ppt, height=0.58)
+        for _b_m, _p_m, _v_m in zip(bars_mix, _seg_plot["Part_27_%"], _seg_plot["Prev_2027_Contrainte_hl"]):
+            ax_mix_ppt.text(
+                _b_m.get_width() + 0.8,
+                _b_m.get_y() + _b_m.get_height() / 2.0,
+                f"{_p_m:.1f}% ({_fmt_n(_v_m)} hl)",
+                va="center",
+                fontsize=8.5,
+                fontweight="bold",
+                color="#262626",
+            )
+        ax_mix_ppt.set_xlim(0, max(float(_seg_plot["Part_27_%"].max()) * 1.42, 15.0))
+        ax_mix_ppt.set_title("Part des Segments (% du volume 2027)", fontsize=10.5, fontweight="bold", color="#262626", pad=10)
+        ax_mix_ppt.spines["top"].set_visible(False)
+        ax_mix_ppt.spines["right"].set_visible(False)
+        ax_mix_ppt.grid(axis="x", linestyle="--", alpha=0.3)
+        fig_mix_ppt.tight_layout()
+        buf_mix_ppt = io.BytesIO()
+        fig_mix_ppt.savefig(buf_mix_ppt, format="png", dpi=180)
+        plt.close(fig_mix_ppt)
+        buf_mix_ppt.seek(0)
+        s_mix.shapes.add_picture(buf_mix_ppt, Inches(0.45), Inches(1.35), width=Inches(5.65))
+
+    _seg_tbl_rows = [
+        [
+            str(r["Segment"]),
+            _fmt_n(r["Real_2026_hl"]),
+            _fmt_n(r["Prev_2027_Contrainte_hl"]),
+            f"{r['Part_27_%']:.2f}%",
+            f"{(r['Part_27_%'] - r['Part_26_%']):+.2f}%",
+        ]
+        for _, r in df_ppt_seg.head(8).iterrows()
+    ]
+    _style_table(
+        s_mix, 6.25, 1.35, 6.6, 2.25,
+        ["Segment", "Réal 2026", "Prév 2027", "Part 2027", "Δ Part"],
+        _seg_tbl_rows,
+        [Inches(1.4), Inches(1.3), Inches(1.3), Inches(1.3), Inches(1.3)],
+        font_size=8.5,
+        right_align_cols={1, 2, 3, 4},
+    )
+
+    _brand_tbl_rows = [
+        [
+            str(r["Marque"]),
+            str(r["Segment"]),
+            _fmt_n(r["Prev_2027_Contrainte_hl"]),
+            f"{r['Poids_Seg_%']:.1f}%",
+            f"{r['Part_Glob_%']:.2f}%",
+        ]
+        for _, r in df_ppt_brand.head(10).iterrows()
+    ]
+    _style_table(
+        s_mix, 6.25, 3.75, 6.6, 3.35,
+        ["Top Marques", "Segment", "Prév 2027 (hl)", "Poids Seg.", "Part Glob."],
+        _brand_tbl_rows,
+        [Inches(1.6), Inches(1.2), Inches(1.4), Inches(1.2), Inches(1.2)],
+        font_size=8.0,
+        right_align_cols={2, 3, 4},
+    )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 13 : BESOIN PLANIFIÉ (HEIJUNKA) — KPIs & TRAJECTOIRE TOUS SEGMENTS
+    # --------------------------------------------------------------------------
+    s_hj = prs.slides.add_slide(blank_layout)
+    _add_header(s_hj, "Besoin Planifié (Heijunka) — KPIs & Trajectoire Globale", "Synthèse tous segments : Demande, Stock, Besoin Net, Production Variable & Couverture", 13)
+
+    _hj_syn = heijunka_data.get("synthese") if isinstance(heijunka_data, dict) else None
+    _hj_det = heijunka_data.get("detail") if isinstance(heijunka_data, dict) else None
+    if _hj_syn is not None and not _hj_syn.empty:
+        _tot_dem_hj = float(_hj_syn["Demande_Totale_hl"].sum())
+        _tot_stk_hj = float(_hj_syn["Stock_Total_Dispo_hl"].sum())
+        _tot_bes_hj = float(_hj_syn["Besoin_Net_Total_hl"].sum())
+        _tot_prod_hj = float(_hj_syn["Prod_Totale_Planifiee_hl"].sum())
+        _nb_crit_hj = int(_hj_syn["Nb_Semaines_Critiques"].sum())
+        _nb_dluo_hj = int(_hj_syn["Nb_Semaines_Risque_DLUO"].sum())
+
+        # KPIs complémentaires pertinents
+        _couv_init_j = (_tot_stk_hj / (_tot_dem_hj / 365.0)) if _tot_dem_hj > 0 else 0.0
+        _nb_sku_tot_hj = len(_hj_syn)
+        _nb_sku_crit_hj = int((_hj_syn["Nb_Semaines_Critiques"] > 0).sum())
+        _pct_sku_crit = (_nb_sku_crit_hj / _nb_sku_tot_hj * 100.0) if _nb_sku_tot_hj > 0 else 0.0
+
+        # Ligne des 6 KPIs exacts demandés
+        _add_kpi_card(s_hj, 0.45, 1.25, 1.98, 0.98, "Demande Totale 2027", f"{_fmt_n(_tot_dem_hj)} hl", "Tous segments", C_DARK2)
+        _add_kpi_card(s_hj, 2.53, 1.25, 1.98, 0.98, "Stock Total Init.", f"{_fmt_n(_tot_stk_hj)} hl", f"Couv. {_couv_init_j:.1f} j", C_TEAL)
+        _add_kpi_card(s_hj, 4.61, 1.25, 1.98, 0.98, "Besoin Net Prod.", f"{_fmt_n(_tot_bes_hj)} hl", "À produire 2027", C_POS)
+        _add_kpi_card(s_hj, 6.69, 1.25, 1.98, 0.98, "Prod. Planifiée", f"{_fmt_n(_tot_prod_hj)} hl", f"Fenêtre {heijunka_data.get('fenetre', 4)} sem.", C_TEAL)
+        _add_kpi_card(s_hj, 8.77, 1.25, 1.98, 0.98, "Semaines Critiques", f"{_nb_crit_hj}", "Couverture faible" if _nb_crit_hj > 0 else "OK", C_NEG if _nb_crit_hj > 0 else C_POS)
+        _add_kpi_card(s_hj, 10.85, 1.25, 2.03, 0.98, "Alertes DLUO", f"{_nb_dluo_hj}", "Risque DLUO" if _nb_dluo_hj > 0 else "OK", C_WARN if _nb_dluo_hj > 0 else C_POS)
+
+        if _hj_det is not None and not _hj_det.empty:
+            _sem_ord_p = _hj_det["Semaine"].drop_duplicates().tolist()
+            _hj_agg = _hj_det.groupby("Semaine", sort=False, as_index=False)[["Demande_Prev_hl", "Prod_Heijunka_hl", "Stock_Fin_hl", "Plafond_DLUO_hl"]].sum()
+            _hj_agg["Semaine"] = pd.Categorical(_hj_agg["Semaine"], categories=_sem_ord_p, ordered=True)
+            _hj_agg = _hj_agg.sort_values("Semaine")
+
+            # KPIs complémentaires de lissage & criticité
+            _prod_mean_w = float(_hj_agg["Prod_Heijunka_hl"].mean()) if not _hj_agg.empty else 0.0
+            _prod_peak_w = float(_hj_agg["Prod_Heijunka_hl"].max()) if not _hj_agg.empty else 0.0
+            _ratio_pic = (_prod_peak_w / _prod_mean_w) if _prod_mean_w > 0 else 1.0
+
+            fig_hj_ppt, ax_hj_ppt = plt.subplots(figsize=(8.6, 4.35), dpi=180)
+            fig_hj_ppt.patch.set_facecolor("#FFFFFF")
+            ax_hj_ppt.set_facecolor("#FFFFFF")
+            _x_hj = np.arange(len(_hj_agg))
+            ax_hj_ppt.bar(_x_hj, _hj_agg["Demande_Prev_hl"], color="#38BDF8", alpha=0.65, label="Prévision Vente (hl)")
+            ax_hj_ppt.plot(_x_hj, _hj_agg["Prod_Heijunka_hl"], color="#00B050", linewidth=2.3, label="Production Variable Heijunka (hl)")
+            ax_hj_ppt.plot(_x_hj, _hj_agg["Stock_Fin_hl"], color="#F59E0B", linestyle=":", linewidth=2.0, label="Stock Projeté Fin Semaine (hl)")
+
+            ax_hj_ppt2 = ax_hj_ppt.twinx()
+            ax_hj_ppt2.plot(_x_hj, _hj_agg["Plafond_DLUO_hl"], color="#8B5CF6", linestyle="--", linewidth=1.6, label="Plafond DLUO (axe droit)")
+            ax_hj_ppt2.set_ylabel("Plafond DLUO (hl)", fontsize=8.5, color="#8B5CF6")
+            ax_hj_ppt2.tick_params(axis="y", labelcolor="#8B5CF6", labelsize=8)
+            ax_hj_ppt2.spines["top"].set_visible(False)
+
+            _step_tk = max(1, len(_x_hj) // 12)
+            ax_hj_ppt.set_xticks(_x_hj[::_step_tk])
+            ax_hj_ppt.set_xticklabels(_hj_agg["Semaine"].astype(str).iloc[::_step_tk], rotation=35, fontsize=7.5)
+            ax_hj_ppt.set_ylabel("Demande / Prod / Stock (hl)", fontsize=8.5, color="#262626")
+            ax_hj_ppt.set_title("Planning Variable Heijunka — Tous les Segments (hl)", fontsize=10.5, fontweight="bold", color="#262626")
+            ax_hj_ppt.spines["top"].set_visible(False)
+            ax_hj_ppt.grid(axis="y", linestyle="--", alpha=0.3)
+
+            h1, l1 = ax_hj_ppt.get_legend_handles_labels()
+            h2, l2 = ax_hj_ppt2.get_legend_handles_labels()
+            ax_hj_ppt.legend(h1 + h2, l1 + l2, fontsize=7.5, loc="upper left", ncol=2)
+
+            fig_hj_ppt.tight_layout()
+            buf_hj_ppt = io.BytesIO()
+            fig_hj_ppt.savefig(buf_hj_ppt, format="png", dpi=180)
+            plt.close(fig_hj_ppt)
+            buf_hj_ppt.seek(0)
+            s_hj.shapes.add_picture(buf_hj_ppt, Inches(0.45), Inches(2.38), width=Inches(8.55))
+
+            _add_callout_box(
+                s_hj, 9.15, 2.38, 3.73, 4.45,
+                "KPIs S&OP Complémentaires",
+                [
+                    f"Couverture initiale : {_couv_init_j:.1f} jours de vente globale.",
+                    f"SKU en alerte critique : {_nb_sku_crit_hj} / {_nb_sku_tot_hj} ({_pct_sku_crit:.1f}%).",
+                    f"Charge hebdo moyenne : {_fmt_n(_prod_mean_w)} hl/sem.",
+                    f"Pic hebdo de production : {_fmt_n(_prod_peak_w)} hl (ratio pic/moy : ×{_ratio_pic:.2f}).",
+                    f"Taux d'indépendance stock init. : {(_tot_stk_hj / _tot_dem_hj * 100.0 if _tot_dem_hj > 0 else 0.0):.1f}% de la demande 2027.",
+                ],
+                C_TEAL,
+            )
+
+        # ----------------------------------------------------------------------
+        # SLIDE 14 : PARETO CRITICITÉ PAR SKU (EN % ET EN VOLUME)
+        # ----------------------------------------------------------------------
+        s_par = prs.slides.add_slide(blank_layout)
+        _add_header(s_par, "Besoin Planifié — Pareto Criticité par SKU (% & Volume)", "Identification des SKU concentrant 80 % du volume exposé en semaines critiques", 14)
+
+        if _hj_det is not None and not _hj_det.empty:
+            _df_crit_only = _hj_det[_hj_det["Statut_Couverture"].astype(str).str.contains("CRITIQUE", na=False)].copy()
+            if not _df_crit_only.empty:
+                _par_sku = (
+                    _df_crit_only.groupby(["Article", "DLUO_Mois"], as_index=False)
+                    .agg(
+                        Nb_Sem_Crit=("Semaine", "count"),
+                        Vol_Crit_hl=("Demande_Prev_hl", "sum"),
+                    )
+                    .sort_values("Vol_Crit_hl", ascending=False)
+                    .reset_index(drop=True)
+                )
+            else:
+                _par_sku = (
+                    _hj_syn[["Article", "DLUO_Mois", "Nb_Semaines_Critiques", "Besoin_Net_Total_hl"]]
+                    .rename(columns={"Nb_Semaines_Critiques": "Nb_Sem_Crit", "Besoin_Net_Total_hl": "Vol_Crit_hl"})
+                    .sort_values("Vol_Crit_hl", ascending=False)
+                    .reset_index(drop=True)
+                )
+
+            _tot_vol_crit = float(_par_sku["Vol_Crit_hl"].sum())
+            _par_sku["Part_%"] = np.where(_tot_vol_crit > 0, _par_sku["Vol_Crit_hl"] / _tot_vol_crit * 100.0, 0.0)
+            _par_sku["Cumul_%"] = _par_sku["Part_%"].cumsum()
+
+            _par_top12 = _par_sku.head(12).copy()
+            fig_par, ax_par1 = plt.subplots(figsize=(6.35, 4.85), dpi=180)
+            fig_par.patch.set_facecolor("#FFFFFF")
+            ax_par1.set_facecolor("#FFFFFF")
+            _x_p = np.arange(len(_par_top12))
+            _short_names = [str(a)[:20] for a in _par_top12["Article"]]
+            ax_par1.bar(_x_p, _par_top12["Vol_Crit_hl"], color="#CE2424", alpha=0.85, label="Volume critique exposé (hl)")
+            ax_par1.set_xticks(_x_p)
+            ax_par1.set_xticklabels(_short_names, rotation=40, ha="right", fontsize=7.5)
+            ax_par1.set_ylabel("Volume critique (hl)", fontsize=8.5, color="#CE2424")
+            ax_par1.tick_params(axis="y", labelcolor="#CE2424", labelsize=8)
+            ax_par1.spines["top"].set_visible(False)
+
+            ax_par2 = ax_par1.twinx()
+            ax_par2.plot(_x_p, _par_top12["Cumul_%"], color="#262626", marker="o", markersize=4, linewidth=2.0, label="Cumul Pareto (%)")
+            ax_par2.axhline(80.0, color="#00B050", linestyle="--", linewidth=1.3, label="Seuil 80%")
+            ax_par2.set_ylim(0, 108)
+            ax_par2.set_ylabel("Part cumulée (%)", fontsize=8.5, color="#262626")
+            ax_par2.tick_params(axis="y", labelsize=8)
+            ax_par2.spines["top"].set_visible(False)
+
+            ax_par1.set_title("Pareto Criticité par SKU (Top 12 — Volume & % Cumulé)", fontsize=10, fontweight="bold", color="#262626")
+            h_p1, l_p1 = ax_par1.get_legend_handles_labels()
+            h_p2, l_p2 = ax_par2.get_legend_handles_labels()
+            ax_par1.legend(h_p1 + h_p2, l_p1 + l_p2, fontsize=7.5, loc="center right")
+
+            fig_par.tight_layout()
+            buf_par = io.BytesIO()
+            fig_par.savefig(buf_par, format="png", dpi=180)
+            plt.close(fig_par)
+            buf_par.seek(0)
+            s_par.shapes.add_picture(buf_par, Inches(0.45), Inches(1.35), width=Inches(6.25))
+
+            _par_rows = [
+                [
+                    str(r["Article"])[:27],
+                    f"{int(r['DLUO_Mois'])}m",
+                    str(int(r["Nb_Sem_Crit"])),
+                    _fmt_n(r["Vol_Crit_hl"]),
+                    f"{r['Part_%']:.1f}%",
+                    f"{r['Cumul_%']:.1f}%",
+                ]
+                for _, r in _par_sku.head(14).iterrows()
+            ]
+            _style_table(
+                s_par, 6.85, 1.35, 6.0, 5.45,
+                ["SKU Critique", "DLUO", "Sem.", "Vol. Crit. (hl)", "Part %", "Cumul %"],
+                _par_rows,
+                [Inches(2.15), Inches(0.55), Inches(0.55), Inches(1.15), Inches(0.8), Inches(0.8)],
+                font_size=7.8,
+                right_align_cols={1, 2, 3, 4, 5},
+            )
+    else:
+        _add_callout_box(
+            s_hj, 0.5, 2.2, 12.33, 2.4,
+            "Aucune donnée hebdomadaire Heijunka disponible",
+            [
+                "Vérifiez que les prévisions hebdomadaires 2027 sont bien calculées sur le périmètre filtré.",
+            ],
+            C_WARN,
+        )
+        s_par = prs.slides.add_slide(blank_layout)
+        _add_header(s_par, "Besoin Planifié — Pareto Criticité par SKU (% & Volume)", "Aucune donnée critique disponible sur la sélection", 14)
+
+    # --------------------------------------------------------------------------
+    # SLIDE 15 : DÉCISIONS & PLAN D'ACTION S&OP
     # --------------------------------------------------------------------------
     s9 = prs.slides.add_slide(blank_layout)
-    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 12)
+    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 15)
 
     _add_callout_box(
         s9, 0.5, 1.4, 6.0, 2.6,
@@ -4485,6 +4767,32 @@ with col_ppt_btn:
                 "Format": sel_fmt,
                 "Décision": sel_act,
             }
+            _hj_ppt_data = st.session_state.get("heijunka_ppt_payload")
+            if _hj_ppt_data is None and not df_view.empty:
+                _skus_hj_def = (
+                    df_view[["sku_code", "Article"]]
+                    .drop_duplicates()
+                    .sort_values("Article")
+                    .reset_index(drop=True)
+                )
+                _skus_hj_def["sku_code"] = _skus_hj_def["sku_code"].astype(str).str.strip()
+                _skus_hj_def["DLUO_Mois"] = _skus_hj_def["Article"].apply(inferer_dluo_mois)
+                _skus_hj_def["Stock_En_Main_hl"] = 0.0
+                _skus_hj_def["Stock_En_Cours_Route_hl"] = 0.0
+                _skus_hj_def["Stock_Securite_Jours"] = int(st.session_state.get("hj_ss_jours_defaut", 0))
+                _det_def, _syn_def = calculer_heijunka_depuis_sop(
+                    df_view,
+                    _skus_hj_def,
+                    fenetre_lissage=int(st.session_state.get("hj_fenetre_lissage", 4)),
+                    seuil_critique_jours=int(st.session_state.get("hj_seuil_critique", 7)),
+                    col_prefix="W_Net_",
+                    ratio_dluo=float(st.session_state.get("hj_ratio_dluo", 75)) / 100.0,
+                )
+                _hj_ppt_data = {
+                    "synthese": _syn_def,
+                    "detail": _det_def,
+                    "fenetre": int(st.session_state.get("hj_fenetre_lissage", 4)),
+                }
             st.session_state["sop_pptx_bytes"] = build_sop_pptx_report(
                 df_view=df_view,
                 market_growth_info=market_growth_info,
@@ -4492,6 +4800,7 @@ with col_ppt_btn:
                 constraints_rows=st.session_state.get("other_constraints_2027", []),
                 constraints_comment=st.session_state.get("other_constraints_general_comment", ""),
                 active_filters=_active_f,
+                heijunka_data=_hj_ppt_data,
             )
             st.session_state["sop_pptx_name"] = f"Reporting_SOP_2027_{datetime.date.today().strftime('%Y%m%d')}.pptx"
         except ImportError:
