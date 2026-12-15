@@ -4283,19 +4283,50 @@ if sel_act:
     df_view = df_view[df_view["Action_SOP"].isin(sel_act)]
 
 # --- Alertes S&OP (respectant les filtres actifs df_view) ---
-_df_al_mom = df_view[df_view["sku_code"].astype(str) != "132ANN"].copy()
-_df_al_mom["Momentum_hl_m"] = _df_al_mom["SARR_Recent_3M_hl_m"] - _df_al_mom["SARR_Base_8M_hl_m"]
-_df_al_mom = _df_al_mom[
-    (_df_al_mom["SARR_Base_8M_hl_m"] > 0) & (_df_al_mom["Momentum_%"] < 0)
-].sort_values("Momentum_hl_m", ascending=True)
+_df_al_mom_base = df_view[df_view["sku_code"].astype(str) != "132ANN"].copy()
+_df_al_mom_base["Momentum_hl_m"] = _df_al_mom_base["SARR_Recent_3M_hl_m"] - _df_al_mom_base["SARR_Base_8M_hl_m"]
+_df_al_mom_base = _df_al_mom_base[_df_al_mom_base["SARR_Base_8M_hl_m"] > 0].copy()
 
 _df_al_rup = df_view[df_view["Tx_Rupture_%"] >= 5.0].sort_values(
     ["Tx_Rupture_%", "Rup_Total_2026_hl"], ascending=[False, False]
 ).copy()
 
-_n_al_mom = len(_df_al_mom)
+
+def _filter_momentum_alerts(df_in: pd.DataFrame, min_vol: float, max_vol: float, min_pct: float, max_pct: float) -> pd.DataFrame:
+    if df_in.empty:
+        return df_in
+    vol_active = (min_vol > 0) or (max_vol > 0)
+    pct_active = (min_pct > 0) or (max_pct > 0)
+    if not vol_active and not pct_active:
+        return df_in
+    abs_vol = df_in["Momentum_hl_m"].abs()
+    abs_pct = df_in["Momentum_%"].abs()
+    cond_vol = pd.Series(False, index=df_in.index)
+    if vol_active:
+        cond_vol = abs_vol >= float(min_vol)
+        if max_vol > 0:
+            cond_vol = cond_vol & (abs_vol <= float(max_vol))
+    cond_pct = pd.Series(False, index=df_in.index)
+    if pct_active:
+        cond_pct = abs_pct >= float(min_pct)
+        if max_pct > 0:
+            cond_pct = cond_pct & (abs_pct <= float(max_pct))
+    # Fonction OU : les deux filtres fonctionnent de manière indépendante
+    return df_in[cond_vol | cond_pct].copy()
+
+
+_cur_min_vol = float(st.session_state.get("al_min_vol", 0.0))
+_cur_max_vol = float(st.session_state.get("al_max_vol", 0.0))
+_cur_min_pct = float(st.session_state.get("al_min_pct", 0.0))
+_cur_max_pct = float(st.session_state.get("al_max_pct", 0.0))
+
+_df_al_mom_filtered_top = _filter_momentum_alerts(
+    _df_al_mom_base, _cur_min_vol, _cur_max_vol, _cur_min_pct, _cur_max_pct
+)
+_n_al_baisse_top = int((_df_al_mom_filtered_top["Momentum_%"] < 0).sum())
+_n_al_hausse_top = int((_df_al_mom_filtered_top["Momentum_%"] > 0).sum())
 _n_al_rup = len(_df_al_rup)
-_n_al_tot = _n_al_mom + _n_al_rup
+_n_al_tot = _n_al_baisse_top + _n_al_hausse_top + _n_al_rup
 
 
 def _render_alerts_body():
@@ -4314,43 +4345,78 @@ def _render_alerts_body():
         "Périmètre filtré : " + (" | ".join(_f_parts) if _f_parts else "Toutes agences & tous segments")
     )
 
-    _ak1, _ak2 = st.columns(2)
-    _ak1.metric("📉 Momentum en baisse (< 0 %)", f"{_n_al_mom} couples")
-    _ak2.metric("🚨 Ruptures élevées (≥ 5 %)", f"{_n_al_rup} couples")
+    _fc1, _fc2, _fc3, _fc4 = st.columns(4)
+    with _fc1:
+        _min_vol = st.number_input("Seuil Min Volume |Δ| (hl)", min_value=0.0, step=10.0, value=float(st.session_state.get("al_min_vol", 0.0)), key="al_min_vol")
+    with _fc2:
+        _max_vol = st.number_input("Seuil Max Volume |Δ| (hl)", min_value=0.0, step=10.0, value=float(st.session_state.get("al_max_vol", 0.0)), key="al_max_vol", help="0 = sans plafond")
+    with _fc3:
+        _min_pct = st.number_input("Seuil Min |%| (%)", min_value=0.0, step=1.0, value=float(st.session_state.get("al_min_pct", 0.0)), key="al_min_pct")
+    with _fc4:
+        _max_pct = st.number_input("Seuil Max |%| (%)", min_value=0.0, step=1.0, value=float(st.session_state.get("al_max_pct", 0.0)), key="al_max_pct", help="0 = sans plafond")
 
-    _t_al1, _t_al2 = st.tabs([
-        f"📉 Momentum en baisse ({_n_al_mom})",
+    _df_al_mom_f = _filter_momentum_alerts(_df_al_mom_base, _min_vol, _max_vol, _min_pct, _max_pct)
+    _df_al_baisse = _df_al_mom_f[_df_al_mom_f["Momentum_%"] < 0].sort_values("Momentum_hl_m", ascending=True)
+    _df_al_hausse = _df_al_mom_f[_df_al_mom_f["Momentum_%"] > 0].sort_values("Momentum_hl_m", ascending=False)
+
+    _n_baisse = len(_df_al_baisse)
+    _n_hausse = len(_df_al_hausse)
+
+    _ak1, _ak2, _ak3 = st.columns(3)
+    _ak1.metric("📉 Momentum en baisse (< 0 %)", f"{_n_baisse} couples")
+    _ak2.metric("📈 Momentum en hausse (> 0 %)", f"{_n_hausse} couples")
+    _ak3.metric("🚨 Ruptures élevées (≥ 5 %)", f"{_n_al_rup} couples")
+
+    _cols_al_mom = [
+        "nom agence", "Article", "Format", "Segment",
+        "SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Momentum_hl_m", "Momentum_%",
+        "Real_2026_hl", "Signal_Momentum",
+    ]
+    _cols_al_rup = [
+        "nom agence", "Article", "Format", "Segment",
+        "Tx_Rupture_%", "Rup_Total_2026_hl", "Real_2026_hl",
+        "Baseline_2027_NC_hl", "Action_SOP",
+    ]
+
+    _t_al1, _t_al2, _t_al3 = st.tabs([
+        f"📉 Momentum en baisse ({_n_baisse})",
+        f"📈 Momentum en hausse ({_n_hausse})",
         f"🚨 Ruptures élevées ≥ 5 % ({_n_al_rup})",
     ])
     with _t_al1:
-        if _df_al_mom.empty:
-            st.success("Aucun couple SKU × Agence en baisse sur le périmètre filtré.")
+        if _df_al_baisse.empty:
+            st.success("Aucun couple SKU × Agence en baisse sur ces seuils.")
         else:
-            _cols_al_mom = [
-                "nom agence", "Article", "Format",
-                "SARR_Base_8M_hl_m", "SARR_Recent_3M_hl_m", "Momentum_hl_m", "Momentum_%",
-                "Real_2026_hl", "Signal_Momentum",
-            ]
-            render_sop_table(_df_al_mom[_cols_al_mom], max_rows=300)
+            render_sop_table(_df_al_baisse[_cols_al_mom], max_rows=300)
             _buf_alm = io.BytesIO()
             with pd.ExcelWriter(_buf_alm, engine="openpyxl") as _w_alm:
-                _df_al_mom[_cols_al_mom].to_excel(_w_alm, sheet_name="Alertes_Momentum_Baisse", index=False)
+                _df_al_baisse[_cols_al_mom].to_excel(_w_alm, sheet_name="Alertes_Momentum_Baisse", index=False)
             st.download_button(
-                "📥 Télécharger Alertes Momentum (.xlsx)",
+                "📥 Télécharger Alertes Momentum Baisse (.xlsx)",
                 data=_buf_alm.getvalue(),
                 file_name="Alertes_Momentum_Baisse.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="dl_alert_mom_xlsx",
+                key="dl_alert_mom_baisse_xlsx",
             )
     with _t_al2:
+        if _df_al_hausse.empty:
+            st.info("Aucun couple SKU × Agence en hausse sur ces seuils.")
+        else:
+            render_sop_table(_df_al_hausse[_cols_al_mom], max_rows=300)
+            _buf_alh = io.BytesIO()
+            with pd.ExcelWriter(_buf_alh, engine="openpyxl") as _w_alh:
+                _df_al_hausse[_cols_al_mom].to_excel(_w_alh, sheet_name="Alertes_Momentum_Hausse", index=False)
+            st.download_button(
+                "📥 Télécharger Alertes Momentum Hausse (.xlsx)",
+                data=_buf_alh.getvalue(),
+                file_name="Alertes_Momentum_Hausse.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_alert_mom_hausse_xlsx",
+            )
+    with _t_al3:
         if _df_al_rup.empty:
             st.success("Aucun couple SKU × Agence avec un taux de rupture ≥ 5 % sur le périmètre filtré.")
         else:
-            _cols_al_rup = [
-                "nom agence", "Article", "Format",
-                "Tx_Rupture_%", "Rup_Total_2026_hl", "Real_2026_hl",
-                "Baseline_2027_NC_hl", "Action_SOP",
-            ]
             render_sop_table(_df_al_rup[_cols_al_rup], max_rows=300)
             _buf_alr = io.BytesIO()
             with pd.ExcelWriter(_buf_alr, engine="openpyxl") as _w_alr:
@@ -4367,7 +4433,7 @@ def _render_alerts_body():
 with _alert_btn_slot.container():
     if st.button(f"⚠️ ALERT ({_n_al_tot})", key="btn_sop_alert", use_container_width=False):
         if hasattr(st, "dialog"):
-            @st.dialog("🚨 Alertes S&OP — Momentum en baisse & Ruptures élevées", width="large")
+            @st.dialog("🚨 Alertes S&OP — Momentum (Baisse & Hausse) & Ruptures", width="large")
             def _show_sop_alerts_dialog():
                 _render_alerts_body()
 
@@ -4376,7 +4442,7 @@ with _alert_btn_slot.container():
             st.session_state["show_sop_alerts_inline"] = not st.session_state.get("show_sop_alerts_inline", False)
 
 if not hasattr(st, "dialog") and st.session_state.get("show_sop_alerts_inline"):
-    with st.expander("🚨 Alertes S&OP — Momentum en baisse & Ruptures élevées", expanded=True):
+    with st.expander("🚨 Alertes S&OP — Momentum (Baisse & Hausse) & Ruptures", expanded=True):
         _render_alerts_body()
 
 # KPI Globaux
