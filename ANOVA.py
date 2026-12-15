@@ -6319,14 +6319,21 @@ with tab_mix:
         col_seg_chart, col_seg_tbl = st.columns([1.05, 1.25])
         with col_seg_chart:
             seg_palette = ["#6EE7B7", "#14B8A6", "#38BDF8", "#F59E0B", "#A78BFA", "#F472B6"]
+            pull_vals = [
+                0.08 if pct < 2.0 else (0.04 if pct < 5.0 else 0.0)
+                for pct in df_mix_seg["Part_Global_2027_%"]
+            ]
             fig_seg_pie = go.Figure(
                 data=[
                     go.Pie(
                         labels=df_mix_seg["Segment"],
                         values=df_mix_seg["Prev_2027_hl"],
-                        hole=0.52,
-                        textinfo="label+percent",
+                        hole=0.50,
+                        rotation=45,
+                        pull=pull_vals,
+                        texttemplate="%{label}<br>%{percent:.2%}",
                         textposition="outside",
+                        automargin=True,
                         marker=dict(
                             colors=seg_palette[: len(df_mix_seg)],
                             line=dict(color="#051F20", width=2),
@@ -6334,16 +6341,17 @@ with tab_mix:
                         hovertemplate=(
                             "<b>%{label}</b><br>"
                             "Prévision 2027 : %{value:,.0f} hl<br>"
-                            "Part globale : %{percent}<extra></extra>"
+                            "Part globale : %{percent:.2%}<extra></extra>"
                         ),
                     )
                 ]
             )
             fig_seg_pie.update_layout(
                 title="Répartition du volume global 2027 par Segment (%)",
-                height=420,
+                height=470,
+                margin=dict(t=85, b=45, l=40, r=40),
                 showlegend=True,
-                legend=dict(orientation="h", yanchor="bottom", y=-0.15, xanchor="center", x=0.5),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
             )
             fig_seg_pie = style_plotly_readable(fig_seg_pie)
             st.plotly_chart(fig_seg_pie, use_container_width=True)
