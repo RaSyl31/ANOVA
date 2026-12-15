@@ -7282,26 +7282,54 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
         k[3].metric("Prévision vs Budget", "—")
 
     # --- Graphique combiné ---
+    alert = (bud_m - prev_m > 0.5) if has_b else np.zeros(12, dtype=bool)  # mois où Budget > Prévision
+    _fmt = lambda v: "" if pd.isna(v) else f"{v:,.0f}".replace(",", " ")
+    top = float(np.nanmax(np.concatenate([bud_m, prev_m, np.nan_to_num(obj_m)]))) or 1.0
     fig = go.Figure()
     if has_b:
         fig.add_trace(go.Bar(x=MOIS_LBL, y=bud_m, name="Budget", marker_color="#14B8A6",
+                             text=[_fmt(v) for v in bud_m], textposition="inside", insidetextanchor="end",
+                             textangle=-90, textfont=dict(size=10, color="#051F20"), cliponaxis=False,
                              hovertemplate="<b>%{x}</b><br>Budget : %{y:,.0f} hl<extra></extra>"))
     fig.add_trace(go.Bar(x=MOIS_LBL, y=prev_m, name=f"Prévision ({'nette' if prefix == 'Net_2027_' else 'non contrainte'})",
                          marker_color="#6EE7B7",
+                         text=[_fmt(v) for v in prev_m], textposition="inside", insidetextanchor="end",
+                         textangle=-90, textfont=dict(size=10, color="#051F20"), cliponaxis=False,
                          hovertemplate="<b>%{x}</b><br>Prévision : %{y:,.0f} hl<extra></extra>"))
     fig.add_trace(go.Scatter(x=MOIS_LBL, y=obj_m, name="Objectif commercial", mode="lines+markers",
                              line=dict(color="#FBBF24", width=3), marker=dict(size=9),
+                             text=[_fmt(v) for v in obj_m], textposition="top center",
+                             textfont=dict(size=11, color="#FBBF24"), cliponaxis=False,
                              connectgaps=False,
                              hovertemplate="<b>%{x}</b><br>Objectif : %{y:,.0f} hl<extra></extra>"))
+    for i in np.where(alert)[0]:  # bandeau rouge sur les mois en alerte
+        fig.add_vrect(x0=i - 0.5, x1=i + 0.5, fillcolor="rgba(251, 113, 133, 0.14)", line_width=0, layer="below")
+    if alert.any():
+        fig.add_trace(go.Scatter(
+            x=[MOIS_LBL[i] for i in np.where(alert)[0]], y=[top * 1.14] * int(alert.sum()),
+            mode="markers", name="Alerte : Budget > Prévision",
+            marker=dict(symbol="triangle-down", size=14, color="#FB7185", line=dict(width=1, color="#FFFFFF")),
+            hovertemplate="<b>%{x}</b><br>Budget supérieur à la prévision<extra></extra>"))
     fig.update_layout(
         template="plotly_dark", barmode="group", height=470,
         paper_bgcolor="rgba(11, 43, 38, 0.55)", plot_bgcolor="rgba(5, 31, 32, 0.72)",
         title="Objectif commercial vs Prévision vs Budget 2027 (hl)",
-        yaxis=dict(title="Volume (hl)", tickformat=",.0f", gridcolor="rgba(142, 182, 155, 0.14)"),
+        yaxis=dict(title="Volume (hl)", tickformat=",.0f", gridcolor="rgba(142, 182, 155, 0.14)", range=[0, top * 1.25]),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         margin=dict(t=80, b=45, l=65, r=25),
     )
     st.plotly_chart(style_fn(fig), use_container_width=True)
+
+    if alert.any():
+        det_al = " ; ".join(
+            f"**{MOIS_LBL[i]}** ({prev_m[i] - bud_m[i]:+,.0f} hl, {(prev_m[i] / bud_m[i] - 1) * 100:+.1f}%)"
+            for i in np.where(alert)[0]
+        )
+        st.warning((f"⚠️ **Budget supérieur à la prévision sur {int(alert.sum())} mois** "
+                    f"(écart Prévision − Budget) : {det_al}. "
+                    f"Manque cumulé sur ces mois : {float((bud_m - prev_m)[alert].sum()):,.0f} hl.").replace(",", " "))
+    elif has_b:
+        st.success("✅ La prévision couvre le budget sur tous les mois.")
 
     # --- Tableau mensuel ---
     nb = np.where(entered, obj_m, np.nan)
@@ -7317,6 +7345,7 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
     df_m["Ecart Obj vs Budget %"] = _bo_pct(df_m["Objectif (hl)"], df_m["Budget (hl)"].fillna(0))
     df_m["Ecart Obj vs Prév (hl)"] = df_m["Objectif (hl)"] - df_m["Prévision (hl)"]
     df_m["Ecart Obj vs Prév %"] = _bo_pct(df_m["Objectif (hl)"], df_m["Prévision (hl)"])
+    df_m["Alerte"] = np.where(alert, "⚠️ Budget > Prév", "")
     tot_row = {"Mois": "TOTAL", "Budget (hl)": bud_y if has_b else np.nan,
                "Prévision (hl)": prev_y, "Objectif (hl)": obj_y if entered.any() else np.nan}
     # Les écarts du total ne portent que sur les mois avec objectif saisi
@@ -7327,6 +7356,7 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
     tot_row["Ecart Obj vs Budget %"] = float(_bo_pct(np.array([obj_y]), np.array([be]))[0]) if (has_b and entered.any()) else np.nan
     tot_row["Ecart Obj vs Prév (hl)"] = obj_y - pe if entered.any() else np.nan
     tot_row["Ecart Obj vs Prév %"] = float(_bo_pct(np.array([obj_y]), np.array([pe]))[0]) if entered.any() else np.nan
+    tot_row["Alerte"] = f"⚠️ {int(alert.sum())} mois" if alert.any() else ""
     df_m = pd.concat([df_m, pd.DataFrame([tot_row])], ignore_index=True)
     table_fn(df_m, max_rows=20)
     if entered.any() and not entered.all():
