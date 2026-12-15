@@ -7395,26 +7395,53 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn, ag_name_map=None, 
                        if len(_hors_tot) else np.zeros(12, float))
         b_tot = _res_tot["B"].sum(axis=0) + _hors_tot_m
 
-    c_ed, c_help = st.columns([1.85, 1.35])
+    st.markdown(
+        """<style>
+        .bo-obj-hdr {
+            text-align: center; font-size: 15px; font-weight: 700; color: #8EB69B;
+            padding: 8px 4px; border-bottom: 1px solid rgba(142, 182, 155, 0.35);
+            background: rgba(11, 43, 38, 0.65);
+        }
+        .bo-obj-cell {
+            text-align: center; font-size: 15px; font-weight: 600; color: #E6F4EE;
+            padding: 8px 4px; line-height: 2.0;
+        }
+        .bo-obj-wrap [data-testid="stNumberInput"] input {
+            text-align: center !important;
+            font-size: 15px !important;
+            font-weight: 600 !important;
+        }
+        </style>""",
+        unsafe_allow_html=True,
+    )
+    c_ed, c_help = st.columns([2.1, 1.1])
+    obj_inputs = []
     with c_ed:
-        ed_df = pd.DataFrame({
-            "Mois": MOIS_LBL,
-            "Prévision (hl)": [round(float(v), 1) for v in p_tot],
-            "Budget (hl)": [round(float(v), 1) for v in b_tot] if b_tot is not None else [np.nan] * 12,
-            "Objectif commercial (hl)": st.session_state["obj_vals"],
-        })
-        ed = st.data_editor(
-            ed_df,
-            hide_index=True, use_container_width=True,
-            disabled=["Mois", "Prévision (hl)", "Budget (hl)"], height=460,
-            column_config={
-                "Prévision (hl)": st.column_config.NumberColumn("Prévision (hl)", format="%.1f"),
-                "Budget (hl)": st.column_config.NumberColumn("Budget (hl)", format="%.1f"),
-                "Objectif commercial (hl)": st.column_config.NumberColumn(
-                    "Objectif commercial (hl)", min_value=0.0, step=100.0, format="%.1f"),
-            },
-            key=f"editor_obj_{st.session_state['obj_ver']}",
-        )
+        st.markdown('<div class="bo-obj-wrap">', unsafe_allow_html=True)
+        h_cols = st.columns([0.75, 1.15, 1.15, 1.55])
+        for hc, h_lbl in zip(h_cols, ["Mois", "Prévision (hl)", "Budget (hl)", "Objectif commercial (hl)"]):
+            hc.markdown(f'<div class="bo-obj-hdr">{h_lbl}</div>', unsafe_allow_html=True)
+        _ver = st.session_state["obj_ver"]
+        for i, m_lbl in enumerate(MOIS_LBL):
+            rc = st.columns([0.75, 1.15, 1.15, 1.55])
+            p_str = f"{float(p_tot[i]):,.1f}".replace(",", " ")
+            b_str = f"{float(b_tot[i]):,.1f}".replace(",", " ") if b_tot is not None else "—"
+            rc[0].markdown(f'<div class="bo-obj-cell">{m_lbl}</div>', unsafe_allow_html=True)
+            rc[1].markdown(f'<div class="bo-obj-cell">{p_str}</div>', unsafe_allow_html=True)
+            rc[2].markdown(f'<div class="bo-obj-cell">{b_str}</div>', unsafe_allow_html=True)
+            cur_v = st.session_state["obj_vals"][i]
+            val_in = rc[3].number_input(
+                f"Objectif {m_lbl}",
+                min_value=0.0,
+                step=100.0,
+                value=float(cur_v) if cur_v is not None else None,
+                format="%.1f",
+                placeholder="Saisir...",
+                label_visibility="collapsed",
+                key=f"bo_obj_in_{i}_{_ver}",
+            )
+            obj_inputs.append(val_in)
+        st.markdown("</div>", unsafe_allow_html=True)
     with c_help:
         st.caption(
             "Saisissez l'objectif national de chaque mois. Il est réparti sur chaque couple "
@@ -7433,7 +7460,7 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn, ag_name_map=None, 
             st.session_state["obj_vals"] = new_vals
             st.session_state["obj_ver"] += 1
             st.rerun()
-        obj = pd.to_numeric(ed["Objectif commercial (hl)"], errors="coerce").to_numpy(float)
+        obj = np.array([np.nan if v is None else float(v) for v in obj_inputs], dtype=float)
         st.metric("Objectif annuel saisi (national)", f"{np.nansum(obj):,.0f} hl".replace(",", " "))
 
     entered = ~np.isnan(obj)
