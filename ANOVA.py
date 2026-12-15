@@ -7196,7 +7196,36 @@ def _bo_pct(a, b):
     return np.where(b > 0, (a / np.where(b > 0, b, 1) - 1.0) * 100.0, np.nan)
 
 
-def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
+def _bo_filter_hors(hors_df, ag_name_map, active_filters=None):
+    if hors_df is None or hors_df.empty:
+        return pd.DataFrame()
+    h = hors_df.copy()
+    ag_map = ag_name_map or {}
+    h["nom agence"] = h["ag_code"].map(ag_map).fillna(h["ag_code"])
+    h["Article"] = h["Article_budget"].astype(str)
+    sb_h = h["Article"].apply(classify_segment_brand)
+    h["Segment"] = sb_h.apply(lambda x: x[0])
+    h["Marque"] = sb_h.apply(lambda x: x[1])
+    h["Format"] = h["Article"].apply(classify_format)
+    flt = active_filters or {}
+    if flt.get("sel_act"):
+        return h.iloc[0:0].copy()
+    if flt.get("sel_ag"):
+        sel_ag_vals = set(flt["sel_ag"])
+        sel_ag_codes = {_bo_ag_code(v) for v in sel_ag_vals}
+        h = h[h["nom agence"].isin(sel_ag_vals) | h["ag_code"].isin(sel_ag_codes)]
+    if flt.get("sel_seg"):
+        h = h[h["Segment"].isin(flt["sel_seg"])]
+    if flt.get("sel_marque"):
+        h = h[h["Marque"].isin(flt["sel_marque"])]
+    if flt.get("sel_sku"):
+        h = h[h["Article"].isin(flt["sel_sku"])]
+    if flt.get("sel_fmt"):
+        h = h[h["Format"].isin(flt["sel_fmt"])]
+    return h.reset_index(drop=True)
+
+
+def bo_render_budget_tab(df_all, df_view, table_fn, style_fn, ag_name_map=None, active_filters=None):
     st.subheader("Budget & Objectif commercial 2027")
     if df_all.empty:
         st.info("Aucune donnée de prévision disponible.")
@@ -7224,8 +7253,12 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
     p_tot = df_all[[f"{prefix}{m}" for m in MOIS_LBL]].sum().to_numpy(float)
     b_tot = None
     if budget is not None:
-        b_tot = bo_compute_budget_view(df_all, np.ones(len(df_all), bool), budget,
-                                    [np.nan] * 12, prefix)["B"].sum(axis=0)
+        _res_tot = bo_compute_budget_view(df_all, np.ones(len(df_all), bool), budget,
+                                          [np.nan] * 12, prefix)
+        _hors_tot = _res_tot["hors"]
+        _hors_tot_m = (_hors_tot[[f"B_{m}" for m in MOIS_LBL]].to_numpy(float).sum(axis=0)
+                       if len(_hors_tot) else np.zeros(12, float))
+        b_tot = _res_tot["B"].sum(axis=0) + _hors_tot_m
 
     c_ed, c_help = st.columns([1.2, 2.0])
     with c_ed:
@@ -7263,8 +7296,12 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
         st.warning("Certains mois ont un objectif mais aucune prévision à répartir : objectif non réparti.")
 
     m_ = res["mask"]
+    m_cols_b = [f"B_{m}" for m in MOIS_LBL]
+    hors_all = res["hors"]
+    hors_filt = _bo_filter_hors(hors_all, ag_name_map, active_filters)
+    hors_mat = hors_filt[m_cols_b].to_numpy(float) if len(hors_filt) else np.zeros((0, 12), float)
     prev_m = res["P"][m_].sum(axis=0)
-    bud_m = res["B"][m_].sum(axis=0)
+    bud_m = res["B"][m_].sum(axis=0) + hors_mat.sum(axis=0)
     obj_m = np.where(entered, res["A"][m_].sum(axis=0), np.nan)
     has_b = budget is not None
 
@@ -7368,29 +7405,35 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
     if entered.any() and not entered.all():
         st.caption("Les écarts du TOTAL « Objectif » ne portent que sur les mois où un objectif est saisi.")
 
-    # --- Détail SKU × Agence ---
+    # --- Détail SKU × Agence (inclut les SKU du budget absents de la prévision) ---
     det = df_all.loc[m_, ["nom agence", "Article", "Segment", "Marque", "Format"]].copy()
     det["Budget_2027_hl"] = res["B"][m_].sum(axis=1)
     det["Prevision_2027_hl"] = res["P"][m_].sum(axis=1)
     det["Objectif_2027_hl"] = res["A"][m_].sum(axis=1)
+    if len(hors_filt):
+        det_hors = hors_filt[["nom agence", "Article", "Segment", "Marque", "Format"]].copy()
+        det_hors["Budget_2027_hl"] = hors_mat.sum(axis=1)
+        det_hors["Prevision_2027_hl"] = 0.0
+        det_hors["Objectif_2027_hl"] = 0.0
+        det = pd.concat([det, det_hors], ignore_index=True)
     det["Ecart_Prev_vs_Budget_%"] = _bo_pct(det["Prevision_2027_hl"], det["Budget_2027_hl"])
     det["Ecart_Obj_vs_Prev_%"] = _bo_pct(det["Objectif_2027_hl"], det["Prevision_2027_hl"])
-    det = det.sort_values("Objectif_2027_hl", ascending=False)
+    det = det.sort_values(["Objectif_2027_hl", "Budget_2027_hl"], ascending=[False, False])
     st.markdown("#### Détail par couple SKU × Agence")
     table_fn(det, max_rows=300)
 
     # --- Rapprochement du budget ---
-    hors = res["hors"]
     if has_b:
-        tot_file = float(budget[[f"B_{m}" for m in MOIS_LBL]].to_numpy().sum())
-        tot_hors = float(hors[[f"B_{m}" for m in MOIS_LBL]].to_numpy().sum()) if len(hors) else 0.0
-        with st.expander(f"Rapprochement du budget : {tot_hors:,.0f} hl sur {tot_file:,.0f} hl "
-                         "hors périmètre de la prévision".replace(",", " ")):
-            st.caption("Ces lignes (SKU × agence absents de la prévision filtrée sur le portefeuille actif) "
-                       "ne sont pas comparées. Les filtres Agence / SKU agissent uniquement sur les lignes rapprochées.")
-            if len(hors):
-                hors = hors.assign(Budget_total_hl=hors[[f"B_{m}" for m in MOIS_LBL]].sum(axis=1))
-                table_fn(hors[["ag_code", "Article_budget", "Budget_total_hl"]]
+        tot_file = float(budget[m_cols_b].to_numpy().sum())
+        tot_hors = float(hors_all[m_cols_b].to_numpy().sum()) if len(hors_all) else 0.0
+        with st.expander((f"Rapprochement du budget : {tot_hors:,.0f} hl sur {tot_file:,.0f} hl "
+                          "hors périmètre de la prévision (inclus dans le graphe et les tableaux)").replace(",", " ")):
+            st.caption("Ces lignes (SKU × agence présents dans le fichier Budget mais absents de la prévision) "
+                       "sont désormais intégrées au total Budget dans le graphique, le tableau mensuel, "
+                       "le détail SKU × Agence (prévision = 0 hl) et l'export Excel.")
+            if len(hors_all):
+                _hors_disp = hors_all.assign(Budget_total_hl=hors_all[m_cols_b].sum(axis=1))
+                table_fn(_hors_disp[["ag_code", "Article_budget", "Budget_total_hl"]]
                          .sort_values("Budget_total_hl", ascending=False), max_rows=100)
 
     # --- Export ---
@@ -7399,6 +7442,13 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
     for lbl, arr in (("Budget", res["B"]), ("Prevision", res["P"]), ("Objectif", res["A"])):
         for i, mo in enumerate(MOIS_LBL):
             det_m[f"{lbl}_{mo}"] = arr[m_][:, i]
+    if len(hors_filt):
+        det_m_hors = hors_filt[["nom agence", "Article"]].copy()
+        for i, mo in enumerate(MOIS_LBL):
+            det_m_hors[f"Budget_{mo}"] = hors_mat[:, i]
+            det_m_hors[f"Prevision_{mo}"] = 0.0
+            det_m_hors[f"Objectif_{mo}"] = 0.0
+        det_m = pd.concat([det_m, det_m_hors], ignore_index=True)
     with pd.ExcelWriter(buf, engine="openpyxl") as w:
         df_m.to_excel(w, sheet_name="Synthese_mensuelle", index=False)
         det.to_excel(w, sheet_name="Detail_annuel", index=False)
@@ -7423,7 +7473,26 @@ with tab_budget:
     _bo_sb = _bo_all["Article"].apply(classify_segment_brand)
     _bo_all["Segment"] = _bo_sb.apply(lambda x: x[0])
     _bo_all["Marque"] = _bo_sb.apply(lambda x: x[1])
-    bo_render_budget_tab(_bo_all, df_view, render_sop_table, style_plotly_readable)
+    _bo_ag_map = (
+        df_res[["ag_code", "nom agence"]]
+        .drop_duplicates()
+        .assign(ag_code=lambda d: d["ag_code"].map(_bo_ag_code))
+        .drop_duplicates("ag_code")
+        .set_index("ag_code")["nom agence"]
+        .to_dict()
+    )
+    _bo_filters = {
+        "sel_ag": sel_ag,
+        "sel_seg": sel_seg,
+        "sel_marque": sel_marque,
+        "sel_sku": sel_sku,
+        "sel_fmt": sel_fmt,
+        "sel_act": sel_act,
+    }
+    bo_render_budget_tab(
+        _bo_all, df_view, render_sop_table, style_plotly_readable,
+        ag_name_map=_bo_ag_map, active_filters=_bo_filters,
+    )
 
 # Widget flottant de discussion instantanée en bas à droite : Chargé S&OP 😎
 try:
