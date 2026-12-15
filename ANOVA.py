@@ -3871,6 +3871,39 @@ BRAND_BG_FILES = {
     "XXL": "Logo XXL.png",
 }
 
+@st.cache_data(show_spinner=False)
+def _load_rounded_logo_b64(path_str: str, mtime: float) -> str:
+    bg_path = Path(path_str)
+    raw = bg_path.read_bytes()
+    try:
+        from PIL import Image, ImageChops, ImageDraw
+        with Image.open(io.BytesIO(raw)) as im:
+            im = im.convert("RGBA")
+            w, h = im.size
+            if w > 0 and h > 0:
+                bbox = im.getbbox()
+                x0, y0, x1, y1 = bbox if bbox else (0, 0, w, h)
+                bw, bh = max(1, x1 - x0), max(1, y1 - y0)
+                radius = max(12, int(min(bw, bh) * 0.16))
+                scale = 4
+                mask_full = Image.new("L", (w * scale, h * scale), 0)
+                draw = ImageDraw.Draw(mask_full)
+                draw.rounded_rectangle(
+                    [x0 * scale, y0 * scale, x1 * scale - 1, y1 * scale - 1],
+                    radius=radius * scale,
+                    fill=255,
+                )
+                mask = mask_full.resize((w, h), Image.Resampling.LANCZOS)
+                alpha = ImageChops.darker(im.getchannel("A"), mask)
+                im.putalpha(alpha)
+                buf = io.BytesIO()
+                im.save(buf, format="PNG")
+                return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception:
+        pass
+    return base64.b64encode(raw).decode("ascii")
+
+
 def _render_dynamic_bg(selected_segments: list | None = None, selected_brands: list | None = None):
     bg_filename = "STAR.png"
     if selected_brands:
@@ -3884,7 +3917,7 @@ def _render_dynamic_bg(selected_segments: list | None = None, selected_brands: l
     if not bg_path.exists():
         bg_path = Path(__file__).resolve().parent / "STAR.png"
     if bg_path.exists():
-        bg_b64 = base64.b64encode(bg_path.read_bytes()).decode("ascii")
+        bg_b64 = _load_rounded_logo_b64(str(bg_path), bg_path.stat().st_mtime)
         st.markdown(
             f"""
             <style>
@@ -3917,6 +3950,8 @@ def _render_dynamic_bg(selected_segments: list | None = None, selected_brands: l
                     background-repeat: no-repeat;
                     background-position: right center;
                     background-size: contain;
+                    border-radius: 18px;
+                    overflow: hidden;
                     pointer-events: none;
                     z-index: 0;
                     filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.45));
