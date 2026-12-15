@@ -3406,10 +3406,10 @@ def build_sop_pptx_report(
     )
 
     # --------------------------------------------------------------------------
-    # SLIDE 12 : MIX SEGMENT & MARQUE (PRÉVISION 2027)
+    # SLIDE 12 : MIX SEGMENT (PRÉVISION 2027)
     # --------------------------------------------------------------------------
     s_mix = prs.slides.add_slide(blank_layout)
-    _add_header(s_mix, "MIX Segment & Marque — Prévision 2027", "Part de chaque segment dans le volume global et poids des marques principales", 12)
+    _add_header(s_mix, "MIX Segment — Répartition du Volume Global 2027", "Part de chaque segment dans la prévision nette 2027 et évolution vs Réalisé 2026", 12)
 
     df_ppt_mix = df_view.copy()
     if "Segment" not in df_ppt_mix.columns or "Marque" not in df_ppt_mix.columns:
@@ -3439,12 +3439,12 @@ def build_sop_pptx_report(
     df_ppt_brand["Part_Glob_%"] = np.where(_tot_mix_27 > 0, df_ppt_brand["Prev_2027_Contrainte_hl"] / _tot_mix_27 * 100.0, 0.0)
 
     if not df_ppt_seg.empty:
-        fig_mix_ppt, ax_mix_ppt = plt.subplots(figsize=(5.6, 3.8), dpi=180)
+        fig_mix_ppt, ax_mix_ppt = plt.subplots(figsize=(5.7, 4.4), dpi=180)
         fig_mix_ppt.patch.set_facecolor("#FFFFFF")
         ax_mix_ppt.set_facecolor("#FFFFFF")
         _seg_plot = df_ppt_seg.sort_values("Part_27_%", ascending=True)
         _cols_seg_ppt = ["#00B050" if i == len(_seg_plot) - 1 else "#CE2424" for i in range(len(_seg_plot))]
-        bars_mix = ax_mix_ppt.barh(_seg_plot["Segment"], _seg_plot["Part_27_%"], color=_cols_seg_ppt, height=0.58)
+        bars_mix = ax_mix_ppt.barh(_seg_plot["Segment"], _seg_plot["Part_27_%"], color=_cols_seg_ppt, height=0.56)
         for _b_m, _p_m, _v_m in zip(bars_mix, _seg_plot["Part_27_%"], _seg_plot["Prev_2027_Contrainte_hl"]):
             ax_mix_ppt.text(
                 _b_m.get_width() + 0.8,
@@ -3455,7 +3455,7 @@ def build_sop_pptx_report(
                 fontweight="bold",
                 color="#262626",
             )
-        ax_mix_ppt.set_xlim(0, max(float(_seg_plot["Part_27_%"].max()) * 1.42, 15.0))
+        ax_mix_ppt.set_xlim(0, max(float(_seg_plot["Part_27_%"].max()) * 1.45, 15.0))
         ax_mix_ppt.set_title("Part des Segments (% du volume 2027)", fontsize=10.5, fontweight="bold", color="#262626", pad=10)
         ax_mix_ppt.spines["top"].set_visible(False)
         ax_mix_ppt.spines["right"].set_visible(False)
@@ -3478,13 +3478,62 @@ def build_sop_pptx_report(
         for _, r in df_ppt_seg.head(8).iterrows()
     ]
     _style_table(
-        s_mix, 6.25, 1.35, 6.6, 2.25,
+        s_mix, 6.25, 1.35, 6.6, 2.85,
         ["Segment", "Réal 2026", "Prév 2027", "Part 2027", "Δ Part"],
         _seg_tbl_rows,
-        [Inches(1.4), Inches(1.3), Inches(1.3), Inches(1.3), Inches(1.3)],
-        font_size=8.5,
+        [1.45, 1.30, 1.30, 1.25, 1.30],
+        font_size=9.0,
         right_align_cols={1, 2, 3, 4},
     )
+
+    if not df_ppt_seg.empty:
+        _top_s = df_ppt_seg.iloc[0]
+        _top2_pct = float(df_ppt_seg.head(2)["Part_27_%"].sum())
+        _add_callout_box(
+            s_mix, 6.25, 4.45, 6.6, 2.35,
+            "Lecture Mix Segments 2027",
+            [
+                f"Segment leader : {_top_s['Segment']} ({_top_s['Part_27_%']:.2f}% soit {_fmt_n(_top_s['Prev_2027_Contrainte_hl'])} hl).",
+                f"Les 2 premiers segments concentrent {_top2_pct:.1f}% du volume total 2027.",
+                f"Volume global projeté : {_fmt_n(_tot_mix_27)} hl sur {len(df_ppt_seg)} segments actifs.",
+            ],
+            C_TEAL,
+        )
+
+    # --------------------------------------------------------------------------
+    # SLIDE 13 : MIX MARQUES — POIDS INTRA-SEGMENT & VOLUME GLOBAL
+    # --------------------------------------------------------------------------
+    s_mix_b = prs.slides.add_slide(blank_layout)
+    _add_header(s_mix_b, "MIX Marques — Poids Global & Intra-Segment (2027)", "Classement des marques par volume 2027, poids dans leur segment et part globale", 13)
+
+    _top_b_plot = df_ppt_brand.head(12).sort_values("Part_Glob_%", ascending=True)
+    if not _top_b_plot.empty:
+        fig_mb_ppt, ax_mb_ppt = plt.subplots(figsize=(5.7, 5.1), dpi=180)
+        fig_mb_ppt.patch.set_facecolor("#FFFFFF")
+        ax_mb_ppt.set_facecolor("#FFFFFF")
+        _cols_mb = ["#00B050" if i == len(_top_b_plot) - 1 else "#262626" for i in range(len(_top_b_plot))]
+        bars_mb = ax_mb_ppt.barh(_top_b_plot["Marque"], _top_b_plot["Part_Glob_%"], color=_cols_mb, height=0.62)
+        for _b_mb, _p_mb, _v_mb in zip(bars_mb, _top_b_plot["Part_Glob_%"], _top_b_plot["Prev_2027_Contrainte_hl"]):
+            ax_mb_ppt.text(
+                _b_mb.get_width() + 0.5,
+                _b_mb.get_y() + _b_mb.get_height() / 2.0,
+                f"{_p_mb:.2f}% ({_fmt_n(_v_mb)} hl)",
+                va="center",
+                fontsize=7.8,
+                fontweight="bold",
+                color="#262626",
+            )
+        ax_mb_ppt.set_xlim(0, max(float(_top_b_plot["Part_Glob_%"].max()) * 1.45, 10.0))
+        ax_mb_ppt.set_title("Top 12 Marques — Part du Volume Global 2027 (%)", fontsize=10, fontweight="bold", color="#262626", pad=8)
+        ax_mb_ppt.spines["top"].set_visible(False)
+        ax_mb_ppt.spines["right"].set_visible(False)
+        ax_mb_ppt.grid(axis="x", linestyle="--", alpha=0.3)
+        fig_mb_ppt.tight_layout()
+        buf_mb_ppt = io.BytesIO()
+        fig_mb_ppt.savefig(buf_mb_ppt, format="png", dpi=180)
+        plt.close(fig_mb_ppt)
+        buf_mb_ppt.seek(0)
+        s_mix_b.shapes.add_picture(buf_mb_ppt, Inches(0.45), Inches(1.30), width=Inches(5.65))
 
     _brand_tbl_rows = [
         [
@@ -3494,22 +3543,22 @@ def build_sop_pptx_report(
             f"{r['Poids_Seg_%']:.1f}%",
             f"{r['Part_Glob_%']:.2f}%",
         ]
-        for _, r in df_ppt_brand.head(10).iterrows()
+        for _, r in df_ppt_brand.head(14).iterrows()
     ]
     _style_table(
-        s_mix, 6.25, 3.75, 6.6, 3.35,
-        ["Top Marques", "Segment", "Prév 2027 (hl)", "Poids Seg.", "Part Glob."],
+        s_mix_b, 6.25, 1.30, 6.6, 5.50,
+        ["Marque", "Segment", "Prév 2027 (hl)", "Poids Seg.", "Part Glob."],
         _brand_tbl_rows,
-        [Inches(1.6), Inches(1.2), Inches(1.4), Inches(1.2), Inches(1.2)],
-        font_size=8.0,
+        [1.55, 1.15, 1.45, 1.20, 1.25],
+        font_size=8.5,
         right_align_cols={2, 3, 4},
     )
 
     # --------------------------------------------------------------------------
-    # SLIDE 13 : BESOIN PLANIFIÉ (HEIJUNKA) — KPIs & TRAJECTOIRE TOUS SEGMENTS
+    # SLIDE 14 : BESOIN PLANIFIÉ (HEIJUNKA) — KPIs & TRAJECTOIRE TOUS SEGMENTS
     # --------------------------------------------------------------------------
     s_hj = prs.slides.add_slide(blank_layout)
-    _add_header(s_hj, "Besoin Planifié (Heijunka) — KPIs & Trajectoire Globale", "Synthèse tous segments : Demande, Stock, Besoin Net, Production Variable & Couverture", 13)
+    _add_header(s_hj, "Besoin Planifié (Heijunka) — KPIs & Trajectoire Globale", "Synthèse tous segments : Demande, Stock, Besoin Net, Production Variable & Couverture", 14)
 
     _hj_syn = heijunka_data.get("synthese") if isinstance(heijunka_data, dict) else None
     _hj_det = heijunka_data.get("detail") if isinstance(heijunka_data, dict) else None
@@ -3521,19 +3570,18 @@ def build_sop_pptx_report(
         _nb_crit_hj = int(_hj_syn["Nb_Semaines_Critiques"].sum())
         _nb_dluo_hj = int(_hj_syn["Nb_Semaines_Risque_DLUO"].sum())
 
-        # KPIs complémentaires pertinents
         _couv_init_j = (_tot_stk_hj / (_tot_dem_hj / 365.0)) if _tot_dem_hj > 0 else 0.0
         _nb_sku_tot_hj = len(_hj_syn)
         _nb_sku_crit_hj = int((_hj_syn["Nb_Semaines_Critiques"] > 0).sum())
         _pct_sku_crit = (_nb_sku_crit_hj / _nb_sku_tot_hj * 100.0) if _nb_sku_tot_hj > 0 else 0.0
 
-        # Ligne des 6 KPIs exacts demandés
-        _add_kpi_card(s_hj, 0.45, 1.25, 1.98, 0.98, "Demande Totale 2027", f"{_fmt_n(_tot_dem_hj)} hl", "Tous segments", C_DARK2)
-        _add_kpi_card(s_hj, 2.53, 1.25, 1.98, 0.98, "Stock Total Init.", f"{_fmt_n(_tot_stk_hj)} hl", f"Couv. {_couv_init_j:.1f} j", C_TEAL)
-        _add_kpi_card(s_hj, 4.61, 1.25, 1.98, 0.98, "Besoin Net Prod.", f"{_fmt_n(_tot_bes_hj)} hl", "À produire 2027", C_POS)
-        _add_kpi_card(s_hj, 6.69, 1.25, 1.98, 0.98, "Prod. Planifiée", f"{_fmt_n(_tot_prod_hj)} hl", f"Fenêtre {heijunka_data.get('fenetre', 4)} sem.", C_TEAL)
-        _add_kpi_card(s_hj, 8.77, 1.25, 1.98, 0.98, "Semaines Critiques", f"{_nb_crit_hj}", "Couverture faible" if _nb_crit_hj > 0 else "OK", C_NEG if _nb_crit_hj > 0 else C_POS)
-        _add_kpi_card(s_hj, 10.85, 1.25, 2.03, 0.98, "Alertes DLUO", f"{_nb_dluo_hj}", "Risque DLUO" if _nb_dluo_hj > 0 else "OK", C_WARN if _nb_dluo_hj > 0 else C_POS)
+        # Ligne des 6 KPIs exacts (avec unité dans le titre pour éviter tout retour à la ligne)
+        _add_kpi_card(s_hj, 0.45, 1.22, 1.98, 1.05, "Demande 2027 (hl)", f"{_fmt_n(_tot_dem_hj)}", "Tous segments", C_DARK2)
+        _add_kpi_card(s_hj, 2.53, 1.22, 1.98, 1.05, "Stock Init. (hl)", f"{_fmt_n(_tot_stk_hj)}", f"Couv. {_couv_init_j:.1f} j", C_TEAL)
+        _add_kpi_card(s_hj, 4.61, 1.22, 1.98, 1.05, "Besoin Net (hl)", f"{_fmt_n(_tot_bes_hj)}", "À produire 2027", C_POS)
+        _add_kpi_card(s_hj, 6.69, 1.22, 1.98, 1.05, "Prod. Planifiée (hl)", f"{_fmt_n(_tot_prod_hj)}", f"Fenêtre {heijunka_data.get('fenetre', 4)} sem.", C_TEAL)
+        _add_kpi_card(s_hj, 8.77, 1.22, 1.98, 1.05, "Semaines Critiques", f"{_nb_crit_hj}", "Couverture faible" if _nb_crit_hj > 0 else "OK", C_NEG if _nb_crit_hj > 0 else C_POS)
+        _add_kpi_card(s_hj, 10.85, 1.22, 2.03, 1.05, "Alertes DLUO", f"{_nb_dluo_hj}", "Risque DLUO" if _nb_dluo_hj > 0 else "OK", C_WARN if _nb_dluo_hj > 0 else C_POS)
 
         if _hj_det is not None and not _hj_det.empty:
             _sem_ord_p = _hj_det["Semaine"].drop_duplicates().tolist()
@@ -3541,7 +3589,6 @@ def build_sop_pptx_report(
             _hj_agg["Semaine"] = pd.Categorical(_hj_agg["Semaine"], categories=_sem_ord_p, ordered=True)
             _hj_agg = _hj_agg.sort_values("Semaine")
 
-            # KPIs complémentaires de lissage & criticité
             _prod_mean_w = float(_hj_agg["Prod_Heijunka_hl"].mean()) if not _hj_agg.empty else 0.0
             _prod_peak_w = float(_hj_agg["Prod_Heijunka_hl"].max()) if not _hj_agg.empty else 0.0
             _ratio_pic = (_prod_peak_w / _prod_mean_w) if _prod_mean_w > 0 else 1.0
@@ -3577,10 +3624,10 @@ def build_sop_pptx_report(
             fig_hj_ppt.savefig(buf_hj_ppt, format="png", dpi=180)
             plt.close(fig_hj_ppt)
             buf_hj_ppt.seek(0)
-            s_hj.shapes.add_picture(buf_hj_ppt, Inches(0.45), Inches(2.38), width=Inches(8.55))
+            s_hj.shapes.add_picture(buf_hj_ppt, Inches(0.45), Inches(2.42), width=Inches(8.55))
 
             _add_callout_box(
-                s_hj, 9.15, 2.38, 3.73, 4.45,
+                s_hj, 9.15, 2.42, 3.73, 4.45,
                 "KPIs S&OP Complémentaires",
                 [
                     f"Couverture initiale : {_couv_init_j:.1f} jours de vente globale.",
@@ -3593,10 +3640,10 @@ def build_sop_pptx_report(
             )
 
         # ----------------------------------------------------------------------
-        # SLIDE 14 : PARETO CRITICITÉ PAR SKU (EN % ET EN VOLUME)
+        # SLIDE 15 : PARETO CRITICITÉ PAR SKU (EN % ET EN VOLUME)
         # ----------------------------------------------------------------------
         s_par = prs.slides.add_slide(blank_layout)
-        _add_header(s_par, "Besoin Planifié — Pareto Criticité par SKU (% & Volume)", "Identification des SKU concentrant 80 % du volume exposé en semaines critiques", 14)
+        _add_header(s_par, "Besoin Planifié — Pareto Criticité par SKU (% & Volume)", "Identification des SKU concentrant 80 % du volume exposé en semaines critiques", 15)
 
         if _hj_det is not None and not _hj_det.empty:
             _df_crit_only = _hj_det[_hj_det["Statut_Couverture"].astype(str).str.contains("CRITIQUE", na=False)].copy()
@@ -3623,11 +3670,11 @@ def build_sop_pptx_report(
             _par_sku["Cumul_%"] = _par_sku["Part_%"].cumsum()
 
             _par_top12 = _par_sku.head(12).copy()
-            fig_par, ax_par1 = plt.subplots(figsize=(6.35, 4.85), dpi=180)
+            fig_par, ax_par1 = plt.subplots(figsize=(6.15, 4.95), dpi=180)
             fig_par.patch.set_facecolor("#FFFFFF")
             ax_par1.set_facecolor("#FFFFFF")
             _x_p = np.arange(len(_par_top12))
-            _short_names = [str(a)[:20] for a in _par_top12["Article"]]
+            _short_names = [str(a)[:18] for a in _par_top12["Article"]]
             ax_par1.bar(_x_p, _par_top12["Vol_Crit_hl"], color="#CE2424", alpha=0.85, label="Volume critique exposé (hl)")
             ax_par1.set_xticks(_x_p)
             ax_par1.set_xticklabels(_short_names, rotation=40, ha="right", fontsize=7.5)
@@ -3653,7 +3700,7 @@ def build_sop_pptx_report(
             fig_par.savefig(buf_par, format="png", dpi=180)
             plt.close(fig_par)
             buf_par.seek(0)
-            s_par.shapes.add_picture(buf_par, Inches(0.45), Inches(1.35), width=Inches(6.25))
+            s_par.shapes.add_picture(buf_par, Inches(0.45), Inches(1.32), width=Inches(6.05))
 
             _par_rows = [
                 [
@@ -3667,11 +3714,11 @@ def build_sop_pptx_report(
                 for _, r in _par_sku.head(14).iterrows()
             ]
             _style_table(
-                s_par, 6.85, 1.35, 6.0, 5.45,
+                s_par, 6.65, 1.32, 6.20, 5.50,
                 ["SKU Critique", "DLUO", "Sem.", "Vol. Crit. (hl)", "Part %", "Cumul %"],
                 _par_rows,
-                [Inches(2.15), Inches(0.55), Inches(0.55), Inches(1.15), Inches(0.8), Inches(0.8)],
-                font_size=7.8,
+                [2.30, 0.58, 0.57, 1.15, 0.80, 0.80],
+                font_size=8.0,
                 right_align_cols={1, 2, 3, 4, 5},
             )
     else:
@@ -3684,13 +3731,13 @@ def build_sop_pptx_report(
             C_WARN,
         )
         s_par = prs.slides.add_slide(blank_layout)
-        _add_header(s_par, "Besoin Planifié — Pareto Criticité par SKU (% & Volume)", "Aucune donnée critique disponible sur la sélection", 14)
+        _add_header(s_par, "Besoin Planifié — Pareto Criticité par SKU (% & Volume)", "Aucune donnée critique disponible sur la sélection", 15)
 
     # --------------------------------------------------------------------------
-    # SLIDE 15 : DÉCISIONS & PLAN D'ACTION S&OP
+    # SLIDE 16 : DÉCISIONS & PLAN D'ACTION S&OP
     # --------------------------------------------------------------------------
     s9 = prs.slides.add_slide(blank_layout)
-    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 15)
+    _add_header(s9, "Décisions Attendues & Plan d'Action S&OP 2027", "Feuille de route opérationnelle issue des analyses Ruptures, Momentum, Agences & Contraintes", 16)
 
     _add_callout_box(
         s9, 0.5, 1.4, 6.0, 2.6,
