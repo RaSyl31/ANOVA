@@ -1149,6 +1149,71 @@ def apply_calendar_holiday_shift_2027(
     return c
 
 
+def render_holidays_comparison_card(holidays_2027_iso: tuple[str, ...]) -> None:
+    """Affiche un comparatif lisible des fêtes 2027 vs 2026 (date, semaine S, libellé, glissement)."""
+    import html as _html
+    cmp_df = get_calendar_holidays_comparison(2026, 2027)
+    known_2027 = set(cmp_df["Date_2027"].tolist())
+
+    rows_html = []
+    for _, r in cmp_df.iterrows():
+        d27 = datetime.date.fromisoformat(r["Date_2027"])
+        d26 = datetime.date.fromisoformat(r["Date_2026"])
+        s27 = r["Semaine_2027"].split("-")[0]
+        s26 = r["Semaine_2026"].split("-")[0]
+        fete = _html.escape(str(r["Fete"]))
+        c27 = f"{d27.strftime('%d/%m')} · <b>{s27}</b>"
+        c26 = f"{d26.strftime('%d/%m')} · {s26}"
+        if r["Glissement_Mois"]:
+            badge = (
+                f"<span style='background:rgba(251,191,36,0.18);color:#FBBF24;"
+                f"padding:1px 5px;border-radius:4px;font-weight:600;white-space:nowrap;'>"
+                f"{r['Mois_2026_Lbl']}→{r['Mois_2027_Lbl']}</span>"
+            )
+        elif s27 != s26:
+            badge = f"<span style='color:#8EB69B;white-space:nowrap;'>{s26}→{s27}</span>"
+        else:
+            badge = "<span style='color:#6EE7B7;'>=</span>"
+        rows_html.append(
+            f"<tr style='border-bottom:1px solid rgba(142,182,155,0.12);'>"
+            f"<td style='padding:4px 4px;color:#E6F4EE;'>{fete}</td>"
+            f"<td style='padding:4px 4px;color:#6EE7B7;white-space:nowrap;'>{c27}</td>"
+            f"<td style='padding:4px 4px;color:#B6D3C4;white-space:nowrap;'>{c26}</td>"
+            f"<td style='padding:4px 3px;text-align:right;'>{badge}</td>"
+            f"</tr>"
+        )
+
+    for iso_s in sorted(set(holidays_2027_iso) - known_2027):
+        try:
+            dt_c = datetime.date.fromisoformat(iso_s)
+            _, iw_c, _ = dt_c.isocalendar()
+            rows_html.append(
+                f"<tr style='border-bottom:1px solid rgba(142,182,155,0.12);'>"
+                f"<td style='padding:4px 4px;color:#E6F4EE;'>Jour férié perso</td>"
+                f"<td style='padding:4px 4px;color:#6EE7B7;white-space:nowrap;'>{dt_c.strftime('%d/%m')} · <b>S{iw_c:02d}</b></td>"
+                f"<td style='padding:4px 4px;color:#8EB69B;'>—</td>"
+                f"<td style='padding:4px 3px;text-align:right;color:#8EB69B;'>Perso</td>"
+                f"</tr>"
+            )
+        except Exception:
+            pass
+
+    html_tbl = (
+        "<div style='background:rgba(5,31,32,0.75);border:1px solid rgba(142,182,155,0.22);"
+        "border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:11.5px;line-height:1.25;'>"
+        "<table style='width:100%;border-collapse:collapse;'>"
+        "<thead><tr style='border-bottom:1px solid rgba(142,182,155,0.3);color:#8EB69B;font-size:10.5px;text-align:left;'>"
+        "<th style='padding:3px 4px;'>Fête</th>"
+        "<th style='padding:3px 4px;'>2027 (S)</th>"
+        "<th style='padding:3px 4px;'>2026 (S)</th>"
+        "<th style='padding:3px 3px;text-align:right;'>Écart</th>"
+        "</tr></thead>"
+        f"<tbody>{''.join(rows_html)}</tbody>"
+        "</table></div>"
+    )
+    st.markdown(html_tbl, unsafe_allow_html=True)
+
+
 def build_2027_worked_days_weights(
     holidays_iso: tuple[str, ...],
     dow_weights: dict[int, float] | None = None,
@@ -4513,13 +4578,15 @@ with st.sidebar:
         sop_purge_inactive = st.checkbox("Purger les couples INACTIF à 0 hl", value=True)
 
     st.header("3. Calendrier 2027 (Lun → Sam)")
-    holidays_raw = st.text_area(
-        "Jours fériés 2027 (AAAA-MM-JJ)",
-        value="\n".join(get_default_holidays_2027()),
-        height=140,
-        help="Jours travaillés = Lundi à Samedi hors jours fériés listés ici.",
-    )
+    with st.expander("✏️ Modifier les jours fériés 2027 (AAAA-MM-JJ)", expanded=False):
+        holidays_raw = st.text_area(
+            "Jours fériés 2027 (AAAA-MM-JJ)",
+            value="\n".join(get_default_holidays_2027()),
+            height=140,
+            help="Jours travaillés = Lundi à Samedi hors jours fériés listés ici.",
+        )
     holidays_2027_iso = parse_holidays_text(holidays_raw)
+    render_holidays_comparison_card(holidays_2027_iso)
 
 if not (up_hist and up_2026 and up_rup and up_dec_pv):
     st.info(
