@@ -6376,21 +6376,13 @@ with tab_mix:
             b64_str, _ = _load_rounded_logo_b64(str(fpath), fpath.stat().st_mtime)
             return b64_str
 
-        col_mix_opt1, col_mix_opt2 = st.columns([1.4, 2.0])
+        col_mix_opt1, _ = st.columns([1.4, 2.6])
         with col_mix_opt1:
             seg_focus_mix = st.selectbox(
                 "Filtrer par Segment",
                 ["Tous les segments"] + seg_list_ordered,
                 key="mix_focus_segment_tbl",
             )
-        with col_mix_opt2:
-            scale_mix_mode = st.radio(
-                "Échelle du graphique",
-                ["Échelle logarithmique (petites marques visibles)", "Échelle linéaire (%)"],
-                horizontal=True,
-                key="mix_brand_scale_mode",
-            )
-        is_log_scale = scale_mix_mode.startswith("Échelle logarithmique")
 
         is_all_segments = seg_focus_mix == "Tous les segments"
         metric_col_mix = "Part_Global_2027_%" if is_all_segments else "Poids_Segment_2027_%"
@@ -6461,31 +6453,17 @@ with tab_mix:
                     )
                 )
 
-        min_pos_pct = float(df_plot_brand[metric_col_mix].min()) if not df_plot_brand.empty else 0.1
         max_pos_pct = float(df_plot_brand[metric_col_mix].max()) if not df_plot_brand.empty else 100.0
-        log_min = np.floor(np.log10(max(min_pos_pct * 0.7, 0.01)) * 10) / 10
-        log_max = np.log10(max(max_pos_pct * 2.4, 15.0))
         x_label_base = (
             "Part du volume global (%)"
             if is_all_segments
             else f"Poids dans le segment {seg_focus_mix} (%)"
         )
-        xaxis_cfg = (
-            dict(
-                type="log",
-                range=[log_min, log_max],
-                ticksuffix="%",
-                tickvals=[0.1, 0.5, 1, 2, 5, 10, 25, 50, 100],
-                ticktext=["0.1%", "0.5%", "1%", "2%", "5%", "10%", "25%", "50%", "100%"],
-                title=f"{x_label_base} — échelle logarithmique",
-            )
-            if is_log_scale
-            else dict(
-                type="linear",
-                range=[0, max(max_pos_pct * 1.25, 10.0)],
-                ticksuffix="%",
-                title=x_label_base,
-            )
+        xaxis_cfg = dict(
+            type="linear",
+            range=[0, max(max_pos_pct * 1.25, 10.0)],
+            ticksuffix="%",
+            title=x_label_base,
         )
 
         chart_title_mix = (
