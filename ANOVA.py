@@ -7305,16 +7305,22 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn):
     for i in np.where(alert)[0]:  # bandeau rouge sur les mois en alerte
         fig.add_vrect(x0=i - 0.5, x1=i + 0.5, fillcolor="rgba(251, 113, 133, 0.14)", line_width=0, layer="below")
     if alert.any():
+        _ia = np.where(alert)[0]
+        _txt = [f"<b>{prev_m[i] - bud_m[i]:+,.0f} hl<br>{(prev_m[i] / bud_m[i] - 1) * 100:+.1f}%</b>".replace(",", " ")
+                for i in _ia]
         fig.add_trace(go.Scatter(
-            x=[MOIS_LBL[i] for i in np.where(alert)[0]], y=[top * 1.14] * int(alert.sum()),
-            mode="markers", name="Alerte : Budget > Prévision",
+            x=[MOIS_LBL[i] for i in _ia], y=[top * 1.08] * len(_ia),
+            mode="markers+text", name="Alerte : Budget > Prévision (écart Prév − Budget)",
             marker=dict(symbol="triangle-down", size=14, color="#FB7185", line=dict(width=1, color="#FFFFFF")),
-            hovertemplate="<b>%{x}</b><br>Budget supérieur à la prévision<extra></extra>"))
+            text=_txt, textposition="top center", textfont=dict(size=12, color="#FB7185"), cliponaxis=False,
+            customdata=np.column_stack([prev_m[_ia] - bud_m[_ia], (prev_m[_ia] / bud_m[_ia] - 1) * 100]),
+            hovertemplate=("<b>%{x}</b><br>Budget supérieur à la prévision"
+                           "<br>Écart : %{customdata[0]:+,.0f} hl (%{customdata[1]:+.1f}%)<extra></extra>")))
     fig.update_layout(
         template="plotly_dark", barmode="group", height=470,
         paper_bgcolor="rgba(11, 43, 38, 0.55)", plot_bgcolor="rgba(5, 31, 32, 0.72)",
         title="Objectif commercial vs Prévision vs Budget 2027 (hl)",
-        yaxis=dict(title="Volume (hl)", tickformat=",.0f", gridcolor="rgba(142, 182, 155, 0.14)", range=[0, top * 1.25]),
+        yaxis=dict(title="Volume (hl)", tickformat=",.0f", gridcolor="rgba(142, 182, 155, 0.14)", range=[0, top * 1.38]),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         margin=dict(t=80, b=45, l=65, r=25),
     )
