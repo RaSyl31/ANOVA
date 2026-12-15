@@ -3882,14 +3882,15 @@ def _load_rounded_logo_b64(path_str: str, mtime: float) -> str:
             w, h = im.size
             if w > 0 and h > 0:
                 bbox = im.getbbox()
-                x0, y0, x1, y1 = bbox if bbox else (0, 0, w, h)
-                bw, bh = max(1, x1 - x0), max(1, y1 - y0)
-                radius = max(12, int(min(bw, bh) * 0.16))
+                if bbox:
+                    im = im.crop(bbox)
+                    w, h = im.size
+                radius = max(12, int(min(w, h) * 0.16))
                 scale = 4
                 mask_full = Image.new("L", (w * scale, h * scale), 0)
                 draw = ImageDraw.Draw(mask_full)
                 draw.rounded_rectangle(
-                    [x0 * scale, y0 * scale, x1 * scale - 1, y1 * scale - 1],
+                    [0, 0, w * scale - 1, h * scale - 1],
                     radius=radius * scale,
                     fill=255,
                 )
@@ -3927,7 +3928,7 @@ def _render_dynamic_bg(selected_segments: list | None = None, selected_brands: l
                         opacity: 0.90;
                     }}
                     50% {{
-                        transform: translate3d(-12px, -5px, 0) scale(1.06);
+                        transform: translate3d(-10px, 0px, 0) scale(1.04);
                         opacity: 1.0;
                     }}
                 }}
@@ -3942,10 +3943,11 @@ def _render_dynamic_bg(selected_segments: list | None = None, selected_brands: l
                 .sop-hero::after {{
                     content: "";
                     position: absolute;
-                    top: 4%;
+                    top: 10%;
                     right: 2.2rem;
                     width: 42%;
-                    height: 92%;
+                    height: 80%;
+                    transform-origin: right center;
                     background-image: url("data:image/png;base64,{bg_b64}");
                     background-repeat: no-repeat;
                     background-position: right center;
