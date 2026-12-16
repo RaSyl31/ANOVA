@@ -9,11 +9,13 @@ import streamlit as st
 
 from chatbot_sop import TOOL, analyser
 
-MODEL = "gemini-2.5-flash"
+MODEL = "gemini-3.8-flash"
 FALLBACK_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
-    "gemini-2.0-flash-lite",
 )
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
@@ -341,10 +343,23 @@ class _ToolCallObj:
         }
 
 
+def _decouvrir_modeles_gemini(client):
+    try:
+        listed = [m.id for m in client.models.list() if getattr(m, "id", None)]
+        flash = [m for m in listed if "flash" in m.lower() and "tts" not in m.lower() and "image" not in m.lower()]
+        return flash or listed[:5]
+    except Exception:
+        return []
+
+
 def _creer_completion_stream(client, messages, on_token=None):
     dernier_err = None
     modeles = _modeles_ordonnes()
     for passe in range(2):
+        if passe == 1 and dernier_err is not None and "404" in str(dernier_err).lower():
+            extra = [m for m in _decouvrir_modeles_gemini(client) if m not in modeles]
+            if extra:
+                modeles = modeles + extra
         for mdl in modeles:
             try:
                 stream = client.chat.completions.create(
