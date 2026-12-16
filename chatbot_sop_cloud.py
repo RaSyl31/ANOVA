@@ -1,9 +1,11 @@
 """Assistant S&OP via l'API gratuite Google Gemini. Réutilise les calculs de chatbot_sop.py."""
+import base64
 import html
 import json
 import os
 import re
 import time
+from pathlib import Path
 
 import streamlit as st
 
@@ -69,7 +71,7 @@ OUTIL_ONGLETS = {
     },
 }
 SYSTEME = (
-    "Tu es le Chargé S&OP, un analyste S&OP expert de l'outil STAR Madagascar. "
+    "Tu es l'Analyste S&OP, un analyste S&OP expert de l'outil STAR Madagascar. "
     "Réponds brièvement en français, avec les unités (hl, %, jours, semaines). "
     "N'invente aucune donnée : si le chiffre exact figure dans le résumé ci-dessous, réponds directement ; "
     f"sinon, appelle `{TOOL['name']}` pour analyser les ventes 2026, ruptures, agences, SKU et momentum sur le périmètre filtré, "
@@ -154,6 +156,22 @@ FLOATING_CHAT_CSS = """
     border-color: #6EE7B7 !important;
 }
 
+.sop-chat-top-row {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+}
+.sop-chat-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    object-fit: cover;
+    object-position: center top;
+    border: 1.5px solid #6EE7B7;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.40);
+    flex-shrink: 0;
+}
 .sop-chat-top-title {
     text-align: right;
     font-weight: 800;
@@ -266,6 +284,25 @@ FLOATING_CHAT_CSS = """
 }
 </style>
 """
+
+
+AVATAR_FILENAME = "bcc2c0bb-a5d6-411a-b03e-6e25357382f2.jpg"
+
+
+def _load_avatar_b64_uncached() -> str:
+    fpath = Path(__file__).resolve().parent / AVATAR_FILENAME
+    if not fpath.exists():
+        return ""
+    try:
+        return base64.b64encode(fpath.read_bytes()).decode("ascii")
+    except Exception:
+        return ""
+
+
+if hasattr(st, "cache_data"):
+    _load_avatar_b64 = st.cache_data(show_spinner=False)(_load_avatar_b64_uncached)
+else:
+    _load_avatar_b64 = _load_avatar_b64_uncached
 
 
 def _format_bubble_html(text: str) -> str:
@@ -629,7 +666,7 @@ def _render_chatbot_impl(df_view, tabs_context=None):
     historique = st.session_state.setdefault("chat_sop_cloud", [])
 
     if not is_open:
-        if st.button("💬 Chargé S&OP 😎", key="sop_chat_fab"):
+        if st.button("💬 Analyste S&OP", key="sop_chat_fab"):
             st.session_state["sop_chat_open"] = True
             _rerun_fragment()
         return
@@ -651,9 +688,20 @@ def _render_chatbot_impl(df_view, tabs_context=None):
                 historique.clear()
                 _rerun_fragment()
         with col_ttl:
+            _av_b64 = _load_avatar_b64()
+            _av_html = (
+                f'<img src="data:image/jpeg;base64,{_av_b64}" class="sop-chat-avatar" alt="Analyste S&amp;OP" />'
+                if _av_b64
+                else ""
+            )
             st.markdown(
-                '<div class="sop-chat-top-title">CHARGÉ S&amp;OP 😎</div>'
-                '<div class="sop-chat-top-sub">● En ligne</div>',
+                '<div class="sop-chat-top-row">'
+                '<div>'
+                '<div class="sop-chat-top-title">ANALYSTE S&amp;OP</div>'
+                '<div class="sop-chat-top-sub">● En ligne</div>'
+                '</div>'
+                f'{_av_html}'
+                '</div>',
                 unsafe_allow_html=True,
             )
 
@@ -671,7 +719,7 @@ def _render_chatbot_impl(df_view, tabs_context=None):
         if not historique:
             zone.markdown(
                 '<div class="sop-bubble-row bot"><div class="sop-bubble bot">'
-                'Bonjour ! Je suis le <strong>Chargé S&amp;OP 😎</strong>. Posez-moi une question sur vos ventes 2026, ruptures ou prévisions 2027.'
+                "Bonjour ! Je suis l'<strong>Analyste S&amp;OP</strong>. Posez-moi une question sur vos ventes 2026, ruptures ou prévisions 2027."
                 '</div></div>',
                 unsafe_allow_html=True,
             )
