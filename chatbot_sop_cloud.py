@@ -131,7 +131,8 @@ FLOATING_CHAT_CSS = """
 }
 
 .st-key-chat_cloud_reset button,
-.st-key-sop_chat_minimize button {
+.st-key-sop_chat_minimize button,
+.st-key-sop_chat_collapse button {
     background: rgba(22, 56, 50, 0.96) !important;
     color: #6EE7B7 !important;
     border: 1px solid rgba(110, 231, 183, 0.40) !important;
@@ -145,13 +146,15 @@ FLOATING_CHAT_CSS = """
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32) !important;
 }
 .st-key-chat_cloud_reset button p,
-.st-key-sop_chat_minimize button p {
+.st-key-sop_chat_minimize button p,
+.st-key-sop_chat_collapse button p {
     color: #6EE7B7 !important;
     font-weight: 700 !important;
     margin: 0 !important;
 }
 .st-key-chat_cloud_reset button:hover,
-.st-key-sop_chat_minimize button:hover {
+.st-key-sop_chat_minimize button:hover,
+.st-key-sop_chat_collapse button:hover {
     background: #1B4B43 !important;
     border-color: #6EE7B7 !important;
 }
@@ -697,8 +700,22 @@ def _render_chatbot_impl(df_view, tabs_context=None):
             _fab_lbl = "💬 Analyste S&OP"
         if st.button(_fab_lbl, key="sop_chat_fab"):
             st.session_state["sop_chat_open"] = True
+            st.session_state["sop_chat_minimized"] = False
             _rerun_fragment()
         return
+
+    is_minimized = st.session_state.setdefault("sop_chat_minimized", False)
+    if is_minimized:
+        st.markdown(
+            """<style>
+            .st-key-sop_chat_window,
+            [data-testid="stVerticalBlockBorderWrapper"]:has(.sop-chat-win-marker) {
+                width: min(460px, calc(100vw - 44px)) !important;
+                padding: 10px 14px !important;
+            }
+            </style>""",
+            unsafe_allow_html=True,
+        )
 
     try:
         fenetre = st.container(key="sop_chat_window")
@@ -707,10 +724,17 @@ def _render_chatbot_impl(df_view, tabs_context=None):
 
     with fenetre:
         st.markdown('<span class="sop-chat-win-marker"></span>', unsafe_allow_html=True)
-        col_min, col_rst, col_ttl = st.columns([0.9, 0.9, 7.2])
+        col_col, col_min, col_rst, col_ttl = st.columns([0.9, 0.9, 0.9, 6.3])
+        with col_col:
+            _col_ico = "▢" if is_minimized else "─"
+            _col_help = "Agrandir la discussion" if is_minimized else "Réduire la discussion"
+            if st.button(_col_ico, key="sop_chat_collapse", help=_col_help):
+                st.session_state["sop_chat_minimized"] = not is_minimized
+                _rerun_fragment()
         with col_min:
             if st.button("✕", key="sop_chat_minimize", help="Fermer"):
                 st.session_state["sop_chat_open"] = False
+                st.session_state["sop_chat_minimized"] = False
                 _rerun_fragment()
         with col_rst:
             if st.button("↻", key="chat_cloud_reset", help="Nouvelle conversation"):
@@ -733,6 +757,9 @@ def _render_chatbot_impl(df_view, tabs_context=None):
                 '</div>',
                 unsafe_allow_html=True,
             )
+
+        if is_minimized:
+            return
 
         cle = _cle_api()
         if not cle:
