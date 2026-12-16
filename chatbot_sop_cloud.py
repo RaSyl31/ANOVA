@@ -666,7 +666,36 @@ def _render_chatbot_impl(df_view, tabs_context=None):
     historique = st.session_state.setdefault("chat_sop_cloud", [])
 
     if not is_open:
-        if st.button("💬 Analyste S&OP", key="sop_chat_fab"):
+        _av_b64_fab = _load_avatar_b64()
+        if _av_b64_fab:
+            st.markdown(
+                f"""<style>
+                .st-key-sop_chat_fab button {{
+                    display: inline-flex !important;
+                    align-items: center !important;
+                    gap: 10px !important;
+                    padding: 0.62rem 1.45rem 0.62rem 0.85rem !important;
+                }}
+                .st-key-sop_chat_fab button::before {{
+                    content: "";
+                    display: inline-block;
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 50%;
+                    background-image: url("data:image/jpeg;base64,{_av_b64_fab}");
+                    background-size: cover;
+                    background-position: center top;
+                    border: 1.5px solid #6EE7B7;
+                    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+                    flex-shrink: 0;
+                }}
+                </style>""",
+                unsafe_allow_html=True,
+            )
+            _fab_lbl = "Analyste S&OP"
+        else:
+            _fab_lbl = "💬 Analyste S&OP"
+        if st.button(_fab_lbl, key="sop_chat_fab"):
             st.session_state["sop_chat_open"] = True
             _rerun_fragment()
         return
