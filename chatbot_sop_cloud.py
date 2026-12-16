@@ -420,23 +420,32 @@ def _creer_completion_stream(client, messages, on_token=None):
 
 
 def _creer_completion(client, messages):
-    """Compatibilité ascendante synchrone."""
-    content, tool_calls = _creer_completion_stream(client, messages, on_token=None)
-    msg_dict = {"role": "assistant", "content": content or None}
-    if tool_calls:
-        msg_dict["tool_calls"] = [tc.to_dict() for tc in tool_calls]
-
-    class _CompatMsg:
-        def __init__(self, c, tcs, d):
-            self.content = c
-            self.tool_calls = tcs
-            self._d = d
-
-        def model_dump(self, exclude_none=True):
-            return {k: v for k, v in self._d.items() if not exclude_none or v is not None}
-
-    msg = _CompatMsg(content, tool_calls, msg_dict)
-    return type("CompatResp", (), {"choices": [type("Choice", (), {"message": msg})()]})()
+    """Appel synchrone préservant intégralement model_dump (ex: thought_signature Gemini)."""
+    dernier_err = None
+    modeles = _modeles_ordonnes()
+    for passe in range(2):
+        if passe == 1 and dernier_err is not None and "404" in str(dernier_err).lower():
+            extra = [m for m in _decouvrir_modeles_gemini(client) if m not in modeles]
+            if extra:
+                modeles = modeles + extra
+        for mdl in modeles:
+            try:
+                resp = client.chat.completions.create(
+                    model=mdl,
+                    messages=messages,
+                    tools=[OUTIL, OUTIL_ONGLETS],
+                )
+                if hasattr(st, "session_state"):
+                    st.session_state["sop_working_model"] = mdl
+                return resp
+            except Exception as exc:
+                dernier_err = exc
+                if _est_erreur_recuperable(exc):
+                    continue
+                raise
+        if passe == 0:
+            time.sleep(0.5)
+    raise dernier_err
 
 
 def _json_safe(obj):
@@ -565,20 +574,22 @@ def _repondre(client, historique, df, tabs_context=None, on_token=None):
     if quick:
         sys_msg += f" Résumé en direct des onglets : {quick}"
 
-    messages = [{"role": "system", "content": sys_msg}] + historique[-7:]
+    hist_clean = [
+        {"role": m["role"], "content": str(m.get("content") or "")}
+        for m in historique[-7:]
+        if m.get("role") in ("user", "assistant")
+    ]
+    messages = [{"role": "system", "content": sys_msg}] + hist_clean
     resultats = []
     for _ in range(6):
-        content, tool_calls = _creer_completion_stream(client, messages, on_token=on_token)
-        if not tool_calls:
-            return content or "Pas de réponse, reformulez.", resultats
-        messages.append(
-            {
-                "role": "assistant",
-                "content": content or None,
-                "tool_calls": [tc.to_dict() for tc in tool_calls],
-            }
-        )
-        for appel in tool_calls:
+        msg = _creer_completion(client, messages).choices[0].message
+        if not getattr(msg, "tool_calls", None):
+            texte_final = msg.content or "Pas de réponse, reformulez."
+            if on_token is not None:
+                on_token(texte_final)
+            return texte_final, resultats
+        messages.append(msg.model_dump(exclude_none=True))
+        for appel in msg.tool_calls:
             try:
                 args = json.loads(appel.function.arguments or "{}")
                 if appel.function.name == "consulter_onglet":
