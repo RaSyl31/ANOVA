@@ -9,12 +9,11 @@ import streamlit as st
 
 from chatbot_sop import TOOL, analyser
 
-MODEL = "gemini-3.8-flash"
+MODEL = "gemini-2.5-flash"
 FALLBACK_MODELS = (
-    "gemini-3.5-flash-lite",
-    "gemini-3.6-flash",
-    "gemini-3.1-flash-lite",
     "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
 )
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
@@ -26,9 +25,54 @@ OUTIL = {
         "parameters": TOOL["input_schema"],
     },
 }
+ONGLETS_DISPONIBLES = [
+    "tout",
+    "budget_objectif_2027",
+    "heijunka",
+    "mix_segment_marque",
+    "previsions_mensuelles_2027",
+    "calendrier_2027_vs_2026",
+    "contraintes_2027",
+    "nouveaux_sku_2027",
+    "filtres_actifs",
+]
+OUTIL_ONGLETS = {
+    "type": "function",
+    "function": {
+        "name": "consulter_onglet",
+        "description": (
+            "Lit les données et KPIs en direct des onglets de l'outil S&OP : "
+            "budget_objectif_2027 (fichier budget importé, budget total/hors prévision, objectif saisi, écarts, synthèse mensuelle, top 20 SKU×agence), "
+            "heijunka (demande, stock initial, besoin net, prod planifiée, semaines critiques, alertes DLUO, top 15 SKU), "
+            "mix_segment_marque (segments et top 20 marques), "
+            "previsions_mensuelles_2027 (prévisions non contraintes et nettes Jan–Déc), "
+            "calendrier_2027_vs_2026 (fêtes, semaines, glissement Pâques), "
+            "contraintes_2027, nouveaux_sku_2027 et filtres_actifs."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "onglet": {
+                    "type": "string",
+                    "enum": ONGLETS_DISPONIBLES,
+                    "description": "Nom de l'onglet à consulter ('tout' pour une vue d'ensemble).",
+                },
+                "filtre_texte": {
+                    "type": "string",
+                    "description": "Filtre texte optionnel (ex: un mois, un SKU, une agence, un segment ou une marque).",
+                },
+            },
+            "required": ["onglet"],
+        },
+    },
+}
 SYSTEME = (
-    "Tu es le Chargé S&OP, un analyste S&OP expert. Réponds brièvement en français, avec les unités. "
-    "Appelle toujours l'outil pour obtenir un chiffre et n'en invente aucun."
+    "Tu es le Chargé S&OP, un analyste S&OP expert de l'outil STAR Madagascar. "
+    "Réponds brièvement en français, avec les unités (hl, %, jours, semaines). "
+    "N'invente aucune donnée : si le chiffre exact figure dans le résumé ci-dessous, réponds directement ; "
+    f"sinon, appelle `{TOOL['name']}` pour analyser les ventes 2026, ruptures, agences, SKU et momentum sur le périmètre filtré, "
+    "ou `consulter_onglet` pour le détail des onglets (Budget & Objectif 2027, Heijunka / Stock / DLUO, "
+    "MIX Segment/Marque, prévisions 2027, calendrier 2027 vs 2026, contraintes 2027, nouveaux SKU 2027, filtres actifs)."
 )
 
 SUGGESTIONS = (
@@ -236,6 +280,25 @@ def _cle_api():
         return val.strip() if val else val
 
 
+def _get_openai_client_uncached(cle: str):
+    from openai import OpenAI
+
+    return OpenAI(base_url=GEMINI_OPENAI_BASE_URL, api_key=cle)
+
+
+if hasattr(st, "cache_resource"):
+    _get_openai_client = st.cache_resource(show_spinner=False)(_get_openai_client_uncached)
+else:
+    _get_openai_client = _get_openai_client_uncached
+
+
+def _rerun_fragment():
+    try:
+        st.rerun(scope="fragment")
+    except TypeError:
+        st.rerun()
+
+
 def _est_erreur_recuperable(exc):
     msg_err = str(exc).lower()
     mots_cles = (
@@ -256,40 +319,260 @@ def _est_erreur_recuperable(exc):
     return any(k in msg_err for k in mots_cles)
 
 
-def _creer_completion(client, messages):
+def _modeles_ordonnes():
+    base = [MODEL, *FALLBACK_MODELS]
+    sticky = st.session_state.get("sop_working_model") if hasattr(st, "session_state") else None
+    if sticky and sticky in base:
+        return [sticky] + [m for m in base if m != sticky]
+    return base
+
+
+class _ToolCallObj:
+    def __init__(self, tc_id: str, name: str, arguments: str):
+        self.id = tc_id
+        self.type = "function"
+        self.function = type("Fn", (), {"name": name, "arguments": arguments})()
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "type": "function",
+            "function": {"name": self.function.name, "arguments": self.function.arguments},
+        }
+
+
+def _creer_completion_stream(client, messages, on_token=None):
     dernier_err = None
-    modeles = (MODEL, *FALLBACK_MODELS)
+    modeles = _modeles_ordonnes()
     for passe in range(2):
         for mdl in modeles:
             try:
-                return client.chat.completions.create(
+                stream = client.chat.completions.create(
                     model=mdl,
                     messages=messages,
-                    tools=[OUTIL],
+                    tools=[OUTIL, OUTIL_ONGLETS],
+                    stream=True,
                 )
+                content_parts = []
+                tool_calls_map = {}
+                for chunk in stream:
+                    choices = getattr(chunk, "choices", None) or []
+                    if not choices:
+                        continue
+                    delta = getattr(choices[0], "delta", None)
+                    if delta is None:
+                        continue
+                    piece = getattr(delta, "content", None)
+                    if piece:
+                        content_parts.append(piece)
+                        if on_token is not None:
+                            on_token("".join(content_parts))
+                    tcs = getattr(delta, "tool_calls", None) or []
+                    for tc in tcs:
+                        idx = getattr(tc, "index", 0) or 0
+                        entry = tool_calls_map.setdefault(
+                            idx, {"id": "", "name": "", "arguments": []}
+                        )
+                        if getattr(tc, "id", None):
+                            entry["id"] = tc.id
+                        fn = getattr(tc, "function", None)
+                        if fn is not None:
+                            if getattr(fn, "name", None):
+                                entry["name"] += fn.name
+                            if getattr(fn, "arguments", None):
+                                entry["arguments"].append(fn.arguments)
+
+                if hasattr(st, "session_state"):
+                    st.session_state["sop_working_model"] = mdl
+
+                tool_calls = [
+                    _ToolCallObj(
+                        entry["id"] or f"call_{idx}",
+                        entry["name"],
+                        "".join(entry["arguments"]),
+                    )
+                    for idx, entry in sorted(tool_calls_map.items())
+                ]
+                return "".join(content_parts), tool_calls
             except Exception as exc:
                 dernier_err = exc
                 if _est_erreur_recuperable(exc):
                     continue
                 raise
         if passe == 0:
-            time.sleep(1.5)
+            time.sleep(0.5)
     raise dernier_err
 
 
-def _repondre(client, historique, df):
-    messages = [{"role": "system", "content": SYSTEME}] + historique[-7:]
+def _creer_completion(client, messages):
+    """Compatibilité ascendante synchrone."""
+    content, tool_calls = _creer_completion_stream(client, messages, on_token=None)
+    msg_dict = {"role": "assistant", "content": content or None}
+    if tool_calls:
+        msg_dict["tool_calls"] = [tc.to_dict() for tc in tool_calls]
+
+    class _CompatMsg:
+        def __init__(self, c, tcs, d):
+            self.content = c
+            self.tool_calls = tcs
+            self._d = d
+
+        def model_dump(self, exclude_none=True):
+            return {k: v for k, v in self._d.items() if not exclude_none or v is not None}
+
+    msg = _CompatMsg(content, tool_calls, msg_dict)
+    return type("CompatResp", (), {"choices": [type("Choice", (), {"message": msg})()]})()
+
+
+def _json_safe(obj):
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, float) and obj != obj:  # NaN
+        return None
+    if hasattr(obj, "item"):
+        try:
+            v = obj.item()
+            return None if (isinstance(v, float) and v != v) else v
+        except Exception:
+            return str(obj)
+    return obj
+
+
+_MOIS_ALIAS = {
+    "janvier": "jan", "fevrier": "fév", "février": "fév", "mars": "mar",
+    "avril": "avr", "mai": "mai", "juin": "juin", "juillet": "juil",
+    "aout": "août", "août": "août", "septembre": "sep", "octobre": "oct",
+    "novembre": "nov", "decembre": "déc", "décembre": "déc",
+}
+
+
+def _build_quick_summary(tabs_context):
+    """Extrait un mini-résumé JSON valide des KPIs et synthèses mensuelles pour répondre en 1 appel."""
+    if not isinstance(tabs_context, dict) or not tabs_context:
+        return ""
+    compact = {}
+    if "filtres_actifs" in tabs_context:
+        compact["filtres_actifs"] = tabs_context["filtres_actifs"]
+    if "previsions_mensuelles_2027" in tabs_context:
+        compact["previsions_mensuelles_2027"] = tabs_context["previsions_mensuelles_2027"]
+    if isinstance(tabs_context.get("budget_objectif_2027"), dict):
+        bo = tabs_context["budget_objectif_2027"]
+        bo_c = {k: v for k, v in bo.items() if not isinstance(v, list)}
+        if isinstance(bo.get("synthese_mensuelle"), list):
+            bo_c["mensuel"] = [
+                {
+                    "Mois": r.get("Mois"),
+                    "Budget_hl": r.get("Budget (hl)"),
+                    "Prev_hl": r.get("Prévision (hl)"),
+                    "Obj_hl": r.get("Objectif (hl)"),
+                }
+                for r in bo["synthese_mensuelle"]
+            ]
+        compact["budget_objectif_2027"] = bo_c
+    if isinstance(tabs_context.get("heijunka"), dict):
+        hj = tabs_context["heijunka"]
+        compact["heijunka"] = {k: v for k, v in hj.items() if not isinstance(v, list)}
+    if isinstance(tabs_context.get("mix_segment_marque"), dict):
+        mx = tabs_context["mix_segment_marque"]
+        if isinstance(mx.get("segments"), list):
+            compact["mix_segments"] = [
+                {"Segment": s.get("Segment"), "Prev_2027_hl": s.get("Prev_2027_hl"), "Part_%": s.get("Part_Global_2027_%")}
+                for s in mx["segments"][:10]
+            ]
+    if isinstance(tabs_context.get("contraintes_2027"), list):
+        compact["nb_contraintes_2027"] = len(tabs_context["contraintes_2027"])
+    if not compact:
+        return ""
+    return json.dumps(_json_safe(compact), ensure_ascii=False)
+
+
+def _consulter_onglet(tabs_context, onglet="tout", filtre_texte=""):
+    ctx = tabs_context if isinstance(tabs_context, dict) else {}
+    if not ctx:
+        return {"info": "Aucun contexte d'onglet disponible pour le moment."}
+
+    ft_raw = str(filtre_texte or "").strip().lower()
+    ft = _MOIS_ALIAS.get(ft_raw, ft_raw)
+
+    def _filtrer_liste(items, limit=30):
+        if not isinstance(items, list):
+            return items
+        if ft:
+            items = [
+                it for it in items
+                if ft in json.dumps(_json_safe(it), ensure_ascii=False).lower()
+            ]
+        return items[:limit]
+
+    if onglet == "tout":
+        resume = {}
+        for k, v in ctx.items():
+            if isinstance(v, dict):
+                sub = {}
+                for sk, sv in v.items():
+                    if isinstance(sv, list):
+                        sub[sk] = _filtrer_liste(sv, limit=12)
+                    else:
+                        sub[sk] = sv
+                resume[k] = sub
+            elif isinstance(v, list):
+                resume[k] = _filtrer_liste(v, limit=15)
+            else:
+                resume[k] = v
+        return _json_safe(resume)
+
+    if onglet not in ctx:
+        return {
+            "info": f"Onglet '{onglet}' non encore calculé ou vide.",
+            "onglets_disponibles": list(ctx.keys()),
+        }
+
+    section = ctx[onglet]
+    if isinstance(section, dict):
+        out = {}
+        for sk, sv in section.items():
+            out[sk] = _filtrer_liste(sv, limit=40) if isinstance(sv, list) else sv
+        return _json_safe(out)
+    if isinstance(section, list):
+        return _json_safe(_filtrer_liste(section, limit=40))
+    return _json_safe(section)
+
+
+def _repondre(client, historique, df, tabs_context=None, on_token=None):
+    ctx = tabs_context if tabs_context is not None else st.session_state.get("sop_tabs_context", {})
+    dispo = list(ctx.keys()) if isinstance(ctx, dict) else []
+    sys_msg = SYSTEME
+    if dispo:
+        sys_msg += f" Onglets actuellement chargés : {', '.join(dispo)}."
+    quick = _build_quick_summary(ctx)
+    if quick:
+        sys_msg += f" Résumé en direct des onglets : {quick}"
+
+    messages = [{"role": "system", "content": sys_msg}] + historique[-7:]
     resultats = []
-    for _ in range(5):
-        msg = _creer_completion(client, messages).choices[0].message
-        if not msg.tool_calls:
-            return msg.content or "Pas de réponse, reformulez.", resultats
-        messages.append(msg.model_dump(exclude_none=True))
-        for appel in msg.tool_calls:
+    for _ in range(6):
+        content, tool_calls = _creer_completion_stream(client, messages, on_token=on_token)
+        if not tool_calls:
+            return content or "Pas de réponse, reformulez.", resultats
+        messages.append(
+            {
+                "role": "assistant",
+                "content": content or None,
+                "tool_calls": [tc.to_dict() for tc in tool_calls],
+            }
+        )
+        for appel in tool_calls:
             try:
-                sortie = analyser(df, **json.loads(appel.function.arguments))
+                args = json.loads(appel.function.arguments or "{}")
+                if appel.function.name == "consulter_onglet":
+                    sortie = _consulter_onglet(ctx, **args)
+                else:
+                    sortie = analyser(df, **args)
             except Exception as exc:
                 sortie = {"erreur": str(exc)}
+            sortie = _json_safe(sortie)
             resultats.append(sortie)
             messages.append(
                 {
@@ -301,19 +584,20 @@ def _repondre(client, historique, df):
     return "Question trop complexe : découpez-la.", resultats
 
 
-def _executer_question(question, historique, df_view, cle):
-    from openai import OpenAI
-
+def _executer_question(question, historique, df_view, cle, tabs_context=None, on_token=None):
+    client = _get_openai_client(cle)
     texte, resultats = _repondre(
-        OpenAI(base_url=GEMINI_OPENAI_BASE_URL, api_key=cle),
+        client,
         historique + [{"role": "user", "content": question}],
         df_view,
+        tabs_context=tabs_context,
+        on_token=on_token,
     )
     historique.append({"role": "user", "content": question})
     historique.append({"role": "assistant", "content": texte, "resultats": resultats})
 
 
-def render_chatbot(df_view):
+def _render_chatbot_impl(df_view, tabs_context=None):
     st.markdown(FLOATING_CHAT_CSS, unsafe_allow_html=True)
     is_open = st.session_state.setdefault("sop_chat_open", False)
     historique = st.session_state.setdefault("chat_sop_cloud", [])
@@ -321,7 +605,7 @@ def render_chatbot(df_view):
     if not is_open:
         if st.button("💬 Chargé S&OP 😎", key="sop_chat_fab"):
             st.session_state["sop_chat_open"] = True
-            st.rerun()
+            _rerun_fragment()
         return
 
     try:
@@ -335,11 +619,11 @@ def render_chatbot(df_view):
         with col_min:
             if st.button("✕", key="sop_chat_minimize", help="Fermer"):
                 st.session_state["sop_chat_open"] = False
-                st.rerun()
+                _rerun_fragment()
         with col_rst:
             if st.button("↻", key="chat_cloud_reset", help="Nouvelle conversation"):
                 historique.clear()
-                st.rerun()
+                _rerun_fragment()
         with col_ttl:
             st.markdown(
                 '<div class="sop-chat-top-title">CHARGÉ S&amp;OP 😎</div>'
@@ -405,12 +689,34 @@ def render_chatbot(df_view):
                 f'</div></div>',
                 unsafe_allow_html=True,
             )
+            stream_slot = zone.empty()
+            stream_slot.markdown(
+                '<div class="sop-bubble-row bot"><div class="sop-bubble bot">'
+                '<em>Analyse en cours…</em>'
+                '</div></div>',
+                unsafe_allow_html=True,
+            )
+
+            def _on_token(partial_text):
+                stream_slot.markdown(
+                    f'<div class="sop-bubble-row bot"><div class="sop-bubble bot">'
+                    f'{_format_bubble_html(partial_text)} ▌'
+                    f'</div></div>',
+                    unsafe_allow_html=True,
+                )
+
             try:
-                with zone:
-                    with st.spinner("Analyse en cours…"):
-                        _executer_question(question_a_traiter, historique, df_view, cle)
-                st.rerun()
+                _executer_question(
+                    question_a_traiter,
+                    historique,
+                    df_view,
+                    cle,
+                    tabs_context=tabs_context,
+                    on_token=_on_token,
+                )
+                _rerun_fragment()
             except Exception as exc:
+                stream_slot.empty()
                 msg_err = str(exc).lower()
                 if "503" in msg_err or "unavailable" in msg_err or "overloaded" in msg_err:
                     st.warning(
@@ -424,3 +730,13 @@ def render_chatbot(df_view):
                     )
                 else:
                     st.error(f"Erreur API : {exc}")
+
+
+if hasattr(st, "fragment"):
+    _render_chatbot_fragment = st.fragment(_render_chatbot_impl)
+else:
+    _render_chatbot_fragment = _render_chatbot_impl
+
+
+def render_chatbot(df_view, tabs_context=None):
+    return _render_chatbot_fragment(df_view, tabs_context=tabs_context)
