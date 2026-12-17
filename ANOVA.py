@@ -6665,9 +6665,38 @@ with tab_activation:
                 width="small",
             )
 
+        _ag_cols_act = [_ag_name for _, _ag_name in _ag_pairs_act]
+
+        def _style_act_cell(_v):
+            if isinstance(_v, (bool, np.bool_)):
+                return (
+                    "background-color: rgba(22, 163, 74, 0.34); color: #bbf7d0;"
+                    if bool(_v)
+                    else "background-color: rgba(220, 38, 38, 0.38); color: #fecaca;"
+                )
+            return ""
+
+        _styler_mat_act = _df_mat_act.style
+        if hasattr(_styler_mat_act, "map"):
+            _styler_mat_act = _styler_mat_act.map(_style_act_cell, subset=_ag_cols_act)
+        else:
+            _styler_mat_act = _styler_mat_act.applymap(_style_act_cell, subset=_ag_cols_act)
+
+        st.markdown(
+            "<div style='display:flex;gap:16px;align-items:center;font-size:0.84rem;margin:4px 0 8px 0;'>"
+            "<span style='display:inline-flex;align-items:center;gap:6px;'>"
+            "<span style='width:12px;height:12px;border-radius:3px;background:#16a34a;box-shadow:0 0 8px rgba(34,197,94,0.65);display:inline-block;'></span>"
+            "<span style='color:#bbf7d0;font-weight:600;'>Actif (non vide)</span></span>"
+            "<span style='display:inline-flex;align-items:center;gap:6px;'>"
+            "<span style='width:12px;height:12px;border-radius:3px;background:#dc2626;box-shadow:0 0 8px rgba(239,68,68,0.65);display:inline-block;'></span>"
+            "<span style='color:#fecaca;font-weight:600;'>Désactivé (vide)</span></span>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
         with st.form("form_sku_agency_activation_2027", clear_on_submit=False):
             _edited_mat = st.data_editor(
-                _df_mat_act,
+                _styler_mat_act,
                 use_container_width=True,
                 hide_index=True,
                 disabled=["SKU"],
@@ -6713,6 +6742,50 @@ with tab_activation:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_activation_sku_ag_xlsx",
         )
+
+        with st.expander("🎨 Vue visuelle couleur — Vert (non vide / actif) & Rouge (vide / désactivé)", expanded=True):
+            import html as _html_act
+            _th_cells = "".join(
+                f"<th style='position:sticky;top:0;z-index:2;background:#092927;color:#d1fae5;padding:7px 8px;"
+                f"font-size:11px;white-space:nowrap;border-bottom:1px solid #1e4d49;text-align:center;' "
+                f"title='{_html_act.escape(_ag_name)}'>{_html_act.escape(_ag_name.split('-', 1)[0])}</th>"
+                for _, _ag_name in _ag_pairs_act
+            )
+            _body_rows = []
+            for _row_act in _mat_rows:
+                _sku_lbl = _html_act.escape(str(_row_act["SKU"]))
+                _tds = []
+                for _, _ag_name in _ag_pairs_act:
+                    _is_on = bool(_row_act[_ag_name])
+                    if _is_on:
+                        _tds.append(
+                            f"<td title='{_sku_lbl} — {_html_act.escape(_ag_name)} : Actif' "
+                            f"style='background:rgba(22,163,74,0.38);color:#86efac;text-align:center;"
+                            f"padding:5px 6px;border:1px solid rgba(34,197,94,0.28);font-weight:700;font-size:11px;'>●</td>"
+                        )
+                    else:
+                        _tds.append(
+                            f"<td title='{_sku_lbl} — {_html_act.escape(_ag_name)} : Vide / Désactivé' "
+                            f"style='background:rgba(220,38,38,0.44);color:#fca5a5;text-align:center;"
+                            f"padding:5px 6px;border:1px solid rgba(239,68,68,0.35);font-weight:700;font-size:11px;'>●</td>"
+                        )
+                _body_rows.append(
+                    f"<tr><td style='position:sticky;left:0;z-index:1;background:#072122;color:#e2f5ee;"
+                    f"padding:5px 10px;font-size:11.5px;white-space:nowrap;border:1px solid #143b3c;'>{_sku_lbl}</td>"
+                    + "".join(_tds)
+                    + "</tr>"
+                )
+            _html_mat = (
+                "<div style='max-height:460px;overflow:auto;border:1px solid #1e4d49;border-radius:8px;background:#061b1c;'>"
+                "<table style='border-collapse:collapse;width:100%;font-family:sans-serif;'>"
+                "<thead><tr>"
+                "<th style='position:sticky;top:0;left:0;z-index:3;background:#092927;color:#d1fae5;"
+                "padding:7px 10px;font-size:11.5px;text-align:left;border-bottom:1px solid #1e4d49;'>SKU</th>"
+                f"{_th_cells}</tr></thead>"
+                f"<tbody>{''.join(_body_rows)}</tbody>"
+                "</table></div>"
+            )
+            st.markdown(_html_mat, unsafe_allow_html=True)
 
         st.markdown("---")
         st.markdown("#### 📅 Intervalles de dates (Désactivation / Réactivation 2026–2027)")
