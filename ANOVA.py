@@ -6655,140 +6655,46 @@ with tab_activation:
         _ak_m3.metric("Couples actifs", f"{_nb_active_cells} / {_nb_total_cells}")
         _ak_m4.metric("Modifications manuelles", f"{len(_overrides_act)}")
 
-        import html as _html_act
-
-        st.markdown(
-            """
-            <style>
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stVerticalBlock"] {
-                gap: 2px !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stHorizontalBlock"] {
-                gap: 2px !important;
-                align-items: center !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="column"],
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stColumn"] {
-                padding: 0 !important;
-                min-width: 0 !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] {
-                width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label {
-                display: flex !important;
-                justify-content: center !important;
-                align-items: center !important;
-                gap: 0 !important;
-                width: 100% !important;
-                height: 28px !important;
-                min-height: 28px !important;
-                padding: 0 !important;
-                margin: 0 !important;
-                border-radius: 3px !important;
-                cursor: pointer !important;
-                box-sizing: border-box !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label [data-testid="stWidgetLabel"] {
-                display: none !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label:has(input:checked) {
-                background-color: #15803d !important;
-                border: 1px solid #166534 !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label:has(input:not(:checked)) {
-                background-color: #b91c1c !important;
-                border: 1px solid #991b1b !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label span {
-                background-color: #ffffff !important;
-                border: 1px solid #1f2937 !important;
-                border-radius: 2px !important;
-                margin: 0 !important;
-                filter: grayscale(1) !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label span svg,
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label span svg path {
-                fill: #111827 !important;
-                stroke: #111827 !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] input[type="checkbox"] {
-                filter: grayscale(1) !important;
-                accent-color: #15803d !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stFormSubmitButton"] {
-                margin-top: 10px !important;
-            }
-            </style>
-            <div style='display:flex;gap:16px;align-items:center;font-size:0.84rem;margin:4px 0 8px 0;'>
-                <span style='display:inline-flex;align-items:center;gap:6px;'>
-                    <span style='width:14px;height:14px;border-radius:3px;background:#15803d;display:inline-block;'></span>
-                    <span style='color:#d1fae5;font-weight:600;'>Coché = Actif</span>
-                </span>
-                <span style='display:inline-flex;align-items:center;gap:6px;'>
-                    <span style='width:14px;height:14px;border-radius:3px;background:#b91c1c;display:inline-block;'></span>
-                    <span style='color:#fee2e2;font-weight:600;'>Décoché = Vide / Désactivé</span>
-                </span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        _col_widths_act = [3.6] + [1.0] * len(_ag_pairs_act)
-        _cb_values_act = {}
-        with st.form("form_sku_agency_activation_2027", clear_on_submit=False):
-            st.markdown("<div id='act-matrix-marker' style='display:none;'></div>", unsafe_allow_html=True)
-            _hdr_cols = st.columns(_col_widths_act)
-            _hdr_cols[0].markdown(
-                "<div style='font-size:11.5px;font-weight:700;color:#d1fae5;padding:6px 8px;"
-                "background:#092927;border-radius:5px;'>SKU</div>",
-                unsafe_allow_html=True,
+        _col_cfg_act = {
+            "SKU": st.column_config.TextColumn("SKU", disabled=True, width="large"),
+        }
+        for _ag2, _ag_name in _ag_pairs_act:
+            _col_cfg_act[_ag_name] = st.column_config.CheckboxColumn(
+                label=_ag2,
+                help=_ag_name,
+                default=True,
+                width="small",
             )
-            for _j, (_ag2, _ag_name) in enumerate(_ag_pairs_act):
-                _hdr_cols[_j + 1].markdown(
-                    f"<div title='{_html_act.escape(_ag_name)}' style='font-size:11px;font-weight:700;"
-                    f"color:#d1fae5;text-align:center;padding:6px 2px;background:#092927;border-radius:5px;"
-                    f"white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'>{_html_act.escape(_ag2)}</div>",
-                    unsafe_allow_html=True,
-                )
 
-            with st.container(height=500):
-                for _i, _row_act in enumerate(_mat_rows):
-                    _art = str(_row_act["SKU"])
-                    _row_cols = st.columns(_col_widths_act)
-                    _row_cols[0].markdown(
-                        f"<div title='{_html_act.escape(_art)}' style='font-size:11.5px;color:#e2f5ee;"
-                        f"height:28px;line-height:28px;padding:0 8px;white-space:nowrap;overflow:hidden;"
-                        f"text-overflow:ellipsis;background:#072122;border-radius:2px;border:1px solid #123638;'>{_html_act.escape(_art)}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    for _j, (_ag2, _ag_name) in enumerate(_ag_pairs_act):
-                        _cb_values_act[(_art, _ag2)] = _row_cols[_j + 1].checkbox(
-                            f"{_art} - {_ag_name}",
-                            value=bool(_row_act[_ag_name]),
-                            key=f"act_cb_{_mat_ver}_{_i}_{_j}",
-                            label_visibility="collapsed",
-                        )
-
+        with st.form("form_sku_agency_activation_2027", clear_on_submit=False):
+            _edited_mat = st.data_editor(
+                _df_mat_act,
+                use_container_width=True,
+                hide_index=True,
+                disabled=["SKU"],
+                column_config=_col_cfg_act,
+                height=560,
+                key=f"editor_sku_agency_activation_2027_{_mat_ver}",
+            )
             _bc_act1, _bc_act2, _ = st.columns([1.2, 1.3, 3.0])
             _btn_apply_act = _bc_act1.form_submit_button("✅ Appliquer la sélection", type="primary")
             _btn_reset_act = _bc_act2.form_submit_button("↺ Réinitialiser règles par défaut")
 
         if _btn_apply_act:
             _new_ov = dict(st.session_state.get("sku_agency_overrides_2027", {}))
-            for (_art, _ag2), _checked in _cb_values_act.items():
-                _checked = bool(_checked)
-                _displayed_v = bool(is_sku_agency_active_on_date_2027(_art, _ag2, ref_date=_today_act, date_rules=_rules_for_mat))
-                if _checked == _displayed_v:
-                    continue
+            for _, _er in _edited_mat.iterrows():
+                _art = str(_er["SKU"])
                 _anorm = norm_article_name(_art)
-                _default_v = bool(is_sku_present_in_agency_2027(_art, _ag2, use_overrides=False))
-                if _checked != _default_v:
-                    _new_ov[(_anorm, _ag2)] = _checked
-                else:
-                    _new_ov.pop((_anorm, _ag2), None)
+                for _ag2, _ag_name in _ag_pairs_act:
+                    _checked = bool(_er[_ag_name])
+                    _displayed_v = bool(is_sku_agency_active_on_date_2027(_art, _ag2, ref_date=_today_act, date_rules=_rules_for_mat))
+                    if _checked == _displayed_v:
+                        continue
+                    _default_v = bool(is_sku_present_in_agency_2027(_art, _ag2, use_overrides=False))
+                    if _checked != _default_v:
+                        _new_ov[(_anorm, _ag2)] = _checked
+                    else:
+                        _new_ov.pop((_anorm, _ag2), None)
             st.session_state["sku_agency_overrides_2027"] = _new_ov
             st.session_state["activation_mat_ver"] = _mat_ver + 1
             st.rerun()
