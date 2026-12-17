@@ -556,12 +556,19 @@ def norm_article_name(article: str) -> str:
     return (s.split("-", 1)[1] if "-" in s else s).strip().lower()
 
 
-def is_sku_present_in_agency_2027(article: str, ag_code: str) -> bool:
+def is_sku_present_in_agency_2027(article: str, ag_code: str, use_overrides: bool = True) -> bool:
     m_ag = re.match(r"^(\d{2})", str(ag_code).strip())
     if not m_ag:
         return True
     ag2 = m_ag.group(1)
     norm = norm_article_name(article)
+    if use_overrides:
+        try:
+            overrides = st.session_state.get("sku_agency_overrides_2027")
+            if overrides and (norm, ag2) in overrides:
+                return bool(overrides[(norm, ag2)])
+        except Exception:
+            pass
     compact = re.sub(r"\s+", " ", norm)
     tokens = set(re.findall(r"[a-z0-9]+", compact))
     seg, _ = classify_segment_brand(article)
@@ -579,16 +586,124 @@ def is_sku_present_in_agency_2027(article: str, ag_code: str) -> bool:
     return True
 
 
-def apply_sku_agency_presence_2027(df_in: pd.DataFrame, week_labels: list[str]) -> pd.DataFrame:
+def has_reactivation_rule_2027(article: str, ag_code: str, date_rules: list[dict] | None = None) -> bool:
+    rules = date_rules if date_rules is not None else st.session_state.get("sku_agency_date_rules_2027", [])
+    if not rules:
+        return False
+    m_ag = re.match(r"^(\d{2})", str(ag_code).strip())
+    ag2 = m_ag.group(1) if m_ag else str(ag_code).strip()
+    art_norm = norm_article_name(article)
+    for r in rules:
+        if str(r.get("Action", "")).strip() != "Réactiver":
+            continue
+        r_sku = str(r.get("SKU", "") or "").strip()
+        r_ag = str(r.get("Agence", "") or "").strip()
+        if r_sku != "Tous les SKU" and norm_article_name(r_sku) != art_norm:
+            continue
+        if r_ag != "Toutes les agences":
+            m_ra = re.match(r"^(\d{2})", r_ag)
+            r_ag2 = m_ra.group(1) if m_ra else r_ag
+            if r_ag2 != ag2:
+                continue
+        return True
+    return False
+
+
+def apply_sku_agency_presence_2027(
+    df_in: pd.DataFrame,
+    week_labels: list[str],
+    week_meta: pd.DataFrame | None = None,
+    date_rules: list[dict] | None = None,
+) -> pd.DataFrame:
     if df_in.empty:
         return df_in
     df_out = df_in.copy()
-    mask_ok = pd.Series(
+    rules = date_rules if date_rules is not None else []
+
+    mask_base = pd.Series(
         [is_sku_present_in_agency_2027(a, g) for a, g in zip(df_out["Article"], df_out["ag_code"])],
         index=df_out.index,
     )
-    if mask_ok.all():
+
+    if not rules:
+        if mask_base.all():
+            return df_out
+        zero_cols = (
+            ["SARR_NC_hl_m", "Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl"]
+            + [f"Prev_2027_{m}" for m in MOIS_LBL]
+            + [f"Rup_2027_{m}" for m in MOIS_LBL]
+            + [f"Net_2027_{m}" for m in MOIS_LBL]
+            + [f"W_NC_{w}" for w in week_labels]
+            + [f"W_Rup_{w}" for w in week_labels]
+            + [f"W_Net_{w}" for w in week_labels]
+        )
+        zero_cols = [c for c in zero_cols if c in df_out.columns]
+        df_out.loc[~mask_base, zero_cols] = 0.0
+        df_out["Ajustement_2027_hl"] = df_out["Baseline_2027_NC_hl"] - df_out["PV_Annualise_2026_hl"]
+        df_out["Ajustement_2027_%"] = np.where(
+            df_out["PV_Annualise_2026_hl"] > 0,
+            (df_out["Baseline_2027_NC_hl"] / df_out["PV_Annualise_2026_hl"] - 1.0) * 100.0,
+            np.nan,
+        )
         return df_out
+
+    # Calendrier 2027 (365 jours)
+    d_start_2027 = datetime.date(2027, 1, 1)
+    n_days_2027 = 365
+    cal_dates = [d_start_2027 + datetime.timedelta(days=i) for i in range(n_days_2027)]
+    month_masks = [
+        np.array([d.month == (mi + 1) for d in cal_dates], dtype=bool)
+        for mi in range(12)
+    ]
+    week_masks = {}
+    if week_meta is not None and not week_meta.empty:
+        for _, wm_r in week_meta.iterrows():
+            w_lbl = str(wm_r["week_label"])
+            d0 = max(d_start_2027, wm_r["Debut"])
+            d1 = min(datetime.date(2027, 12, 31), wm_r["Fin"])
+            i0 = (d0 - d_start_2027).days
+            i1 = (d1 - d_start_2027).days
+            if 0 <= i0 <= i1 < n_days_2027:
+                week_masks[w_lbl] = (i0, i1)
+
+    # Normaliser les règles une seule fois
+    parsed_rules = []
+    for r in rules:
+        r_sku = str(r.get("SKU", "") or "").strip()
+        r_ag = str(r.get("Agence", "") or "").strip()
+        r_act = str(r.get("Action", "Désactiver") or "Désactiver").strip()
+        d_deb = r.get("Date_debut")
+        d_fin = r.get("Date_fin")
+        if isinstance(d_deb, str):
+            try:
+                d_deb = datetime.date.fromisoformat(d_deb[:10])
+            except ValueError:
+                continue
+        if isinstance(d_fin, str):
+            try:
+                d_fin = datetime.date.fromisoformat(d_fin[:10])
+            except ValueError:
+                continue
+        if not isinstance(d_deb, datetime.date) or not isinstance(d_fin, datetime.date):
+            continue
+        if d_fin < d_deb:
+            d_deb, d_fin = d_fin, d_deb
+        d_deb_c = max(d_start_2027, d_deb)
+        d_fin_c = min(datetime.date(2027, 12, 31), d_fin)
+        if d_fin_c < d_deb_c:
+            continue
+        m_ra = re.match(r"^(\d{2})", r_ag)
+        r_ag2 = m_ra.group(1) if m_ra else r_ag
+        parsed_rules.append({
+            "sku_all": (r_sku == "Tous les SKU"),
+            "sku_norm": norm_article_name(r_sku),
+            "ag_all": (r_ag == "Toutes les agences"),
+            "ag2": r_ag2,
+            "is_enable": (r_act == "Réactiver"),
+            "i0": (d_deb_c - d_start_2027).days,
+            "i1": (d_fin_c - d_start_2027).days,
+        })
+
     zero_cols = (
         ["SARR_NC_hl_m", "Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl"]
         + [f"Prev_2027_{m}" for m in MOIS_LBL]
@@ -599,7 +714,61 @@ def apply_sku_agency_presence_2027(df_in: pd.DataFrame, week_labels: list[str]) 
         + [f"W_Net_{w}" for w in week_labels]
     )
     zero_cols = [c for c in zero_cols if c in df_out.columns]
-    df_out.loc[~mask_ok, zero_cols] = 0.0
+
+    for idx in df_out.index:
+        art = str(df_out.at[idx, "Article"])
+        art_norm = norm_article_name(art)
+        ag_raw = str(df_out.at[idx, "ag_code"]).strip()
+        m_ag = re.match(r"^(\d{2})", ag_raw)
+        ag2 = m_ag.group(1) if m_ag else ag_raw
+        base_ok = bool(mask_base.at[idx])
+
+        matching = [
+            pr for pr in parsed_rules
+            if (pr["sku_all"] or pr["sku_norm"] == art_norm)
+            and (pr["ag_all"] or pr["ag2"] == ag2)
+        ]
+        if not matching:
+            if not base_ok:
+                df_out.loc[idx, zero_cols] = 0.0
+            continue
+
+        day_vec = np.ones(n_days_2027, dtype=bool) if base_ok else np.zeros(n_days_2027, dtype=bool)
+        for pr in matching:
+            day_vec[pr["i0"] : pr["i1"] + 1] = pr["is_enable"]
+
+        if not day_vec.any():
+            df_out.loc[idx, zero_cols] = 0.0
+            continue
+
+        for mi, m_lbl in enumerate(MOIS_LBL):
+            ratio_m = float(day_vec[month_masks[mi]].mean())
+            for pref in ("Prev_2027_", "Rup_2027_", "Net_2027_"):
+                col_m = f"{pref}{m_lbl}"
+                if col_m in df_out.columns:
+                    df_out.at[idx, col_m] = float(df_out.at[idx, col_m]) * ratio_m
+
+        for w_lbl in week_labels:
+            if w_lbl in week_masks:
+                i0, i1 = week_masks[w_lbl]
+                ratio_w = float(day_vec[i0 : i1 + 1].mean())
+            else:
+                ratio_w = 1.0 if base_ok else 0.0
+            for pref in ("W_NC_", "W_Rup_", "W_Net_"):
+                col_w = f"{pref}{w_lbl}"
+                if col_w in df_out.columns:
+                    df_out.at[idx, col_w] = float(df_out.at[idx, col_w]) * ratio_w
+
+        prev_cols_m = [f"Prev_2027_{m}" for m in MOIS_LBL if f"Prev_2027_{m}" in df_out.columns]
+        rup_cols_m = [f"Rup_2027_{m}" for m in MOIS_LBL if f"Rup_2027_{m}" in df_out.columns]
+        net_cols_m = [f"Net_2027_{m}" for m in MOIS_LBL if f"Net_2027_{m}" in df_out.columns]
+        if prev_cols_m:
+            df_out.at[idx, "Baseline_2027_NC_hl"] = float(df_out.loc[idx, prev_cols_m].sum())
+        if rup_cols_m:
+            df_out.at[idx, "Rupture_2027_hl"] = float(df_out.loc[idx, rup_cols_m].sum())
+        if net_cols_m:
+            df_out.at[idx, "Prev_2027_Contrainte_hl"] = float(df_out.loc[idx, net_cols_m].sum())
+
     df_out["Ajustement_2027_hl"] = df_out["Baseline_2027_NC_hl"] - df_out["PV_Annualise_2026_hl"]
     df_out["Ajustement_2027_%"] = np.where(
         df_out["PV_Annualise_2026_hl"] > 0,
@@ -4665,7 +4834,17 @@ if st.session_state["new_sku_apply_enabled"]:
         week_meta_2027,
     )
 
-df_res = apply_sku_agency_presence_2027(df_res, week_labels_2027)
+if "sku_agency_overrides_2027" not in st.session_state:
+    st.session_state["sku_agency_overrides_2027"] = {}
+if "sku_agency_date_rules_2027" not in st.session_state:
+    st.session_state["sku_agency_date_rules_2027"] = []
+
+df_res = apply_sku_agency_presence_2027(
+    df_res,
+    week_labels_2027,
+    week_meta=week_meta_2027,
+    date_rules=st.session_state["sku_agency_date_rules_2027"],
+)
 
 if calibrate_q1_2027:
     df_res = calibrate_q1_2027_targets(
@@ -4703,7 +4882,8 @@ if filter_active_2027_list:
         df_view["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | custom_norms)
     ].copy()
 _mask_pres_view = [
-    is_sku_present_in_agency_2027(a, g) for a, g in zip(df_view["Article"], df_view["ag_code"])
+    is_sku_present_in_agency_2027(a, g) or has_reactivation_rule_2027(a, g)
+    for a, g in zip(df_view["Article"], df_view["ag_code"])
 ]
 df_view = df_view[_mask_pres_view].copy()
 
@@ -5002,11 +5182,12 @@ with col_ppt_dl:
 # ==============================================================================
 # 4. ONGLETS D'ANALYSE
 # ==============================================================================
-tab1, tab2, tab_momentum, tab6, tab_contraintes, tab3, tab_heijunka, tab5, tab_mix, tab_budget = st.tabs([
+tab1, tab2, tab_momentum, tab6, tab_activation, tab_contraintes, tab3, tab_heijunka, tab5, tab_mix, tab_budget = st.tabs([
     "📋 Matrice d'ajustement SKU × Agence",
     "🔍 Zoom détaillé SKU par SKU",
     "📈 Momentum",
     "🆕 Nouveaux SKU 2027 (Saisie volumes)",
+    "☑️ Activation SKU × Agence 2027",
     "⚠️ Contraintes 2027 (Hors ruptures)",
     "📅 Prévisions 2027 (Mois & Semaines × Agence × SKU)",
     "📦 Besoin plannifié (Heijunka)",
@@ -6173,6 +6354,240 @@ with tab6:
         st.session_state["new_sku_overrides_map"] = new_map_updated
         st.session_state["custom_new_products_2027"] = new_custom_list
         st.rerun()
+
+with tab_activation:
+    st.subheader("Activation / Désactivation des SKU par Agence (2027)")
+    st.caption(
+        "Cochez une case pour activer le SKU dans l'agence en 2027, ou décochez-la pour le désactiver "
+        "(volumes 2027 mis à 0 hl et couple exclu de la vue). Cliquez sur « ✅ Appliquer la sélection » pour enregistrer."
+    )
+
+    _df_act_scope = df_res_base[df_res_base["Actif_3M"]].copy() if only_active else df_res_base.copy()
+    if filter_active_2027_list:
+        _custom_norms_act = {
+            norm_article_name(x.get("Article", ""))
+            for x in st.session_state.get("custom_new_products_2027", [])
+        }
+        _df_act_scope = _df_act_scope[
+            _df_act_scope["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | _custom_norms_act)
+        ].copy()
+
+    # Inclure aussi les éventuels nouveaux produits personnalisés saisis
+    _sku_list_act = sorted(_df_act_scope["Article"].dropna().astype(str).unique().tolist())
+    for _cp in st.session_state.get("custom_new_products_2027", []):
+        _cp_name = str(_cp.get("Article", "") or "").strip()
+        if _cp_name and _cp_name not in _sku_list_act:
+            _sku_list_act.append(_cp_name)
+    _sku_list_act = sorted(set(_sku_list_act))
+
+    _ag_df_act = (
+        df_res_base[["ag_code", "nom agence"]]
+        .dropna()
+        .drop_duplicates()
+        .copy()
+    )
+    _ag_df_act["ag2"] = _ag_df_act["ag_code"].astype(str).str.extract(r"^(\d{2})")[0].fillna(_ag_df_act["ag_code"].astype(str))
+    _ag_df_act = _ag_df_act.sort_values(["ag2", "nom agence"]).drop_duplicates("ag2")
+    _ag_pairs_act = list(zip(_ag_df_act["ag2"].tolist(), _ag_df_act["nom agence"].astype(str).tolist()))
+
+    if not _sku_list_act or not _ag_pairs_act:
+        st.info("Aucun SKU ou aucune agence disponible pour construire la matrice.")
+    else:
+        _overrides_act = st.session_state.get("sku_agency_overrides_2027", {})
+        _mat_rows = []
+        _nb_active_cells = 0
+        _nb_total_cells = len(_sku_list_act) * len(_ag_pairs_act)
+        for _art in _sku_list_act:
+            _row = {"SKU": _art}
+            for _ag2, _ag_name in _ag_pairs_act:
+                _val = bool(is_sku_present_in_agency_2027(_art, _ag2))
+                _row[_ag_name] = _val
+                if _val:
+                    _nb_active_cells += 1
+            _mat_rows.append(_row)
+        _df_mat_act = pd.DataFrame(_mat_rows)
+
+        _ak_m1, _ak_m2, _ak_m3, _ak_m4 = st.columns(4)
+        _ak_m1.metric("SKU", f"{len(_sku_list_act)}")
+        _ak_m2.metric("Agences", f"{len(_ag_pairs_act)}")
+        _ak_m3.metric("Couples actifs", f"{_nb_active_cells} / {_nb_total_cells}")
+        _ak_m4.metric("Modifications manuelles", f"{len(_overrides_act)}")
+
+        _col_cfg_act = {
+            "SKU": st.column_config.TextColumn("SKU", disabled=True, width="large"),
+        }
+        for _, _ag_name in _ag_pairs_act:
+            _col_cfg_act[_ag_name] = st.column_config.CheckboxColumn(
+                _ag_name,
+                default=True,
+                width="small",
+            )
+
+        with st.form("form_sku_agency_activation_2027", clear_on_submit=False):
+            _edited_mat = st.data_editor(
+                _df_mat_act,
+                use_container_width=True,
+                hide_index=True,
+                disabled=["SKU"],
+                column_config=_col_cfg_act,
+                height=560,
+                key="editor_sku_agency_activation_2027",
+            )
+            _bc_act1, _bc_act2, _ = st.columns([1.2, 1.3, 3.0])
+            _btn_apply_act = _bc_act1.form_submit_button("✅ Appliquer la sélection", type="primary")
+            _btn_reset_act = _bc_act2.form_submit_button("↺ Réinitialiser règles par défaut")
+
+        if _btn_apply_act:
+            _new_ov = dict(st.session_state.get("sku_agency_overrides_2027", {}))
+            for _, _er in _edited_mat.iterrows():
+                _art = str(_er["SKU"])
+                _anorm = norm_article_name(_art)
+                for _ag2, _ag_name in _ag_pairs_act:
+                    _checked = bool(_er[_ag_name])
+                    _default_v = bool(is_sku_present_in_agency_2027(_art, _ag2, use_overrides=False))
+                    if _checked != _default_v:
+                        _new_ov[(_anorm, _ag2)] = _checked
+                    else:
+                        _new_ov.pop((_anorm, _ag2), None)
+            st.session_state["sku_agency_overrides_2027"] = _new_ov
+            st.rerun()
+
+        if _btn_reset_act:
+            st.session_state["sku_agency_overrides_2027"] = {}
+            st.rerun()
+
+        _buf_act = io.BytesIO()
+        with pd.ExcelWriter(_buf_act, engine="openpyxl") as _w_act:
+            _df_mat_act.to_excel(_w_act, sheet_name="Activation_SKU_Agence_2027", index=False)
+        st.download_button(
+            "📥 Télécharger la matrice Activation SKU × Agence (.xlsx)",
+            data=_buf_act.getvalue(),
+            file_name="Activation_SKU_Agence_2027.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_activation_sku_ag_xlsx",
+        )
+
+        st.markdown("---")
+        st.markdown("#### 📅 Intervalles de dates (Désactivation / Réactivation 2027)")
+        st.caption(
+            "Définissez une période précise (**Date début** → **Date fin**) pour désactiver temporairement un SKU actif "
+            "ou réactiver un SKU désactivé dans une agence (ou toutes les agences). "
+            "Les prévisions mensuelles et hebdomadaires 2027 sont ajustées au prorata exact des jours actifs de chaque mois/semaine."
+        )
+
+        _date_rules_cur = st.session_state.get("sku_agency_date_rules_2027", [])
+        if _date_rules_cur:
+            _df_dr_init = pd.DataFrame([
+                {
+                    "Supprimer": False,
+                    "SKU": r.get("SKU", _sku_list_act[0]),
+                    "Agence": r.get("Agence", "Toutes les agences"),
+                    "Action": r.get("Action", "Désactiver"),
+                    "Date début": (
+                        datetime.date.fromisoformat(r["Date_debut"][:10])
+                        if isinstance(r.get("Date_debut"), str)
+                        else r.get("Date_debut", datetime.date(2027, 1, 1))
+                    ),
+                    "Date fin": (
+                        datetime.date.fromisoformat(r["Date_fin"][:10])
+                        if isinstance(r.get("Date_fin"), str)
+                        else r.get("Date_fin", datetime.date(2027, 12, 31))
+                    ),
+                    "Commentaire": str(r.get("Commentaire", "") or ""),
+                }
+                for r in _date_rules_cur
+            ])
+        else:
+            _df_dr_init = pd.DataFrame(
+                columns=["Supprimer", "SKU", "Agence", "Action", "Date début", "Date fin", "Commentaire"]
+            )
+
+        _sku_opts_dr = ["Tous les SKU"] + _sku_list_act
+        _ag_opts_dr = ["Toutes les agences"] + [n for _, n in _ag_pairs_act]
+
+        with st.form("form_sku_agency_date_rules_2027", clear_on_submit=False):
+            _edited_dr = st.data_editor(
+                _df_dr_init,
+                use_container_width=True,
+                hide_index=True,
+                num_rows="dynamic",
+                column_config={
+                    "Supprimer": st.column_config.CheckboxColumn("Supprimer", default=False, width="small"),
+                    "SKU": st.column_config.SelectboxColumn("SKU", options=_sku_opts_dr, default=_sku_list_act[0], required=True),
+                    "Agence": st.column_config.SelectboxColumn("Agence", options=_ag_opts_dr, default="Toutes les agences", required=True),
+                    "Action": st.column_config.SelectboxColumn("Action", options=["Désactiver", "Réactiver"], default="Désactiver", required=True),
+                    "Date début": st.column_config.DateColumn(
+                        "Date début",
+                        min_value=datetime.date(2027, 1, 1),
+                        max_value=datetime.date(2027, 12, 31),
+                        default=datetime.date(2027, 1, 1),
+                        format="DD/MM/YYYY",
+                        required=True,
+                    ),
+                    "Date fin": st.column_config.DateColumn(
+                        "Date fin",
+                        min_value=datetime.date(2027, 1, 1),
+                        max_value=datetime.date(2027, 12, 31),
+                        default=datetime.date(2027, 12, 31),
+                        format="DD/MM/YYYY",
+                        required=True,
+                    ),
+                    "Commentaire": st.column_config.TextColumn("Commentaire", width="large", default=""),
+                },
+                key="editor_sku_agency_date_rules_2027",
+            )
+            _bdr1, _bdr2, _ = st.columns([1.3, 1.3, 3.0])
+            _btn_apply_dr = _bdr1.form_submit_button("✅ Appliquer les intervalles", type="primary")
+            _btn_del_dr = _bdr2.form_submit_button("🗑️ Supprimer la sélection")
+
+        def _extract_date_rules(_df_in, exclude_checked: bool = False):
+            _out = []
+            for _, _rr in _df_in.iterrows():
+                if exclude_checked and bool(_rr.get("Supprimer", False)):
+                    continue
+                _s_v = str(_rr.get("SKU", "") or "").strip()
+                _a_v = str(_rr.get("Agence", "") or "").strip()
+                _act_v = str(_rr.get("Action", "Désactiver") or "Désactiver").strip()
+                _d0 = _rr.get("Date début")
+                _d1 = _rr.get("Date fin")
+                if not _s_v or not _a_v or pd.isna(_d0) or pd.isna(_d1):
+                    continue
+                if isinstance(_d0, pd.Timestamp):
+                    _d0 = _d0.date()
+                if isinstance(_d1, pd.Timestamp):
+                    _d1 = _d1.date()
+                if _d1 < _d0:
+                    _d0, _d1 = _d1, _d0
+                _out.append({
+                    "SKU": _s_v,
+                    "Agence": _a_v,
+                    "Action": _act_v,
+                    "Date_debut": _d0.isoformat() if isinstance(_d0, datetime.date) else str(_d0)[:10],
+                    "Date_fin": _d1.isoformat() if isinstance(_d1, datetime.date) else str(_d1)[:10],
+                    "Commentaire": str(_rr.get("Commentaire", "") or "").strip(),
+                })
+            return _out
+
+        if _btn_apply_dr:
+            st.session_state["sku_agency_date_rules_2027"] = _extract_date_rules(_edited_dr)
+            st.rerun()
+
+        if _btn_del_dr:
+            _nb_chk_dr = int(_edited_dr["Supprimer"].fillna(False).astype(bool).sum()) if "Supprimer" in _edited_dr.columns else 0
+            if _nb_chk_dr == 0:
+                st.warning("Cochez au moins une ligne dans la colonne « Supprimer » avant de supprimer.")
+            else:
+                st.session_state["sku_agency_date_rules_2027"] = _extract_date_rules(_edited_dr, exclude_checked=True)
+                st.rerun()
+
+        st.session_state.setdefault("sop_tabs_context", {})["activation_sku_agence_2027"] = {
+            "nb_sku": len(_sku_list_act),
+            "nb_agences": len(_ag_pairs_act),
+            "couples_actifs": _nb_active_cells,
+            "couples_total": _nb_total_cells,
+            "modifications_manuelles": len(_overrides_act),
+            "regles_dates": _date_rules_cur,
+        }
 
 with tab_contraintes:
     st.subheader("Contraintes 2027 hors ruptures (SKU × Mois × Agence)")
@@ -7690,7 +8105,10 @@ with tab_budget:
             _bo_all["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | _bo_custom)
         ].copy()
     _bo_all = _bo_all[
-        [is_sku_present_in_agency_2027(a, g) for a, g in zip(_bo_all["Article"], _bo_all["ag_code"])]
+        [
+            is_sku_present_in_agency_2027(a, g) or has_reactivation_rule_2027(a, g)
+            for a, g in zip(_bo_all["Article"], _bo_all["ag_code"])
+        ]
     ].copy()
     _bo_sb = _bo_all["Article"].apply(classify_segment_brand)
     _bo_all["Segment"] = _bo_sb.apply(lambda x: x[0])
