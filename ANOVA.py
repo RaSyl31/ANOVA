@@ -6665,14 +6665,13 @@ with tab_activation:
             }
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stHorizontalBlock"] {
                 gap: 2px !important;
-                align-items: stretch !important;
+                align-items: center !important;
             }
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="column"],
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stColumn"] {
                 padding: 0 !important;
                 min-width: 0 !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stElementContainer"],
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] {
                 width: 100% !important;
                 margin: 0 !important;
@@ -6684,71 +6683,53 @@ with tab_activation:
                 align-items: center !important;
                 gap: 0 !important;
                 width: 100% !important;
-                min-width: 100% !important;
-                height: 30px !important;
-                min-height: 30px !important;
+                height: 28px !important;
+                min-height: 28px !important;
                 padding: 0 !important;
                 margin: 0 !important;
-                box-sizing: border-box !important;
-                border-radius: 2px !important;
+                border-radius: 3px !important;
                 cursor: pointer !important;
+                box-sizing: border-box !important;
             }
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label [data-testid="stWidgetLabel"] {
                 display: none !important;
             }
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label:has(input:checked) {
-                background-color: #009e52 !important;
-                border: 1px solid #00703a !important;
+                background-color: #15803d !important;
+                border: 1px solid #166534 !important;
             }
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label:has(input:not(:checked)) {
-                background-color: #e60000 !important;
-                border: 1px solid rgba(255, 255, 255, 0.85) !important;
+                background-color: #b91c1c !important;
+                border: 1px solid #991b1b !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label > span:first-of-type {
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label span {
                 background-color: #ffffff !important;
-                background-image: none !important;
-                border: 1.5px solid #111111 !important;
+                border: 1px solid #1f2937 !important;
                 border-radius: 2px !important;
-                width: 15px !important;
-                height: 15px !important;
-                min-width: 15px !important;
-                min-height: 15px !important;
                 margin: 0 !important;
-                padding: 0 !important;
-                box-shadow: none !important;
-                display: flex !important;
-                align-items: center !important;
-                justify-content: center !important;
-                position: relative !important;
+                filter: grayscale(1) !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label > span:first-of-type svg,
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label > span:first-of-type svg path {
-                fill: #111111 !important;
-                stroke: #111111 !important;
-                color: #111111 !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label:has(input:checked) > span:first-of-type::after {
-                border-color: #111111 !important;
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label span svg,
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label span svg path {
+                fill: #111827 !important;
+                stroke: #111827 !important;
             }
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] input[type="checkbox"] {
-                accent-color: #111111 !important;
+                filter: grayscale(1) !important;
+                accent-color: #15803d !important;
             }
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stFormSubmitButton"] {
-                margin-top: 8px !important;
+                margin-top: 10px !important;
             }
             </style>
-            <div style='display:flex;gap:18px;align-items:center;font-size:0.84rem;margin:4px 0 8px 0;'>
+            <div style='display:flex;gap:16px;align-items:center;font-size:0.84rem;margin:4px 0 8px 0;'>
                 <span style='display:inline-flex;align-items:center;gap:6px;'>
-                    <span style='width:18px;height:14px;border-radius:2px;background:#009e52;border:1px solid #00703a;display:inline-flex;align-items:center;justify-content:center;'>
-                        <span style='width:8px;height:8px;background:#fff;border:1px solid #111;display:inline-block;'></span>
-                    </span>
-                    <span style='color:#d1fae5;font-weight:600;'>Coché = Actif (non vide)</span>
+                    <span style='width:14px;height:14px;border-radius:3px;background:#15803d;display:inline-block;'></span>
+                    <span style='color:#d1fae5;font-weight:600;'>Coché = Actif</span>
                 </span>
                 <span style='display:inline-flex;align-items:center;gap:6px;'>
-                    <span style='width:18px;height:14px;border-radius:2px;background:#e60000;border:1px solid rgba(255,255,255,0.82);display:inline-flex;align-items:center;justify-content:center;'>
-                        <span style='width:8px;height:8px;background:#fff;border:1px solid #111;display:inline-block;'></span>
-                    </span>
-                    <span style='color:#fee2e2;font-weight:600;'>Décoché = Désactivé (vide)</span>
+                    <span style='width:14px;height:14px;border-radius:3px;background:#b91c1c;display:inline-block;'></span>
+                    <span style='color:#fee2e2;font-weight:600;'>Décoché = Vide / Désactivé</span>
                 </span>
             </div>
             """,
@@ -6779,7 +6760,7 @@ with tab_activation:
                     _row_cols = st.columns(_col_widths_act)
                     _row_cols[0].markdown(
                         f"<div title='{_html_act.escape(_art)}' style='font-size:11.5px;color:#e2f5ee;"
-                        f"height:30px;line-height:30px;padding:0 8px;white-space:nowrap;overflow:hidden;"
+                        f"height:28px;line-height:28px;padding:0 8px;white-space:nowrap;overflow:hidden;"
                         f"text-overflow:ellipsis;background:#072122;border-radius:2px;border:1px solid #123638;'>{_html_act.escape(_art)}</div>",
                         unsafe_allow_html=True,
                     )
