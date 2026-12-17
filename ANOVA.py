@@ -673,6 +673,41 @@ def is_sku_agency_active_any_day_2027(
     return bool(day_vec.any())
 
 
+def is_sku_agency_active_on_date_2027(
+    article: str,
+    ag_code: str,
+    ref_date: datetime.date | None = None,
+    date_rules: list[dict] | None = None,
+) -> bool:
+    """Retourne le statut effectif (coché/décoché) d'un couple SKU × Agence à une date donnée."""
+    d_ref = ref_date if ref_date is not None else datetime.date.today()
+    status = bool(is_sku_present_in_agency_2027(article, ag_code))
+    rules = date_rules if date_rules is not None else st.session_state.get("sku_agency_date_rules_2027", [])
+    if not rules:
+        return status
+    m_ag = re.match(r"^(\d{2})", str(ag_code).strip())
+    ag2 = m_ag.group(1) if m_ag else str(ag_code).strip()
+    art_norm = norm_article_name(article)
+    for r in rules:
+        r_sku = str(r.get("SKU", "") or "").strip()
+        r_ag = str(r.get("Agence", "") or "").strip()
+        if r_sku != "Tous les SKU" and norm_article_name(r_sku) != art_norm:
+            continue
+        if r_ag != "Toutes les agences":
+            m_ra = re.match(r"^(\d{2})", r_ag)
+            r_ag2 = m_ra.group(1) if m_ra else r_ag
+            if r_ag2 != ag2:
+                continue
+        d0 = _parse_iso_date_safe(r.get("Date_debut"))
+        d1 = _parse_iso_date_safe(r.get("Date_fin"))
+        if d0 is None or d1 is None:
+            continue
+        if d1 < d0:
+            d0, d1 = d1, d0
+        if d0 <= d_ref <= d1:
+            status = (str(r.get("Action", "Désactiver") or "Désactiver").strip() == "Réactiver")
+    return status
+
 def build_sku_agency_date_alerts_df(
     date_rules: list[dict] | None = None,
     today: datetime.date | None = None,
@@ -6529,19 +6564,31 @@ with tab_activation:
     if not _sku_list_act or not _ag_pairs_act:
         st.info("Aucun SKU ou aucune agence disponible pour construire la matrice.")
     else:
+        _today_act = datetime.date.today()
         _overrides_act = st.session_state.get("sku_agency_overrides_2027", {})
+        _rules_for_mat = st.session_state.get("sku_agency_date_rules_2027", [])
+        _mat_ver = st.session_state.setdefault("activation_mat_ver", 0)
         _mat_rows = []
         _nb_active_cells = 0
+        _nb_date_overridden = 0
         _nb_total_cells = len(_sku_list_act) * len(_ag_pairs_act)
         for _art in _sku_list_act:
             _row = {"SKU": _art}
             for _ag2, _ag_name in _ag_pairs_act:
-                _val = bool(is_sku_present_in_agency_2027(_art, _ag2))
+                _base_val = bool(is_sku_present_in_agency_2027(_art, _ag2))
+                _val = bool(is_sku_agency_active_on_date_2027(_art, _ag2, ref_date=_today_act, date_rules=_rules_for_mat))
+                if _val != _base_val:
+                    _nb_date_overridden += 1
                 _row[_ag_name] = _val
                 if _val:
                     _nb_active_cells += 1
             _mat_rows.append(_row)
         _df_mat_act = pd.DataFrame(_mat_rows)
+        if _nb_date_overridden > 0:
+            st.info(
+                f"🔄 **{_nb_date_overridden} cellule(s)** ajustée(s) automatiquement dans la matrice "
+                f"selon les intervalles de dates en cours au **{_today_act.strftime('%d/%m/%Y')}**."
+            )
 
         _ak_m1, _ak_m2, _ak_m3, _ak_m4 = st.columns(4)
         _ak_m1.metric("SKU", f"{len(_sku_list_act)}")
@@ -6567,7 +6614,7 @@ with tab_activation:
                 disabled=["SKU"],
                 column_config=_col_cfg_act,
                 height=560,
-                key="editor_sku_agency_activation_2027",
+                key=f"editor_sku_agency_activation_2027_{_mat_ver}",
             )
             _bc_act1, _bc_act2, _ = st.columns([1.2, 1.3, 3.0])
             _btn_apply_act = _bc_act1.form_submit_button("✅ Appliquer la sélection", type="primary")
@@ -6580,16 +6627,21 @@ with tab_activation:
                 _anorm = norm_article_name(_art)
                 for _ag2, _ag_name in _ag_pairs_act:
                     _checked = bool(_er[_ag_name])
+                    _displayed_v = bool(is_sku_agency_active_on_date_2027(_art, _ag2, ref_date=_today_act, date_rules=_rules_for_mat))
+                    if _checked == _displayed_v:
+                        continue
                     _default_v = bool(is_sku_present_in_agency_2027(_art, _ag2, use_overrides=False))
                     if _checked != _default_v:
                         _new_ov[(_anorm, _ag2)] = _checked
                     else:
                         _new_ov.pop((_anorm, _ag2), None)
             st.session_state["sku_agency_overrides_2027"] = _new_ov
+            st.session_state["activation_mat_ver"] = _mat_ver + 1
             st.rerun()
 
         if _btn_reset_act:
             st.session_state["sku_agency_overrides_2027"] = {}
+            st.session_state["activation_mat_ver"] = _mat_ver + 1
             st.rerun()
 
         _buf_act = io.BytesIO()
@@ -6706,6 +6758,7 @@ with tab_activation:
 
         if _btn_apply_dr:
             st.session_state["sku_agency_date_rules_2027"] = _extract_date_rules(_edited_dr)
+            st.session_state["activation_mat_ver"] = _mat_ver + 1
             st.rerun()
 
         if _btn_del_dr:
@@ -6714,6 +6767,7 @@ with tab_activation:
                 st.warning("Cochez au moins une ligne dans la colonne « Supprimer » avant de supprimer.")
             else:
                 st.session_state["sku_agency_date_rules_2027"] = _extract_date_rules(_edited_dr, exclude_checked=True)
+                st.session_state["activation_mat_ver"] = _mat_ver + 1
                 st.rerun()
 
         _df_al_tab_act = build_sku_agency_date_alerts_df(_date_rules_cur)
