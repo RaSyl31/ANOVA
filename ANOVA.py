@@ -609,6 +609,131 @@ def has_reactivation_rule_2027(article: str, ag_code: str, date_rules: list[dict
     return False
 
 
+
+def _parse_iso_date_safe(val):
+    if isinstance(val, pd.Timestamp):
+        return val.date()
+    if isinstance(val, datetime.date):
+        return val
+    if isinstance(val, str):
+        try:
+            return datetime.date.fromisoformat(val.strip()[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def is_sku_agency_active_any_day_2027(
+    article: str,
+    ag_code: str,
+    date_rules: list[dict] | None = None,
+) -> bool:
+    base_ok = bool(is_sku_present_in_agency_2027(article, ag_code))
+    rules = date_rules if date_rules is not None else st.session_state.get("sku_agency_date_rules_2027", [])
+    if not rules:
+        return base_ok
+    m_ag = re.match(r"^(\d{2})", str(ag_code).strip())
+    ag2 = m_ag.group(1) if m_ag else str(ag_code).strip()
+    art_norm = norm_article_name(article)
+    d_start = datetime.date(2027, 1, 1)
+    d_end = datetime.date(2027, 12, 31)
+    n_days = 365
+
+    matching = []
+    for r in rules:
+        r_sku = str(r.get("SKU", "") or "").strip()
+        r_ag = str(r.get("Agence", "") or "").strip()
+        if r_sku != "Tous les SKU" and norm_article_name(r_sku) != art_norm:
+            continue
+        if r_ag != "Toutes les agences":
+            m_ra = re.match(r"^(\d{2})", r_ag)
+            r_ag2 = m_ra.group(1) if m_ra else r_ag
+            if r_ag2 != ag2:
+                continue
+        d0 = _parse_iso_date_safe(r.get("Date_debut"))
+        d1 = _parse_iso_date_safe(r.get("Date_fin"))
+        if d0 is None or d1 is None:
+            continue
+        if d1 < d0:
+            d0, d1 = d1, d0
+        d0_c = max(d_start, d0)
+        d1_c = min(d_end, d1)
+        if d1_c < d0_c:
+            continue
+        matching.append((
+            (d0_c - d_start).days,
+            (d1_c - d_start).days,
+            str(r.get("Action", "Désactiver") or "Désactiver").strip() == "Réactiver",
+        ))
+    if not matching:
+        return base_ok
+    day_vec = np.ones(n_days, dtype=bool) if base_ok else np.zeros(n_days, dtype=bool)
+    for i0, i1, is_en in matching:
+        day_vec[i0 : i1 + 1] = is_en
+    return bool(day_vec.any())
+
+
+def build_sku_agency_date_alerts_df(
+    date_rules: list[dict] | None = None,
+    today: datetime.date | None = None,
+) -> pd.DataFrame:
+    rules = date_rules if date_rules is not None else st.session_state.get("sku_agency_date_rules_2027", [])
+    cols = ["SKU", "Agence", "Action", "Date début", "Date fin", "Jours restants", "Statut", "Commentaire", "_sort_key", "_active_alert"]
+    if not rules:
+        return pd.DataFrame(columns=cols)
+    ref_day = today if today is not None else datetime.date.today()
+    rows = []
+    for r in rules:
+        d0 = _parse_iso_date_safe(r.get("Date_debut"))
+        d1 = _parse_iso_date_safe(r.get("Date_fin"))
+        if d0 is None or d1 is None:
+            continue
+        if d1 < d0:
+            d0, d1 = d1, d0
+        days_to_start = (d0 - ref_day).days
+        days_to_end = (d1 - ref_day).days
+        if days_to_end < 0:
+            statut = "✅ Terminé"
+            j_rest_txt = f"Terminé ({abs(days_to_end)} j)"
+            active_al = False
+            sort_k = 4
+        elif days_to_start <= 0 <= days_to_end:
+            statut = "🚨 En cours"
+            j_rest_txt = f"En cours (fin dans {days_to_end} j)"
+            active_al = True
+            sort_k = 0
+        elif days_to_start <= 7:
+            statut = "⚠️ Imminent (≤ 7 j)"
+            j_rest_txt = f"J-{days_to_start}"
+            active_al = True
+            sort_k = 1
+        elif days_to_start <= 30:
+            statut = "⏳ Bientôt (≤ 30 j)"
+            j_rest_txt = f"J-{days_to_start}"
+            active_al = True
+            sort_k = 2
+        else:
+            statut = "📅 Planifié"
+            j_rest_txt = f"J-{days_to_start}"
+            active_al = True
+            sort_k = 3
+        rows.append({
+            "SKU": str(r.get("SKU", "") or ""),
+            "Agence": str(r.get("Agence", "") or ""),
+            "Action": str(r.get("Action", "Désactiver") or "Désactiver"),
+            "Date début": d0.strftime("%d/%m/%Y"),
+            "Date fin": d1.strftime("%d/%m/%Y"),
+            "Jours restants": j_rest_txt,
+            "Statut": statut,
+            "Commentaire": str(r.get("Commentaire", "") or ""),
+            "_sort_key": (sort_k, days_to_start),
+            "_active_alert": active_al,
+        })
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    df_al = pd.DataFrame(rows).sort_values("_sort_key").reset_index(drop=True)
+    return df_al
+
 def apply_sku_agency_presence_2027(
     df_in: pd.DataFrame,
     week_labels: list[str],
@@ -1048,7 +1173,7 @@ def calibrate_q1_2027_targets(
     if filter_active_2027:
         custom_norms = {norm_article_name(x.get("Article", "")) for x in (custom_products or [])}
         mask_pres = pd.Series(
-            [is_sku_present_in_agency_2027(a, g) for a, g in zip(df_out["Article"], df_out["ag_code"])],
+            [is_sku_agency_active_any_day_2027(a, g) for a, g in zip(df_out["Article"], df_out["ag_code"])],
             index=df_out.index,
         )
         mask_scope = (
@@ -4882,7 +5007,7 @@ if filter_active_2027_list:
         df_view["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | custom_norms)
     ].copy()
 _mask_pres_view = [
-    is_sku_present_in_agency_2027(a, g) or has_reactivation_rule_2027(a, g)
+    is_sku_agency_active_any_day_2027(a, g)
     for a, g in zip(df_view["Article"], df_view["ag_code"])
 ]
 df_view = df_view[_mask_pres_view].copy()
@@ -4970,7 +5095,10 @@ _df_al_mom_filtered_top = _filter_momentum_alerts(
 _n_al_baisse_top = int((_df_al_mom_filtered_top["Momentum_%"] < 0).sum())
 _n_al_hausse_top = int((_df_al_mom_filtered_top["Momentum_%"] > 0).sum())
 _n_al_rup = len(_df_al_rup)
-_n_al_tot = _n_al_baisse_top + _n_al_hausse_top + _n_al_rup
+_df_al_dates_all = build_sku_agency_date_alerts_df()
+_df_al_dates_active = _df_al_dates_all[_df_al_dates_all["_active_alert"]].copy() if not _df_al_dates_all.empty else _df_al_dates_all.copy()
+_n_al_dates = len(_df_al_dates_active)
+_n_al_tot = _n_al_baisse_top + _n_al_hausse_top + _n_al_rup + _n_al_dates
 
 
 def _render_alerts_body():
@@ -5006,10 +5134,11 @@ def _render_alerts_body():
     _n_baisse = len(_df_al_baisse)
     _n_hausse = len(_df_al_hausse)
 
-    _ak1, _ak2, _ak3 = st.columns(3)
+    _ak1, _ak2, _ak3, _ak4 = st.columns(4)
     _ak1.metric("📉 Momentum en baisse (< 0 %)", f"{_n_baisse} couples")
     _ak2.metric("📈 Momentum en hausse (> 0 %)", f"{_n_hausse} couples")
     _ak3.metric("🚨 Ruptures élevées (≥ 5 %)", f"{_n_al_rup} couples")
+    _ak4.metric("📅 Désact./Réact. SKU", f"{_n_al_dates} alerte(s)")
 
     _cols_al_mom = [
         "nom agence", "Article", "Format", "Segment",
@@ -5022,10 +5151,11 @@ def _render_alerts_body():
         "Baseline_2027_NC_hl", "Action_SOP",
     ]
 
-    _t_al1, _t_al2, _t_al3 = st.tabs([
+    _t_al1, _t_al2, _t_al3, _t_al4 = st.tabs([
         f"📉 Momentum en baisse ({_n_baisse})",
         f"📈 Momentum en hausse ({_n_hausse})",
         f"🚨 Ruptures élevées ≥ 5 % ({_n_al_rup})",
+        f"📅 Désact./Réact. SKU ({_n_al_dates})",
     ])
     with _t_al1:
         if _df_al_baisse.empty:
@@ -5072,6 +5202,12 @@ def _render_alerts_body():
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 key="dl_alert_rup_xlsx",
             )
+    with _t_al4:
+        if _df_al_dates_all.empty:
+            st.info("Aucune date de désactivation ou réactivation SKU × Agence planifiée.")
+        else:
+            _cols_al_d = ["SKU", "Agence", "Action", "Date début", "Date fin", "Jours restants", "Statut", "Commentaire"]
+            render_sop_table(_df_al_dates_all[_cols_al_d], max_rows=200)
 
 
 with _alert_btn_slot.container():
@@ -6468,11 +6604,11 @@ with tab_activation:
         )
 
         st.markdown("---")
-        st.markdown("#### 📅 Intervalles de dates (Désactivation / Réactivation 2027)")
+        st.markdown("#### 📅 Intervalles de dates (Désactivation / Réactivation 2026–2027)")
         st.caption(
-            "Définissez une période précise (**Date début** → **Date fin**) pour désactiver temporairement un SKU actif "
-            "ou réactiver un SKU désactivé dans une agence (ou toutes les agences). "
-            "Les prévisions mensuelles et hebdomadaires 2027 sont ajustées au prorata exact des jours actifs de chaque mois/semaine."
+            "Définissez une période précise (**Date début** → **Date fin**, à partir de 2026) pour désactiver temporairement "
+            "un SKU actif ou réactiver un SKU désactivé dans une agence (ou toutes les agences). "
+            "Les modifications sont prises en compte dans tous les onglets de l'outil (prorata exact des jours actifs sur 2027)."
         )
 
         _date_rules_cur = st.session_state.get("sku_agency_date_rules_2027", [])
@@ -6518,7 +6654,7 @@ with tab_activation:
                     "Action": st.column_config.SelectboxColumn("Action", options=["Désactiver", "Réactiver"], default="Désactiver", required=True),
                     "Date début": st.column_config.DateColumn(
                         "Date début",
-                        min_value=datetime.date(2027, 1, 1),
+                        min_value=datetime.date(2026, 1, 1),
                         max_value=datetime.date(2027, 12, 31),
                         default=datetime.date(2027, 1, 1),
                         format="DD/MM/YYYY",
@@ -6526,7 +6662,7 @@ with tab_activation:
                     ),
                     "Date fin": st.column_config.DateColumn(
                         "Date fin",
-                        min_value=datetime.date(2027, 1, 1),
+                        min_value=datetime.date(2026, 1, 1),
                         max_value=datetime.date(2027, 12, 31),
                         default=datetime.date(2027, 12, 31),
                         format="DD/MM/YYYY",
@@ -6579,6 +6715,24 @@ with tab_activation:
             else:
                 st.session_state["sku_agency_date_rules_2027"] = _extract_date_rules(_edited_dr, exclude_checked=True)
                 st.rerun()
+
+        _df_al_tab_act = build_sku_agency_date_alerts_df(_date_rules_cur)
+        if not _df_al_tab_act.empty:
+            _df_act_on = _df_al_tab_act[_df_al_tab_act["_active_alert"]]
+            if not _df_act_on.empty:
+                _nb_imm = int(_df_act_on["Statut"].str.contains("En cours|Imminent", na=False).sum())
+                if _nb_imm > 0:
+                    st.error(
+                        f"🚨 **{len(_df_act_on)} alerte(s) Désactivation / Réactivation** "
+                        f"(dont **{_nb_imm}** en cours ou ≤ 7 jours) par rapport au **{datetime.date.today().strftime('%d/%m/%Y')}**."
+                    )
+                else:
+                    st.warning(
+                        f"⏳ **{len(_df_act_on)} échéance(s) Désactivation / Réactivation** planifiée(s) "
+                        f"par rapport au **{datetime.date.today().strftime('%d/%m/%Y')}**."
+                    )
+            _cols_al_act = ["SKU", "Agence", "Action", "Date début", "Date fin", "Jours restants", "Statut", "Commentaire"]
+            render_sop_table(_df_al_tab_act[_cols_al_act], max_rows=100)
 
         st.session_state.setdefault("sop_tabs_context", {})["activation_sku_agence_2027"] = {
             "nb_sku": len(_sku_list_act),
@@ -8106,7 +8260,7 @@ with tab_budget:
         ].copy()
     _bo_all = _bo_all[
         [
-            is_sku_present_in_agency_2027(a, g) or has_reactivation_rule_2027(a, g)
+            is_sku_agency_active_any_day_2027(a, g)
             for a, g in zip(_bo_all["Article"], _bo_all["ag_code"])
         ]
     ].copy()
