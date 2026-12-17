@@ -547,6 +547,36 @@ DEFAULT_NEW_SKU_VOLUMES_2027 = {
 }
 
 
+AGENCY_REGIONS_SOP = {
+    "11": "CENTRE",
+    "12": "CENTRE",
+    "03": "NORD",
+    "07": "NORD",
+    "18": "NORD",
+    "19": "NORD",
+    "21": "NORD",
+    "09": "EST",
+    "01": "EST",
+    "04": "SUD",
+    "05": "SUD",
+    "06": "SUD",
+    "08": "SUD",
+    "23": "SUD",
+    "24": "SUD",
+}
+REGION_ORDER_SOP = ["CENTRE", "NORD", "EST", "SUD"]
+
+
+def get_agency_region_sop(ag_value: str) -> str:
+    s = str(ag_value or "").strip()
+    m = re.match(r"^(\d{1,2})", s)
+    if m:
+        code2 = m.group(1).zfill(2)
+        if code2 in AGENCY_REGIONS_SOP:
+            return AGENCY_REGIONS_SOP[code2]
+    return "AUTRE"
+
+
 NORD_AGENCIES_2027 = {"03", "18", "19", "21"}
 AUTRES_AGENCIES_2027 = {"01", "04", "05", "06", "07", "08", "09", "11", "12", "23", "24"}
 
@@ -5052,8 +5082,17 @@ _seg_brand_view = df_view["Article"].apply(classify_segment_brand)
 df_view["Segment"] = _seg_brand_view.apply(lambda x: x[0])
 df_view["Marque"] = _seg_brand_view.apply(lambda x: x[1])
 
-# Filtres transversaux (en cascade Segment -> Marque -> SKU)
-col_f1, col_f2, col_f3 = st.columns(3)
+df_view["Region_SOP"] = df_view["ag_code"].apply(get_agency_region_sop)
+
+# Filtres transversaux (en cascade Région -> Agence, Segment -> Marque -> SKU)
+col_f0, col_f1, col_f2, col_f3 = st.columns(4)
+with col_f0:
+    _reg_avail = [r for r in REGION_ORDER_SOP if r in set(df_view["Region_SOP"].unique())]
+    _reg_extra = sorted(set(df_view["Region_SOP"].unique()) - set(_reg_avail))
+    sel_reg = st.multiselect("Filtrer par Région", _reg_avail + _reg_extra, key="filter_region_top")
+if sel_reg:
+    df_view = df_view[df_view["Region_SOP"].isin(sel_reg)]
+
 with col_f1:
     sel_ag = st.multiselect("Filtrer par Agence", sorted(df_view["nom agence"].unique()))
 if sel_ag:
@@ -5139,6 +5178,7 @@ _n_al_tot = _n_al_baisse_top + _n_al_hausse_top + _n_al_rup + _n_al_dates
 def _render_alerts_body():
     _f_parts = []
     for _lbl, _vals in [
+        ("Région", sel_reg),
         ("Agence", sel_ag),
         ("Segment", sel_seg),
         ("Marque", sel_marque),
@@ -5369,7 +5409,7 @@ tab1, tab2, tab_momentum, tab6, tab_activation, tab_contraintes, tab3, tab_heiju
 
 st.session_state["sop_tabs_context"] = {
     "filtres_actifs": {
-        "Agence": sel_ag, "Segment": sel_seg, "Marque": sel_marque,
+        "Region": sel_reg, "Agence": sel_ag, "Segment": sel_seg, "Marque": sel_marque,
         "SKU": sel_sku, "Format": sel_fmt, "Decision_SOP": sel_act,
     },
     "previsions_mensuelles_2027": {
@@ -5492,16 +5532,21 @@ with tab2:
         st.warning("Aucun SKU disponible avec les filtres sélectionnés.")
     else:
         sku_options = ["Tout"] + sorted(df_view["Article"].unique())
-        c1, c2 = st.columns(2)
+        c1, c_reg2, c2 = st.columns(3)
         sku_sel = c1.selectbox("Sélectionner un SKU actif", sku_options)
 
         if sku_sel == "Tout":
-            ag_options = ["Tout"] + sorted(df_view["nom agence"].unique())
-            df_pair_scope = df_view
+            df_pair_scope = df_view.copy()
         else:
-            ag_options = ["Tout"] + sorted(df_view[df_view["Article"] == sku_sel]["nom agence"].unique())
-            df_pair_scope = df_view[df_view["Article"] == sku_sel]
+            df_pair_scope = df_view[df_view["Article"] == sku_sel].copy()
 
+        _reg2_avail = [r for r in REGION_ORDER_SOP if r in set(df_pair_scope["Region_SOP"].unique())]
+        _reg2_extra = sorted(set(df_pair_scope["Region_SOP"].unique()) - set(_reg2_avail))
+        reg_sel_2 = c_reg2.selectbox("Sélectionner une Région", ["Tout"] + _reg2_avail + _reg2_extra, key="tab2_reg_filter")
+        if reg_sel_2 != "Tout":
+            df_pair_scope = df_pair_scope[df_pair_scope["Region_SOP"] == reg_sel_2]
+
+        ag_options = ["Tout"] + sorted(df_pair_scope["nom agence"].unique())
         ag_sel = c2.selectbox("Sélectionner une Agence", ag_options)
         if ag_sel != "Tout":
             df_pair_scope = df_pair_scope[df_pair_scope["nom agence"] == ag_sel]
@@ -5764,11 +5809,20 @@ with tab2:
 with tab3:
     st.subheader("Prévisions complètes 2027 — Mois & Semaines (Lun → Sam hors fériés)")
 
-    col_27_f1, col_27_f2, col_27_opt, col_27_view = st.columns([2, 2, 2, 1.8])
+    col_27_fr, col_27_f1, col_27_f2, col_27_opt, col_27_view = st.columns([1.4, 1.8, 1.8, 1.8, 1.6])
+    with col_27_fr:
+        _reg27_avail = [r for r in REGION_ORDER_SOP if r in set(df_view["Region_SOP"].unique())]
+        _reg27_extra = sorted(set(df_view["Region_SOP"].unique()) - set(_reg27_avail))
+        sel_reg_27 = st.multiselect(
+            "Filtrer par Région (2027)",
+            _reg27_avail + _reg27_extra,
+            key="tab27_reg_filter",
+        )
+    _df_27_ag_opts = df_view[df_view["Region_SOP"].isin(sel_reg_27)] if sel_reg_27 else df_view
     with col_27_f1:
         sel_ag_27 = st.multiselect(
             "Filtrer par Agence (2027)",
-            sorted(df_view["nom agence"].unique()),
+            sorted(_df_27_ag_opts["nom agence"].unique()),
             key="tab27_ag_filter",
         )
     with col_27_f2:
@@ -5792,6 +5846,8 @@ with tab3:
         )
 
     df_27 = df_view.copy()
+    if sel_reg_27:
+        df_27 = df_27[df_27["Region_SOP"].isin(sel_reg_27)]
     if sel_ag_27:
         df_27 = df_27[df_27["nom agence"].isin(sel_ag_27)]
     if sel_sku_27:
@@ -6693,14 +6749,27 @@ with tab_activation:
         _sku_opts_dr = ["Tous les SKU"] + _sku_list_act
         _ag_opts_dr = ["Toutes les agences"] + [n for _, n in _ag_pairs_act]
 
-        with st.expander("➕ Ajout rapide (sélection multiple d'agences)", expanded=True):
-            _qa1, _qa2, _qa3 = st.columns([2.0, 2.2, 1.1])
+        with st.expander("➕ Ajout rapide (sélection multiple régions / agences)", expanded=True):
+            _qa1, _qa_r, _qa2, _qa3 = st.columns([1.8, 1.3, 2.0, 1.0])
             _qa_sku = _qa1.selectbox("SKU", options=_sku_opts_dr, index=1 if len(_sku_opts_dr) > 1 else 0, key="qa_dr_sku")
+            _qa_reg_opts = ["Toutes les régions"] + REGION_ORDER_SOP
+            _qa_regs = _qa_r.multiselect(
+                "Régions",
+                options=_qa_reg_opts,
+                default=["Toutes les régions"],
+                key="qa_dr_regs",
+            )
+            _ag_names_all = [n for _, n in _ag_pairs_act]
+            if _qa_regs and "Toutes les régions" not in _qa_regs:
+                _ag_names_filt = [n for n in _ag_names_all if get_agency_region_sop(n) in _qa_regs]
+            else:
+                _ag_names_filt = _ag_names_all
+            _qa_ag_opts_cur = ["Toutes les agences"] + _ag_names_filt
             _qa_ags = _qa2.multiselect(
                 "Agences (sélection multiple)",
-                options=_ag_opts_dr,
+                options=_qa_ag_opts_cur,
                 default=["Toutes les agences"],
-                help="Sélectionnez une ou plusieurs agences. Si « Toutes les agences » est choisi, la règle s'applique à tout le réseau.",
+                help="Sélectionnez une ou plusieurs agences. Si « Toutes les agences » est choisi avec une ou plusieurs régions, toutes les agences de ces régions sont ciblées.",
                 key="qa_dr_ags",
             )
             _qa_act = _qa3.selectbox("Action", options=["Désactiver", "Réactiver"], key="qa_dr_act")
@@ -6725,11 +6794,13 @@ with tab_activation:
             _qa7.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
             if _qa7.button("➕ Ajouter", type="primary", use_container_width=True, key="qa_dr_add_btn"):
                 _d0_s, _d1_s = (_qa_d0, _qa_d1) if _qa_d1 >= _qa_d0 else (_qa_d1, _qa_d0)
-                _target_ags = (
-                    ["Toutes les agences"]
-                    if (not _qa_ags or "Toutes les agences" in _qa_ags)
-                    else list(dict.fromkeys(_qa_ags))
-                )
+                if not _qa_ags or "Toutes les agences" in _qa_ags:
+                    if _qa_regs and "Toutes les régions" not in _qa_regs:
+                        _target_ags = list(dict.fromkeys(_ag_names_filt))
+                    else:
+                        _target_ags = ["Toutes les agences"]
+                else:
+                    _target_ags = list(dict.fromkeys(_qa_ags))
                 _cur_list_add = list(st.session_state.get("sku_agency_date_rules_2027", []))
                 for _ag_one in _target_ags:
                     _cur_list_add.append({
@@ -8054,6 +8125,9 @@ def _bo_filter_hors(hors_df, ag_name_map, active_filters=None):
     flt = active_filters or {}
     if flt.get("sel_act"):
         return h.iloc[0:0].copy()
+    if flt.get("sel_reg"):
+        h["Region_SOP"] = h["ag_code"].apply(get_agency_region_sop)
+        h = h[h["Region_SOP"].isin(flt["sel_reg"])]
     if flt.get("sel_ag"):
         sel_ag_vals = set(flt["sel_ag"])
         sel_ag_codes = {_bo_ag_code(v) for v in sel_ag_vals}
@@ -8381,6 +8455,7 @@ with tab_budget:
         .to_dict()
     )
     _bo_filters = {
+        "sel_reg": sel_reg,
         "sel_ag": sel_ag,
         "sel_seg": sel_seg,
         "sel_marque": sel_marque,
