@@ -5410,7 +5410,7 @@ tab1, tab2, tab_momentum, tab6, tab_activation, tab_contraintes, tab3, tab_heiju
     "💰 Budget & Objectif commercial",
 ])
 
-st.session_state["sop_tabs_context"] = {
+st.session_state.setdefault("sop_tabs_context", {}).update({
     "filtres_actifs": {
         "Region": sel_reg, "Agence": sel_ag, "Segment": sel_seg, "Marque": sel_marque,
         "SKU": sel_sku, "Format": sel_fmt, "Decision_SOP": sel_act,
@@ -5430,7 +5430,7 @@ st.session_state["sop_tabs_context"] = {
         "overrides_hl": st.session_state.get("new_sku_overrides_map", {}),
         "produits_ajoutes": st.session_state.get("custom_new_products_2027", []),
     },
-}
+})
 
 with tab1:
     st.subheader("Plan d'action par couple SKU × Agence")
@@ -7033,17 +7033,32 @@ with tab_activation:
             _imp_row("Planning Heijunka", "Besoin net à produire (hors stock init.)", _hj_bes_bef, _hj_bes_aft, "hl"),
         ]
 
-        # Budget & Objectif (si chargé)
+        # Budget & Objectif (lecture directe du fichier chargé même avant l'exécution de tab_budget)
+        _up_bud_imp = st.session_state.get("up_budget_2027")
         _bo_ctx_imp = st.session_state.get("sop_tabs_context", {}).get("budget_objectif_2027")
-        if isinstance(_bo_ctx_imp, dict) and _bo_ctx_imp.get("fichier_budget_charge") and _bo_ctx_imp.get("budget_2027_total_hl") is not None:
+        _bud_tot_imp = None
+        _base_is_net_imp = str(st.session_state.get("radio_budget_base", "Prévision nette")).startswith("Prévision nette")
+        _obj_imp = float(np.nansum([np.nan if v is None else float(v) for v in st.session_state.get("obj_vals", [])]))
+
+        if _up_bud_imp is not None:
+            try:
+                _df_bud_imp = bo_parse_budget(_up_bud_imp.getvalue())
+                _m_cols_bi = [f"B_{m}" for m in MOIS_LBL]
+                _bud_tot_imp = float(_df_bud_imp[_m_cols_bi].to_numpy(dtype=float).sum())
+            except Exception:
+                _bud_tot_imp = None
+        if _bud_tot_imp is None and isinstance(_bo_ctx_imp, dict) and _bo_ctx_imp.get("fichier_budget_charge") and _bo_ctx_imp.get("budget_2027_total_hl") is not None:
             _bud_tot_imp = float(_bo_ctx_imp["budget_2027_total_hl"])
             _base_is_net_imp = str(_bo_ctx_imp.get("base_prevision", "")).startswith("Prévision nette")
+            if _obj_imp <= 0 and _bo_ctx_imp.get("objectif_commercial_2027_hl", 0) > 0:
+                _obj_imp = float(_bo_ctx_imp["objectif_commercial_2027_hl"])
+
+        if _bud_tot_imp is not None:
             _prev_for_bud_bef = _net_bef if _base_is_net_imp else _nc_bef
             _prev_for_bud_aft = _net_aft if _base_is_net_imp else _nc_aft
             _imp_rows.append(_imp_row("Budget 2027", "Budget annuel total", _bud_tot_imp, _bud_tot_imp, "hl"))
             _imp_rows.append(_imp_row("Budget 2027", "Écart Prévision − Budget", _prev_for_bud_bef - _bud_tot_imp, _prev_for_bud_aft - _bud_tot_imp, "hl"))
-            if _bo_ctx_imp.get("objectif_commercial_2027_hl", 0) > 0:
-                _obj_imp = float(_bo_ctx_imp["objectif_commercial_2027_hl"])
+            if _obj_imp > 0:
                 _imp_rows.append(_imp_row("Objectif commercial", "Écart Objectif − Prévision", _obj_imp - _prev_for_bud_bef, _obj_imp - _prev_for_bud_aft, "hl"))
         else:
             _imp_rows.append({
@@ -8342,15 +8357,16 @@ def bo_render_budget_tab(df_all, df_view, table_fn, style_fn, ag_name_map=None, 
     # --- Saisie des objectifs mensuels ---
     st.session_state.setdefault("obj_vals", [None] * 12)
     st.session_state.setdefault("obj_ver", 0)
-    p_tot = df_all[[f"{prefix}{m}" for m in MOIS_LBL]].sum().to_numpy(float)
+    _mask_filt_bo = df_all.index.isin(df_view.index)
+    p_tot = df_all.loc[_mask_filt_bo, [f"{prefix}{m}" for m in MOIS_LBL]].sum().to_numpy(float)
     b_tot = None
     if budget is not None:
-        _res_tot = bo_compute_budget_view(df_all, np.ones(len(df_all), bool), budget,
+        _res_tot = bo_compute_budget_view(df_all, _mask_filt_bo, budget,
                                           [np.nan] * 12, prefix)
-        _hors_tot = _res_tot["hors"]
-        _hors_tot_m = (_hors_tot[[f"B_{m}" for m in MOIS_LBL]].to_numpy(float).sum(axis=0)
-                       if len(_hors_tot) else np.zeros(12, float))
-        b_tot = _res_tot["B"].sum(axis=0) + _hors_tot_m
+        _hors_tot_filt = _bo_filter_hors(_res_tot["hors"], ag_name_map, active_filters)
+        _hors_tot_m = (_hors_tot_filt[[f"B_{m}" for m in MOIS_LBL]].to_numpy(float).sum(axis=0)
+                       if len(_hors_tot_filt) else np.zeros(12, float))
+        b_tot = _res_tot["B"][_mask_filt_bo].sum(axis=0) + _hors_tot_m
 
     st.markdown(
         """<style>
