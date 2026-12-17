@@ -6672,13 +6672,13 @@ with tab_activation:
                 padding: 0 !important;
                 min-width: 0 !important;
             }
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stElementContainer"],
             [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] {
                 width: 100% !important;
                 margin: 0 !important;
-                display: block !important;
+                padding: 0 !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] > label,
-            [data-testid="stForm"]:has(#act-matrix-marker) label[data-baseweb="checkbox"] {
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label {
                 display: flex !important;
                 justify-content: center !important;
                 align-items: center !important;
@@ -6693,18 +6693,18 @@ with tab_activation:
                 border-radius: 2px !important;
                 cursor: pointer !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) label[data-baseweb="checkbox"] [data-testid="stWidgetLabel"] {
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label [data-testid="stWidgetLabel"] {
                 display: none !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) label[data-baseweb="checkbox"]:has(input:checked) {
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label:has(input:checked) {
                 background-color: #009e52 !important;
                 border: 1px solid #00703a !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) label[data-baseweb="checkbox"]:has(input:not(:checked)) {
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label:has(input:not(:checked)) {
                 background-color: #e60000 !important;
-                border: 1px solid rgba(255, 255, 255, 0.82) !important;
+                border: 1px solid rgba(255, 255, 255, 0.85) !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) label[data-baseweb="checkbox"] > span:first-of-type {
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label > span:first-of-type {
                 background-color: #ffffff !important;
                 background-image: none !important;
                 border: 1.5px solid #111111 !important;
@@ -6719,18 +6719,22 @@ with tab_activation:
                 display: flex !important;
                 align-items: center !important;
                 justify-content: center !important;
+                position: relative !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) label[data-baseweb="checkbox"]:has(input:checked) > span:first-of-type::after {
-                border-color: #111111 !important;
-            }
-            [data-testid="stForm"]:has(#act-matrix-marker) label[data-baseweb="checkbox"] > span:first-of-type svg,
-            [data-testid="stForm"]:has(#act-matrix-marker) label[data-baseweb="checkbox"] > span:first-of-type svg path {
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label > span:first-of-type svg,
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label > span:first-of-type svg path {
                 fill: #111111 !important;
                 stroke: #111111 !important;
                 color: #111111 !important;
             }
-            [data-testid="stForm"]:has(#act-matrix-marker) label[data-baseweb="checkbox"] > span:first-of-type:hover {
-                border-color: #000000 !important;
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] label:has(input:checked) > span:first-of-type::after {
+                border-color: #111111 !important;
+            }
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stCheckbox"] input[type="checkbox"] {
+                accent-color: #111111 !important;
+            }
+            [data-testid="stForm"]:has(#act-matrix-marker) [data-testid="stFormSubmitButton"] {
+                margin-top: 8px !important;
             }
             </style>
             <div style='display:flex;gap:18px;align-items:center;font-size:0.84rem;margin:4px 0 8px 0;'>
@@ -6769,7 +6773,7 @@ with tab_activation:
                     unsafe_allow_html=True,
                 )
 
-            with st.container(height=540):
+            with st.container(height=500):
                 for _i, _row_act in enumerate(_mat_rows):
                     _art = str(_row_act["SKU"])
                     _row_cols = st.columns(_col_widths_act)
