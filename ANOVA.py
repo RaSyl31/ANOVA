@@ -6920,7 +6920,7 @@ with tab_activation:
             "et le périmètre actif actuel sur la prévision globale, le planning Heijunka, le MIX segment, le budget et les paramètres associés."
         )
 
-        # Calcul Avant (règles par défaut uniquement) vs Après (état actuel de df_res)
+        # Calcul Avant (règles par défaut uniquement, avec le même calibrage T1 et mêmes contraintes)
         _df_imp_bef = apply_sku_agency_presence_2027(
             df_res_before_activation,
             week_labels_2027,
@@ -6928,6 +6928,24 @@ with tab_activation:
             date_rules=[],
             use_overrides=False,
         )
+        if calibrate_q1_2027:
+            _df_imp_bef = calibrate_q1_2027_targets(
+                _df_imp_bef,
+                Q1_2027_TARGETS,
+                q1_target_base,
+                holidays_2027_iso,
+                only_active_scope=only_active,
+                filter_active_2027=filter_active_2027_list,
+                custom_products=st.session_state["custom_new_products_2027"],
+                W_mat_override=week_meta_2027.attrs.get("W_mat"),
+                week_labels_override=week_labels_2027,
+            )
+        if st.session_state.get("other_constraints_2027"):
+            _df_imp_bef = apply_other_constraints_2027(
+                _df_imp_bef,
+                st.session_state["other_constraints_2027"],
+                week_labels_2027,
+            )
         _df_imp_aft = df_res.copy()
         if only_active:
             _df_imp_bef = _df_imp_bef[_df_imp_bef["Actif_3M"]].copy()
