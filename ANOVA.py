@@ -6693,6 +6693,57 @@ with tab_activation:
         _sku_opts_dr = ["Tous les SKU"] + _sku_list_act
         _ag_opts_dr = ["Toutes les agences"] + [n for _, n in _ag_pairs_act]
 
+        with st.expander("➕ Ajout rapide (sélection multiple d'agences)", expanded=True):
+            _qa1, _qa2, _qa3 = st.columns([2.0, 2.2, 1.1])
+            _qa_sku = _qa1.selectbox("SKU", options=_sku_opts_dr, index=1 if len(_sku_opts_dr) > 1 else 0, key="qa_dr_sku")
+            _qa_ags = _qa2.multiselect(
+                "Agences (sélection multiple)",
+                options=_ag_opts_dr,
+                default=["Toutes les agences"],
+                help="Sélectionnez une ou plusieurs agences. Si « Toutes les agences » est choisi, la règle s'applique à tout le réseau.",
+                key="qa_dr_ags",
+            )
+            _qa_act = _qa3.selectbox("Action", options=["Désactiver", "Réactiver"], key="qa_dr_act")
+            _qa4, _qa5, _qa6, _qa7 = st.columns([1.2, 1.2, 2.0, 1.1])
+            _qa_d0 = _qa4.date_input(
+                "Date début",
+                value=datetime.date.today(),
+                min_value=datetime.date(2026, 1, 1),
+                max_value=datetime.date(2027, 12, 31),
+                format="DD/MM/YYYY",
+                key="qa_dr_d0",
+            )
+            _qa_d1 = _qa5.date_input(
+                "Date fin",
+                value=datetime.date(2027, 12, 31),
+                min_value=datetime.date(2026, 1, 1),
+                max_value=datetime.date(2027, 12, 31),
+                format="DD/MM/YYYY",
+                key="qa_dr_d1",
+            )
+            _qa_com = _qa6.text_input("Commentaire", value="", key="qa_dr_com")
+            _qa7.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
+            if _qa7.button("➕ Ajouter", type="primary", use_container_width=True, key="qa_dr_add_btn"):
+                _d0_s, _d1_s = (_qa_d0, _qa_d1) if _qa_d1 >= _qa_d0 else (_qa_d1, _qa_d0)
+                _target_ags = (
+                    ["Toutes les agences"]
+                    if (not _qa_ags or "Toutes les agences" in _qa_ags)
+                    else list(dict.fromkeys(_qa_ags))
+                )
+                _cur_list_add = list(st.session_state.get("sku_agency_date_rules_2027", []))
+                for _ag_one in _target_ags:
+                    _cur_list_add.append({
+                        "SKU": _qa_sku,
+                        "Agence": _ag_one,
+                        "Action": _qa_act,
+                        "Date_debut": _d0_s.isoformat(),
+                        "Date_fin": _d1_s.isoformat(),
+                        "Commentaire": _qa_com.strip(),
+                    })
+                st.session_state["sku_agency_date_rules_2027"] = _cur_list_add
+                st.session_state["activation_mat_ver"] = _mat_ver + 1
+                st.rerun()
+
         with st.form("form_sku_agency_date_rules_2027", clear_on_submit=False):
             _edited_dr = st.data_editor(
                 _df_dr_init,
