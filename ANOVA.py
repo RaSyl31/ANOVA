@@ -804,6 +804,7 @@ def apply_sku_agency_presence_2027(
     week_labels: list[str],
     week_meta: pd.DataFrame | None = None,
     date_rules: list[dict] | None = None,
+    use_overrides: bool = True,
 ) -> pd.DataFrame:
     if df_in.empty:
         return df_in
@@ -811,7 +812,7 @@ def apply_sku_agency_presence_2027(
     rules = date_rules if date_rules is not None else []
 
     mask_base = pd.Series(
-        [is_sku_present_in_agency_2027(a, g) for a, g in zip(df_out["Article"], df_out["ag_code"])],
+        [is_sku_present_in_agency_2027(a, g, use_overrides=use_overrides) for a, g in zip(df_out["Article"], df_out["ag_code"])],
         index=df_out.index,
     )
 
@@ -5029,6 +5030,8 @@ if "sku_agency_overrides_2027" not in st.session_state:
 if "sku_agency_date_rules_2027" not in st.session_state:
     st.session_state["sku_agency_date_rules_2027"] = []
 
+df_res_before_activation = df_res.copy()
+
 df_res = apply_sku_agency_presence_2027(
     df_res,
     week_labels_2027,
@@ -6910,6 +6913,158 @@ with tab_activation:
             _cols_al_act = ["SKU", "Agence", "Action", "Date début", "Date fin", "Jours restants", "Statut", "Commentaire"]
             render_sop_table(_df_al_tab_act[_cols_al_act], max_rows=100)
 
+        st.markdown("---")
+        st.markdown("#### 📊 Récapitulatif d'impact : Activation / Désactivation (Avant vs Après)")
+        st.caption(
+            "Comparaison directe entre le périmètre par défaut (avant vos modifications manuelles et intervalles de dates) "
+            "et le périmètre actif actuel sur la prévision globale, le planning Heijunka, le MIX segment, le budget et les paramètres associés."
+        )
+
+        # Calcul Avant (règles par défaut uniquement) vs Après (état actuel de df_res)
+        _df_imp_bef = apply_sku_agency_presence_2027(
+            df_res_before_activation,
+            week_labels_2027,
+            week_meta=week_meta_2027,
+            date_rules=[],
+            use_overrides=False,
+        )
+        _df_imp_aft = df_res.copy()
+        if only_active:
+            _df_imp_bef = _df_imp_bef[_df_imp_bef["Actif_3M"]].copy()
+            _df_imp_aft = _df_imp_aft[_df_imp_aft["Actif_3M"]].copy()
+        if filter_active_2027_list:
+            _cn_imp = {
+                norm_article_name(x.get("Article", ""))
+                for x in st.session_state.get("custom_new_products_2027", [])
+            }
+            _df_imp_bef = _df_imp_bef[
+                _df_imp_bef["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | _cn_imp)
+            ].copy()
+            _df_imp_aft = _df_imp_aft[
+                _df_imp_aft["Article"].astype(str).apply(norm_article_name).isin(ACTIVE_SKUS_2027_NORM | _cn_imp)
+            ].copy()
+
+        # Alignement des couples actifs
+        _df_imp_bef_act = _df_imp_bef[
+            [is_sku_present_in_agency_2027(a, g, use_overrides=False) for a, g in zip(_df_imp_bef["Article"], _df_imp_bef["ag_code"])]
+        ].copy()
+        _df_imp_aft_act = _df_imp_aft[
+            [is_sku_agency_active_any_day_2027(a, g) for a, g in zip(_df_imp_aft["Article"], _df_imp_aft["ag_code"])]
+        ].copy()
+
+        def _imp_row(domaine, indicateur, v_bef, v_aft, unit=""):
+            if v_bef is None or v_aft is None:
+                return {
+                    "Domaine": domaine,
+                    "Indicateur": indicateur,
+                    "Avant (défaut)": "—",
+                    "Après (sélection)": "—",
+                    "Écart": "—",
+                    "Écart (%)": "—",
+                }
+            diff_v = v_aft - v_bef
+            pct_s = f"{(diff_v / v_bef * 100.0):+.2f}%" if abs(v_bef) > 1e-9 else "—"
+            if unit == "%":
+                b_s, a_s, d_s = f"{v_bef:.2f}%", f"{v_aft:.2f}%", f"{diff_v:+.2f} pts"
+            elif unit == "int":
+                b_s, a_s, d_s = f"{int(round(v_bef)):,}".replace(",", " "), f"{int(round(v_aft)):,}".replace(",", " "), f"{int(round(diff_v)):+,}".replace(",", " ")
+            else:
+                b_s = f"{v_bef:,.1f} {unit}".replace(",", " ").strip()
+                a_s = f"{v_aft:,.1f} {unit}".replace(",", " ").strip()
+                d_s = f"{diff_v:+,.1f} {unit}".replace(",", " ").strip()
+            return {
+                "Domaine": domaine,
+                "Indicateur": indicateur,
+                "Avant (défaut)": b_s,
+                "Après (sélection)": a_s,
+                "Écart": d_s,
+                "Écart (%)": pct_s,
+            }
+
+        _nc_bef = float(_df_imp_bef_act["Baseline_2027_NC_hl"].sum()) if not _df_imp_bef_act.empty else 0.0
+        _nc_aft = float(_df_imp_aft_act["Baseline_2027_NC_hl"].sum()) if not _df_imp_aft_act.empty else 0.0
+        _net_bef = float(_df_imp_bef_act["Prev_2027_Contrainte_hl"].sum()) if not _df_imp_bef_act.empty else 0.0
+        _net_aft = float(_df_imp_aft_act["Prev_2027_Contrainte_hl"].sum()) if not _df_imp_aft_act.empty else 0.0
+        _rup_bef = float(_df_imp_bef_act["Rupture_2027_hl"].sum()) if not _df_imp_bef_act.empty else 0.0
+        _rup_aft = float(_df_imp_aft_act["Rupture_2027_hl"].sum()) if not _df_imp_aft_act.empty else 0.0
+        _sarr_bef = float(_df_imp_bef_act["SARR_NC_hl_m"].sum()) if not _df_imp_bef_act.empty else 0.0
+        _sarr_aft = float(_df_imp_aft_act["SARR_NC_hl_m"].sum()) if not _df_imp_aft_act.empty else 0.0
+        _txr_bef = (_rup_bef / _nc_bef * 100.0) if _nc_bef > 0 else 0.0
+        _txr_aft = (_rup_aft / _nc_aft * 100.0) if _nc_aft > 0 else 0.0
+
+        _w_net_cols_imp = [f"W_Net_{w}" for w in week_labels_2027 if f"W_Net_{w}" in _df_imp_aft_act.columns]
+        _hj_dem_bef = float(_df_imp_bef_act[_w_net_cols_imp].to_numpy(dtype=float).sum()) if (_w_net_cols_imp and not _df_imp_bef_act.empty) else 0.0
+        _hj_dem_aft = float(_df_imp_aft_act[_w_net_cols_imp].to_numpy(dtype=float).sum()) if (_w_net_cols_imp and not _df_imp_aft_act.empty) else 0.0
+        _hj_stk_init = 0.0
+        _hj_ctx = st.session_state.get("sop_tabs_context", {}).get("heijunka")
+        if isinstance(_hj_ctx, dict) and _hj_ctx.get("stock_initial_hl") is not None:
+            _hj_stk_init = float(_hj_ctx["stock_initial_hl"])
+        _hj_bes_bef = max(0.0, _hj_dem_bef - _hj_stk_init)
+        _hj_bes_aft = max(0.0, _hj_dem_aft - _hj_stk_init)
+
+        _imp_rows = [
+            _imp_row("Prévision de vente", "Demande brute NC 2027", _nc_bef, _nc_aft, "hl"),
+            _imp_row("Prévision de vente", "Prévision nette 2027 (contrainte)", _net_bef, _net_aft, "hl"),
+            _imp_row("Prévision de vente", "Ruptures estimées 2027", _rup_bef, _rup_aft, "hl"),
+            _imp_row("Prévision de vente", "Taux de rupture global", _txr_bef, _txr_aft, "%"),
+            _imp_row("Prévision de vente", "SARR Non Contraint (rythme mensuel)", _sarr_bef, _sarr_aft, "hl/m"),
+            _imp_row("Portefeuille actif", "Couples SKU × Agence actifs", len(_df_imp_bef_act), len(_df_imp_aft_act), "int"),
+            _imp_row("Portefeuille actif", "SKU distincts actifs", _df_imp_bef_act["Article"].nunique() if not _df_imp_bef_act.empty else 0, _df_imp_aft_act["Article"].nunique() if not _df_imp_aft_act.empty else 0, "int"),
+            _imp_row("Portefeuille actif", "Agences actives", _df_imp_bef_act["nom agence"].nunique() if not _df_imp_bef_act.empty else 0, _df_imp_aft_act["nom agence"].nunique() if not _df_imp_aft_act.empty else 0, "int"),
+            _imp_row("Planning Heijunka", "Demande hebdo totale (W_Net)", _hj_dem_bef, _hj_dem_aft, "hl"),
+            _imp_row("Planning Heijunka", "Besoin net à produire (hors stock init.)", _hj_bes_bef, _hj_bes_aft, "hl"),
+        ]
+
+        # Budget & Objectif (si chargé)
+        _bo_ctx_imp = st.session_state.get("sop_tabs_context", {}).get("budget_objectif_2027")
+        if isinstance(_bo_ctx_imp, dict) and _bo_ctx_imp.get("fichier_budget_charge") and _bo_ctx_imp.get("budget_2027_total_hl") is not None:
+            _bud_tot_imp = float(_bo_ctx_imp["budget_2027_total_hl"])
+            _base_is_net_imp = str(_bo_ctx_imp.get("base_prevision", "")).startswith("Prévision nette")
+            _prev_for_bud_bef = _net_bef if _base_is_net_imp else _nc_bef
+            _prev_for_bud_aft = _net_aft if _base_is_net_imp else _nc_aft
+            _imp_rows.append(_imp_row("Budget 2027", "Budget annuel total", _bud_tot_imp, _bud_tot_imp, "hl"))
+            _imp_rows.append(_imp_row("Budget 2027", "Écart Prévision − Budget", _prev_for_bud_bef - _bud_tot_imp, _prev_for_bud_aft - _bud_tot_imp, "hl"))
+            if _bo_ctx_imp.get("objectif_commercial_2027_hl", 0) > 0:
+                _obj_imp = float(_bo_ctx_imp["objectif_commercial_2027_hl"])
+                _imp_rows.append(_imp_row("Objectif commercial", "Écart Objectif − Prévision", _obj_imp - _prev_for_bud_bef, _obj_imp - _prev_for_bud_aft, "hl"))
+        else:
+            _imp_rows.append({
+                "Domaine": "Budget 2027",
+                "Indicateur": "Budget annuel / écart Prévision − Budget",
+                "Avant (défaut)": "Non chargé",
+                "Après (sélection)": "Non chargé",
+                "Écart": "Chargez le fichier Budget",
+                "Écart (%)": "—",
+            })
+
+        _df_imp_tbl = pd.DataFrame(_imp_rows)
+        render_sop_table(_df_imp_tbl, max_rows=50)
+
+        # Impact sur le MIX global par Segment
+        _df_imp_bef_act["_Seg_imp"] = _df_imp_bef_act["Article"].apply(lambda x: classify_segment_brand(x)[0])
+        _df_imp_aft_act["_Seg_imp"] = _df_imp_aft_act["Article"].apply(lambda x: classify_segment_brand(x)[0])
+        _mix_bef = _df_imp_bef_act.groupby("_Seg_imp")["Prev_2027_Contrainte_hl"].sum()
+        _mix_aft = _df_imp_aft_act.groupby("_Seg_imp")["Prev_2027_Contrainte_hl"].sum()
+        _all_segs_imp = sorted(set(_mix_bef.index).union(set(_mix_aft.index)))
+        if _all_segs_imp:
+            _mix_rows_imp = []
+            for _sg in _all_segs_imp:
+                _vb = float(_mix_bef.get(_sg, 0.0))
+                _va = float(_mix_aft.get(_sg, 0.0))
+                _pb = (_vb / _net_bef * 100.0) if _net_bef > 0 else 0.0
+                _pa = (_va / _net_aft * 100.0) if _net_aft > 0 else 0.0
+                _mix_rows_imp.append({
+                    "Segment": _sg,
+                    "Volume Avant (hl)": round(_vb, 1),
+                    "Volume Après (hl)": round(_va, 1),
+                    "Impact Volume (hl)": round(_va - _vb, 1),
+                    "MIX Avant (%)": round(_pb, 2),
+                    "MIX Après (%)": round(_pa, 2),
+                    "Δ MIX (pts)": round(_pa - _pb, 2),
+                })
+            st.markdown("**Impact sur le MIX global par Segment (Prévision nette 2027)**")
+            render_sop_table(pd.DataFrame(_mix_rows_imp), max_rows=30)
+
         st.session_state.setdefault("sop_tabs_context", {})["activation_sku_agence_2027"] = {
             "nb_sku": len(_sku_list_act),
             "nb_agences": len(_ag_pairs_act),
@@ -6917,6 +7072,7 @@ with tab_activation:
             "couples_total": _nb_total_cells,
             "modifications_manuelles": len(_overrides_act),
             "regles_dates": _date_rules_cur,
+            "impact_recap": _imp_rows,
         }
 
 with tab_contraintes:
