@@ -6151,17 +6151,55 @@ with tab3:
         def _get_magasin_code_2027(ag_val) -> str:
             return AGENCY_MAGASIN_MAP_2027.get(_get_ag_code_2d(ag_val), "")
 
+        FUT_ERP_CODE_MAP_2027 = {
+            "thb pilsener 20l fut": "110F",
+            "thb pilsener 30l fut": "150F",
+            "gold blanche 20l fut": "151F",
+            "gold 8 20l fut": "172F",
+            "thb blanche 20l export fut": "110TBLF",
+            "caprice bonbon anglais 20l fut": "110CBBF",
+            "caprice orange 20l fut": "110CORF",
+            "world cola 20l fut": "110WORF",
+        }
+        _FUT_ERP_VALID_CODES_2027 = set(FUT_ERP_CODE_MAP_2027.values())
+
+        def _norm_fut_key(val: str) -> str:
+            s = str(val or "").strip().lower()
+            s = s.replace("û", "u").replace("é", "e").replace("è", "e").replace("ê", "e")
+            s = re.sub(r"\s+", " ", s)
+            return s
+
         def _format_sku_code_erp(article_val: str) -> str:
             s = str(article_val or "").strip()
+            if not s:
+                return ""
+            s_no_prefix = s.split("-", 1)[1].strip() if "-" in s else s
+            lbl_norm = _norm_fut_key(s_no_prefix)
+            lbl_full = _norm_fut_key(s)
+            if lbl_norm in FUT_ERP_CODE_MAP_2027:
+                return FUT_ERP_CODE_MAP_2027[lbl_norm]
+            if lbl_full in FUT_ERP_CODE_MAP_2027:
+                return FUT_ERP_CODE_MAP_2027[lbl_full]
+            is_fut = ("FUT" in s.upper().replace("Û", "U")) or (classify_format(s) == "FÛT")
+            if is_fut:
+                for k_name, v_code in FUT_ERP_CODE_MAP_2027.items():
+                    # Correspondance souple si suffixe/ordre légèrement différent (ex: sans "fut")
+                    k_core = re.sub(r"\bfut\b", "", k_name).strip()
+                    l_core = re.sub(r"\bfut\b", "", lbl_norm).strip()
+                    if k_core and l_core and (k_core == l_core or k_core in l_core or l_core in k_core):
+                        return v_code
+                base_fut = s.split("-", 1)[0].strip().upper() if "-" in s else s.upper()
+                base_fut = re.sub(r"\s+", "", base_fut)
+                if base_fut in _FUT_ERP_VALID_CODES_2027:
+                    return base_fut
+                if (base_fut + "F") in _FUT_ERP_VALID_CODES_2027:
+                    return base_fut + "F"
+                return base_fut if base_fut.endswith("F") else (base_fut + "F")
             base = s.split("-", 1)[0].strip().upper() if "-" in s else s.upper()
             base = re.sub(r"\s+", "", base)
             if not base:
                 return ""
-            is_fut = ("FUT" in s.upper().replace("Û", "U")) or (classify_format(s) == "FÛT")
-            suffix = "F" if is_fut else "B"
-            if not base.endswith(suffix):
-                base = base + suffix
-            return base
+            return base if base.endswith("B") else (base + "B")
 
         def _get_working_days_2027_by_month() -> dict[int, list[datetime.date]]:
             out_days: dict[int, list[datetime.date]] = {m: [] for m in range(1, 13)}
@@ -6214,7 +6252,22 @@ with tab3:
                 return pd.DataFrame(columns=sql_cols)
             return pd.DataFrame(records, columns=sql_cols)
 
-        df_sql_daily_2027 = _build_sql_daily_2027_df(df_2027_non_contraint)
+        _sql_cols_need = ["nom agence", "Article", "Contenance_hl"] + [m for m in MOIS_LBL if m in df_2027_non_contraint.columns]
+        _df_nc_no_fut = df_2027_non_contraint.copy()
+        if not _df_nc_no_fut.empty and "Article" in _df_nc_no_fut.columns:
+            _is_fut_nc = _df_nc_no_fut["Article"].astype(str).str.upper().str.replace("Û", "U", regex=False).str.contains("FUT", na=False)
+            if "Format" in _df_nc_no_fut.columns:
+                _is_fut_nc = _is_fut_nc | (_df_nc_no_fut["Format"].astype(str) == "FÛT")
+            _df_nc_no_fut = _df_nc_no_fut[~_is_fut_nc].copy()
+        _parts_sql_src = []
+        if not _df_nc_no_fut.empty:
+            _parts_sql_src.append(_df_nc_no_fut[_sql_cols_need])
+        if not df_fut_budget_2027.empty:
+            _fut_cols_need = [c for c in _sql_cols_need if c in df_fut_budget_2027.columns]
+            _parts_sql_src.append(df_fut_budget_2027[_fut_cols_need])
+        df_sql_src_2027 = pd.concat(_parts_sql_src, ignore_index=True) if _parts_sql_src else pd.DataFrame(columns=_sql_cols_need)
+
+        df_sql_daily_2027 = _build_sql_daily_2027_df(df_sql_src_2027)
         txt_sql_daily_2027 = (
             "\r\n".join(df_sql_daily_2027["SQL"].tolist()) + "\r\n"
             if not df_sql_daily_2027.empty
@@ -6224,7 +6277,7 @@ with tab3:
         st.caption(
             f"📅 Dispatch journalier 2027 (colis, constant par jour ouvré) : "
             f"**{len(df_sql_daily_2027):,}** lignes générées — dimanches et jours fériés nationaux "
-            f"Madagascar 2027 exclus (base : **Prévisions Non Contraintes**)."
+            f"Madagascar 2027 exclus (base : **Prévisions Non Contraintes + FUT Budget onglet 03**)."
         )
 
         buf_2027 = io.BytesIO()
