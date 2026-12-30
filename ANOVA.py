@@ -2725,6 +2725,8 @@ def render_sop_table(df_in: pd.DataFrame, max_rows: int = 500, float_decimals: i
                         if ("ecart" in col_l or "ajustement" in col_l or "vs" in col_l)
                         else f"{float(val):.2f}%"
                     )
+                elif "contenance" in col_l:
+                    txt = f"{float(val):.4f}"
                 elif (
                     any(k in col_l for k in ("hl", "pv", "rup", "vtes", "baseline", "demande", "prev_2027", "2026"))
                     or col in MOIS_LBL
@@ -5987,39 +5989,130 @@ with tab3:
             fig_2027 = style_plotly_readable(fig_2027)
             st.plotly_chart(fig_2027, use_container_width=True)
 
-        active_m_cols = net_cols if simuler_rup_2027 else nc_cols
-        rename_2027 = {col: m for col, m in zip(active_m_cols, MOIS_LBL)}
+        def _build_prev_2027_month_sheet(df_src: pd.DataFrame, m_cols_src: list[str], use_net: bool) -> pd.DataFrame:
+            rename_m = {col: m for col, m in zip(m_cols_src, MOIS_LBL)}
+            d_out = df_src[
+                ["nom agence", "Article", "Format", "Segment", "SARR_NC_hl_m", "Tx_Rupture_%"]
+                + m_cols_src
+                + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl"]
+            ].copy()
+            d_out.insert(
+                3,
+                "Contenance_hl",
+                d_out["Article"].apply(lambda a: round(extraire_hl_par_col(a), 6)),
+            )
+            ret_col = d_out["Prev_2027_Contrainte_hl"] if use_net else d_out["Baseline_2027_NC_hl"]
+            d_out["2027_vs_2026_hl"] = ret_col - d_out["Vol_2026_hl"]
+            d_out["2027_vs_2026_%"] = np.where(
+                d_out["Vol_2026_hl"] > 0,
+                (ret_col / d_out["Vol_2026_hl"] - 1.0) * 100.0,
+                np.nan,
+            )
+            d_out = d_out.rename(
+                columns={
+                    **rename_m,
+                    "Baseline_2027_NC_hl": "Total_2027_NC_hl",
+                    "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
+                }
+            ).sort_values("Total_2027_Net_hl" if use_net else "Total_2027_NC_hl", ascending=False)
+            return d_out
 
-        df_2027_disp = df_27[
-            ["nom agence", "Article", "Format", "Segment", "SARR_NC_hl_m", "Tx_Rupture_%"]
-            + active_m_cols
-            + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl"]
-        ].copy()
+        def _extract_fut_budget_2027() -> tuple[pd.DataFrame, str | None]:
+            fut_cols = ["nom agence", "Article", "Format", "Contenance_hl", "Segment", "Marque"] + MOIS_LBL + ["Total_Budget_FUT_hl"]
+            up_bud = st.session_state.get("up_budget_2027")
+            if up_bud is None:
+                return pd.DataFrame(columns=fut_cols), "Aucun fichier Budget chargé dans l'onglet « Budget & Objectif commercial 2027 » : la feuille FUT_Budget_2027 est exportée vide."
+            try:
+                raw_b = pd.read_excel(io.BytesIO(up_bud.getvalue()))
+                raw_b.columns = [str(c).strip() for c in raw_b.columns]
+                mcols_b = [str(i) for i in range(1, 13)]
+                missing_b = [c for c in ["Article", "Agence"] + mcols_b if c not in raw_b.columns]
+                if missing_b:
+                    return pd.DataFrame(columns=fut_cols), "Colonnes manquantes dans le fichier Budget : " + ", ".join(missing_b)
 
-        df_2027_disp["Prev_2027_Retenue_hl"] = (
-            df_2027_disp["Prev_2027_Contrainte_hl"] if simuler_rup_2027 else df_2027_disp["Baseline_2027_NC_hl"]
-        )
-        df_2027_disp["2027_vs_2026_hl"] = df_2027_disp["Prev_2027_Retenue_hl"] - df_2027_disp["Vol_2026_hl"]
-        df_2027_disp["2027_vs_2026_%"] = np.where(
-            df_2027_disp["Vol_2026_hl"] > 0,
-            (df_2027_disp["Prev_2027_Retenue_hl"] / df_2027_disp["Vol_2026_hl"] - 1.0) * 100.0,
-            np.nan,
-        )
-        df_2027_disp.drop(columns=["Prev_2027_Retenue_hl"], inplace=True)
+                def _ag_code_b(v) -> str:
+                    s = str(v).strip().split("-")[0].strip()
+                    return s.zfill(2) if s.isdigit() else s
 
-        df_2027_disp = df_2027_disp.rename(
-            columns={
-                **rename_2027,
-                "Baseline_2027_NC_hl": "Total_2027_NC_hl",
-                "Prev_2027_Contrainte_hl": "Total_2027_Net_hl",
-            }
-        ).sort_values("Total_2027_Net_hl" if simuler_rup_2027 else "Total_2027_NC_hl", ascending=False)
+                def _norm_label_b(v) -> str:
+                    s = str(v).strip()
+                    return " ".join((s.split("-", 1)[1] if "-" in s else s).split()).lower()
+
+                db = raw_b.dropna(subset=["Article", "Agence"]).copy()
+                db = db[db["Article"].astype(str).str.strip().str.lower() != "total"]
+                for c in mcols_b:
+                    db[c] = pd.to_numeric(db[c], errors="coerce").fillna(0.0)
+                db["ag_code"] = db["Agence"].map(_ag_code_b)
+                db["art_norm"] = db["Article"].astype(str).apply(lambda s: " ".join(s.split()).lower())
+                db["Article"] = db["Article"].astype(str).str.strip()
+
+                db = db.groupby(["ag_code", "art_norm"], as_index=False).agg(
+                    {"Article": "first", **{c: "sum" for c in mcols_b}}
+                )
+                db = db.rename(columns=dict(zip(mcols_b, MOIS_LBL)))
+
+                # Garder uniquement les lignes FUT / FÛT
+                db["Format"] = db["Article"].apply(classify_format)
+                is_fut = db["Article"].astype(str).str.upper().str.replace("Û", "U", regex=False).str.contains("FUT", na=False) | (db["Format"] == "FÛT")
+                db = db[is_fut].copy()
+                if db.empty:
+                    return pd.DataFrame(columns=fut_cols), None
+
+                ag_name_lookup = {}
+                if not df_res.empty and {"ag_code", "nom agence"}.issubset(df_res.columns):
+                    ag_name_lookup = dict(zip(df_res["ag_code"].map(_ag_code_b), df_res["nom agence"]))
+                db["nom agence"] = db["ag_code"].map(ag_name_lookup).fillna(db["ag_code"])
+                sb_fut = db["Article"].apply(classify_segment_brand)
+                db["Segment"] = sb_fut.apply(lambda x: x[0])
+                db["Marque"] = sb_fut.apply(lambda x: x[1])
+                db["Contenance_hl"] = db["Article"].apply(lambda a: round(extraire_hl_par_col(a), 6))
+                db["Region_SOP"] = db["ag_code"].apply(get_agency_region_sop)
+
+                # Appliquer les filtres actifs (en-tête + onglet Prévisions 2027)
+                if sel_reg:
+                    db = db[db["Region_SOP"].isin(sel_reg)]
+                if sel_reg_27:
+                    db = db[db["Region_SOP"].isin(sel_reg_27)]
+                if sel_ag:
+                    _ags = set(sel_ag)
+                    _agc = {_ag_code_b(v) for v in _ags}
+                    db = db[db["nom agence"].isin(_ags) | db["ag_code"].isin(_agc)]
+                if sel_ag_27:
+                    _ags27 = set(sel_ag_27)
+                    _agc27 = {_ag_code_b(v) for v in _ags27}
+                    db = db[db["nom agence"].isin(_ags27) | db["ag_code"].isin(_agc27)]
+                if sel_seg:
+                    db = db[db["Segment"].isin(sel_seg)]
+                if sel_marque:
+                    db = db[db["Marque"].isin(sel_marque)]
+                if sel_fmt:
+                    db = db[db["Format"].isin(sel_fmt)]
+                if sel_sku:
+                    _sk_norm = {_norm_label_b(v) for v in sel_sku}
+                    db = db[db["Article"].isin(sel_sku) | db["Article"].map(_norm_label_b).isin(_sk_norm)]
+                if sel_sku_27:
+                    _sk27_norm = {_norm_label_b(v) for v in sel_sku_27}
+                    db = db[db["Article"].isin(sel_sku_27) | db["Article"].map(_norm_label_b).isin(_sk27_norm)]
+
+                db["Total_Budget_FUT_hl"] = db[MOIS_LBL].sum(axis=1)
+                return db[fut_cols].sort_values("Total_Budget_FUT_hl", ascending=False).reset_index(drop=True), None
+            except Exception as exc_fut:
+                return pd.DataFrame(columns=fut_cols), f"Impossible de lire les données FUT du fichier Budget : {exc_fut}"
+
+        df_2027_contraint = _build_prev_2027_month_sheet(df_27, net_cols, use_net=True)
+        df_2027_non_contraint = _build_prev_2027_month_sheet(df_27, nc_cols, use_net=False)
+        df_2027_disp = df_2027_contraint if simuler_rup_2027 else df_2027_non_contraint
+        df_fut_budget_2027, fut_budget_note = _extract_fut_budget_2027()
 
         render_sop_table(df_2027_disp, max_rows=500)
+        if fut_budget_note:
+            st.caption(f"ℹ️ {fut_budget_note}")
 
         buf_2027 = io.BytesIO()
         with pd.ExcelWriter(buf_2027, engine="openpyxl") as writer_27:
-            df_2027_disp.to_excel(writer_27, sheet_name="Previsions_2027_Mois", index=False)
+            df_2027_contraint.to_excel(writer_27, sheet_name="Prev_2027_Contrainte", index=False)
+            df_2027_non_contraint.to_excel(writer_27, sheet_name="Prev_2027_Non_Contrainte", index=False)
+            df_fut_budget_2027.to_excel(writer_27, sheet_name="FUT_Budget_2027", index=False)
         st.download_button(
             label="📥 Télécharger ce tableau Prévisions 2027 Mensuelles (.xlsx)",
             data=buf_2027.getvalue(),
@@ -6197,6 +6290,11 @@ with tab3:
             + active_w_cols
             + ["Baseline_2027_NC_hl", "Rupture_2027_hl", "Prev_2027_Contrainte_hl", "Vol_2026_hl"]
         ].copy()
+        df_2027_w_disp.insert(
+            3,
+            "Contenance_hl",
+            df_2027_w_disp["Article"].apply(lambda a: round(extraire_hl_par_col(a), 6)),
+        )
 
         df_2027_w_disp = df_2027_w_disp.rename(
             columns={
