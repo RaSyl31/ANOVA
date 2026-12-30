@@ -6108,18 +6108,149 @@ with tab3:
         if fut_budget_note:
             st.caption(f"ℹ️ {fut_budget_note}")
 
+        AGENCY_MAGASIN_MAP_2027 = {
+            "00": "S1",
+            "01": "B1",
+            "03": "V1",
+            "04": "F1",
+            "05": "I1",
+            "06": "P1",
+            "07": "D1",
+            "08": "K1",
+            "09": "C1",
+            "11": "A1",
+            "12": "E1",
+            "18": "Q1",
+            "19": "H1",
+            "21": "J1",
+            "23": "M1",
+            "24": "R1",
+        }
+
+        JOURS_FERIES_MG_2027 = {
+            datetime.date(2027, 1, 1): "Jour de l'An",
+            datetime.date(2027, 3, 28): "Pâques",
+            datetime.date(2027, 3, 29): "Martyrs 1947 / Lundi de Pâques",
+            datetime.date(2027, 5, 1): "Fête du Travail",
+            datetime.date(2027, 5, 6): "Ascension",
+            datetime.date(2027, 5, 16): "Pentecôte",
+            datetime.date(2027, 5, 17): "Lundi de Pentecôte",
+            datetime.date(2027, 6, 26): "Fête nationale de l'Indépendance",
+            datetime.date(2027, 8, 15): "Assomption",
+            datetime.date(2027, 11, 1): "Toussaint",
+            datetime.date(2027, 12, 25): "Noël",
+        }
+
+        def _get_ag_code_2d(ag_val) -> str:
+            s = str(ag_val or "").strip()
+            m_ag = re.match(r"^(\d{1,2})", s)
+            if m_ag:
+                return m_ag.group(1).zfill(2)
+            return s
+
+        def _get_magasin_code_2027(ag_val) -> str:
+            return AGENCY_MAGASIN_MAP_2027.get(_get_ag_code_2d(ag_val), "")
+
+        def _format_sku_code_erp(article_val: str) -> str:
+            s = str(article_val or "").strip()
+            base = s.split("-", 1)[0].strip().upper() if "-" in s else s.upper()
+            base = re.sub(r"\s+", "", base)
+            if not base:
+                return ""
+            is_fut = ("FUT" in s.upper().replace("Û", "U")) or (classify_format(s) == "FÛT")
+            suffix = "F" if is_fut else "B"
+            if not base.endswith(suffix):
+                base = base + suffix
+            return base
+
+        def _get_working_days_2027_by_month() -> dict[int, list[datetime.date]]:
+            out_days: dict[int, list[datetime.date]] = {m: [] for m in range(1, 13)}
+            d_cur = datetime.date(2027, 1, 1)
+            d_end = datetime.date(2027, 12, 31)
+            while d_cur <= d_end:
+                if d_cur.weekday() != 6 and d_cur not in JOURS_FERIES_MG_2027:
+                    out_days[d_cur.month].append(d_cur)
+                d_cur += datetime.timedelta(days=1)
+            return out_days
+
+        def _build_sql_daily_2027_df(df_month_src: pd.DataFrame) -> pd.DataFrame:
+            sql_cols = ["PREFIX", "AG", "ANN", "MOIS", "MAG", "DATE", "CODE", "COLS", "SQL"]
+            if df_month_src.empty:
+                return pd.DataFrame(columns=sql_cols)
+            working_days = _get_working_days_2027_by_month()
+            prefix_val = "INSERT INTO STR_S_PREVISIONS_VENTES_S VALUES ('A','"
+            records = []
+            for m_idx, m_lbl in enumerate(MOIS_LBL, start=1):
+                if m_lbl not in df_month_src.columns:
+                    continue
+                days_m = working_days[m_idx]
+                n_days = len(days_m)
+                if n_days == 0:
+                    continue
+                mois_str = f"{m_idx:02d}"
+                days_str = [d.strftime("%d/%m/%y") for d in days_m]
+                for row in df_month_src[["nom agence", "Article", "Contenance_hl", m_lbl]].itertuples(index=False):
+                    ag_raw, art_raw, hl_unit, vol_hl = row
+                    if hl_unit is None or pd.isna(hl_unit) or float(hl_unit) <= 0:
+                        continue
+                    if vol_hl is None or pd.isna(vol_hl) or float(vol_hl) <= 0:
+                        continue
+                    vol_cols_m = float(vol_hl) / float(hl_unit)
+                    cols_jour = int(round(vol_cols_m / n_days))
+                    if cols_jour <= 0:
+                        continue
+                    ag2 = _get_ag_code_2d(ag_raw)
+                    mag = AGENCY_MAGASIN_MAP_2027.get(ag2, "")
+                    code_erp = _format_sku_code_erp(art_raw)
+                    if not code_erp:
+                        continue
+                    for d_s in days_str:
+                        sql_line = (
+                            f"INSERT INTO STR_S_PREVISIONS_VENTES_S VALUES "
+                            f"('A','{ag2}','2027','{mois_str}','{mag}','{d_s}','{code_erp}','{cols_jour}');"
+                        )
+                        records.append((prefix_val, ag2, "2027", mois_str, mag, d_s, code_erp, cols_jour, sql_line))
+            if not records:
+                return pd.DataFrame(columns=sql_cols)
+            return pd.DataFrame(records, columns=sql_cols)
+
+        df_sql_daily_2027 = _build_sql_daily_2027_df(df_2027_disp)
+        txt_sql_daily_2027 = (
+            "\r\n".join(df_sql_daily_2027["SQL"].tolist()) + "\r\n"
+            if not df_sql_daily_2027.empty
+            else ""
+        )
+
+        st.caption(
+            f"📅 Dispatch journalier 2027 (colis, constant par jour ouvré) : "
+            f"**{len(df_sql_daily_2027):,}** lignes générées — dimanches et jours fériés nationaux "
+            f"Madagascar 2027 exclus (mode : {'Contrainte' if simuler_rup_2027 else 'Non Contrainte'})."
+        )
+
         buf_2027 = io.BytesIO()
         with pd.ExcelWriter(buf_2027, engine="openpyxl") as writer_27:
             df_2027_contraint.to_excel(writer_27, sheet_name="Prev_2027_Contrainte", index=False)
             df_2027_non_contraint.to_excel(writer_27, sheet_name="Prev_2027_Non_Contrainte", index=False)
             df_fut_budget_2027.to_excel(writer_27, sheet_name="FUT_Budget_2027", index=False)
-        st.download_button(
-            label="📥 Télécharger ce tableau Prévisions 2027 Mensuelles (.xlsx)",
-            data=buf_2027.getvalue(),
-            file_name="Previsions_2027_Mois_Agence_SKU.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            key="dl_tab27_xlsx",
-        )
+            df_sql_daily_2027.to_excel(writer_27, sheet_name="STR_S_PREVISIONS_VENTES_S", index=False)
+
+        col_dl_xlsx, col_dl_txt = st.columns([1, 1])
+        with col_dl_xlsx:
+            st.download_button(
+                label="📥 Télécharger ce tableau Prévisions 2027 Mensuelles (.xlsx)",
+                data=buf_2027.getvalue(),
+                file_name="Previsions_2027_Mois_Agence_SKU.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_tab27_xlsx",
+            )
+        with col_dl_txt:
+            st.download_button(
+                label="📥 Télécharger Prévisions 2027 Journalières en COLS (.txt)",
+                data=txt_sql_daily_2027.encode("utf-8"),
+                file_name="PV_2027_Journalier_COLS.txt",
+                mime="text/plain",
+                key="dl_tab27_txt",
+            )
     else:
         w_net_cols = [f"W_Net_{w}" for w in week_labels_2027]
         w_rup_cols = [f"W_Rup_{w}" for w in week_labels_2027]
