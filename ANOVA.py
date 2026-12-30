@@ -6199,7 +6199,50 @@ with tab3:
             base = re.sub(r"\s+", "", base)
             if not base:
                 return ""
+            explicit_non_fut_map = {
+                "282WOB": "282WOBB",
+                "222WOB": "222WOBB",
+                "161XLB": "161XLBB",
+                "222WOR": "222WORB",
+                "282WOR": "282WORB",
+                "161": "161B",
+            }
+            if base in explicit_non_fut_map:
+                return explicit_non_fut_map[base]
+            # Règle ERP alignée sur PV S45-S48 V2 : suffixe 'B' systématique pour les articles non-FUT
             return base if base.endswith("B") else (base + "B")
+
+        _MAGS_SPEC_161_222_282 = {"V1", "Q1", "H1", "J1"}
+
+        def _apply_mag_sku_rule_erp(code_erp: str, mag: str) -> str:
+            """Applique la règle magasin : 161B / 222WORB / 282WORB uniquement dans V1, Q1, H1, J1 ;
+            161XLBB / 222WOBB / 282WOBB dans tous les autres magasins."""
+            if not code_erp:
+                return ""
+            c = str(code_erp).strip().upper()
+            m = str(mag or "").strip().upper()
+            if m in _MAGS_SPEC_161_222_282:
+                if c in ("161XLB", "161XLBB"):
+                    return "161B"
+                if c in ("222WOB", "222WOBB"):
+                    return "222WORB"
+                if c in ("282WOB", "282WOBB"):
+                    return "282WORB"
+                return c
+            else:
+                if c == "161B":
+                    return "161XLBB"
+                if c == "222WORB":
+                    return "222WOBB"
+                if c == "282WORB":
+                    return "282WOBB"
+                if c == "161XLB":
+                    return "161XLBB"
+                if c == "222WOB":
+                    return "222WOBB"
+                if c == "282WOB":
+                    return "282WOBB"
+                return c
 
         def _get_working_days_2027_by_month() -> dict[int, list[datetime.date]]:
             out_days: dict[int, list[datetime.date]] = {m: [] for m in range(1, 13)}
@@ -6240,17 +6283,31 @@ with tab3:
                     ag2 = _get_ag_code_2d(ag_raw)
                     mag = AGENCY_MAGASIN_MAP_2027.get(ag2, "")
                     code_erp = _format_sku_code_erp(art_raw)
+                    code_erp = _apply_mag_sku_rule_erp(code_erp, mag)
                     if not code_erp:
                         continue
                     for d_s in days_str:
-                        sql_line = (
-                            f"INSERT INTO STR_S_PREVISIONS_VENTES_S VALUES "
-                            f"('A','{ag2}','2027','{mois_str}','{mag}','{d_s}','{code_erp}','{cols_jour}');"
-                        )
-                        records.append((prefix_val, ag2, "2027", mois_str, mag, d_s, code_erp, cols_jour, sql_line))
+                        records.append((prefix_val, ag2, "2027", mois_str, mag, d_s, code_erp, cols_jour))
             if not records:
                 return pd.DataFrame(columns=sql_cols)
-            return pd.DataFrame(records, columns=sql_cols)
+            # Agrégation de sécurité pour éviter tout doublon après remapping SKU/magasin
+            agg_cols_list = ["PREFIX", "AG", "ANN", "MOIS", "MAG", "DATE", "CODE", "COLS"]
+            df_agg = (
+                pd.DataFrame(records, columns=agg_cols_list)
+                .groupby(["PREFIX", "AG", "ANN", "MOIS", "MAG", "DATE", "CODE"], as_index=False, sort=False)["COLS"]
+                .sum()
+            )
+            df_agg["SQL"] = (
+                "INSERT INTO STR_S_PREVISIONS_VENTES_S VALUES ('A','"
+                + df_agg["AG"].astype(str) + "','"
+                + df_agg["ANN"].astype(str) + "','"
+                + df_agg["MOIS"].astype(str) + "','"
+                + df_agg["MAG"].astype(str) + "','"
+                + df_agg["DATE"].astype(str) + "','"
+                + df_agg["CODE"].astype(str) + "','"
+                + df_agg["COLS"].astype(int).astype(str) + "');"
+            )
+            return df_agg[sql_cols]
 
         _sql_cols_need = ["nom agence", "Article", "Contenance_hl"] + [m for m in MOIS_LBL if m in df_2027_non_contraint.columns]
         _df_nc_no_fut = df_2027_non_contraint.copy()
