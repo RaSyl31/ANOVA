@@ -6214,7 +6214,7 @@ with tab3:
                 return pd.DataFrame(columns=sql_cols)
             return pd.DataFrame(records, columns=sql_cols)
 
-        df_sql_daily_2027 = _build_sql_daily_2027_df(df_2027_disp)
+        df_sql_daily_2027 = _build_sql_daily_2027_df(df_2027_non_contraint)
         txt_sql_daily_2027 = (
             "\r\n".join(df_sql_daily_2027["SQL"].tolist()) + "\r\n"
             if not df_sql_daily_2027.empty
@@ -6224,7 +6224,7 @@ with tab3:
         st.caption(
             f"📅 Dispatch journalier 2027 (colis, constant par jour ouvré) : "
             f"**{len(df_sql_daily_2027):,}** lignes générées — dimanches et jours fériés nationaux "
-            f"Madagascar 2027 exclus (mode : {'Contrainte' if simuler_rup_2027 else 'Non Contrainte'})."
+            f"Madagascar 2027 exclus (base : **Prévisions Non Contraintes**)."
         )
 
         buf_2027 = io.BytesIO()
