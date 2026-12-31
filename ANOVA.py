@@ -6244,14 +6244,45 @@ with tab3:
                     return "282WOBB"
                 return c
 
-        def _get_working_days_2027_by_month() -> dict[int, list[datetime.date]]:
-            out_days: dict[int, list[datetime.date]] = {m: [] for m in range(1, 13)}
+        def _get_working_days_2027_by_month() -> dict[int, list[tuple[datetime.date, float]]]:
+            """Retourne par mois la liste (date, poids_normalise) alignée sur la répartition hebdomadaire calibrée 2026."""
+            prof_info = week_meta_2027.attrs.get("profile_info") if "week_meta_2027" in globals() or "week_meta_2027" in locals() else None
+            d_w = (prof_info or {}).get("dow_weights", DEFAULT_DOW_WEIGHTS_2026)
+            b_w = (prof_info or {}).get("intra_month_weights", DEFAULT_INTRA_MONTH_WEIGHTS_2026)
+            easter_2027 = compute_easter_date(2027)
+            nat_2027 = datetime.date(2027, 6, 26)
+            raw_days: dict[int, list[tuple[datetime.date, float]]] = {m: [] for m in range(1, 13)}
             d_cur = datetime.date(2027, 1, 1)
             d_end = datetime.date(2027, 12, 31)
             while d_cur <= d_end:
                 if d_cur.weekday() != 6 and d_cur not in JOURS_FERIES_MG_2027:
-                    out_days[d_cur.month].append(d_cur)
+                    boost = 1.0
+                    if 1 <= (easter_2027 - d_cur).days <= 6:
+                        boost = 1.25
+                    elif 1 <= (nat_2027 - d_cur).days <= 6:
+                        boost = 1.20
+                    score = float(d_w.get(d_cur.weekday(), 1.0)) * float(b_w.get(_intra_month_bucket(d_cur.day), 1.0)) * boost
+                    raw_days[d_cur.month].append((d_cur, score))
                 d_cur += datetime.timedelta(days=1)
+            # Poids calibré par semaine, puis réparti de manière CONSTANTE sur les jours ouvrés de chaque semaine
+            out_days: dict[int, list[tuple[datetime.date, float]]] = {}
+            for m, lst in raw_days.items():
+                tot_s = sum(s for _, s in lst)
+                wk_scores: dict[tuple[int, int], float] = {}
+                wk_counts: dict[tuple[int, int], int] = {}
+                for d, s in lst:
+                    iy, iw, _ = d.isocalendar()
+                    k = (iy, iw)
+                    wk_scores[k] = wk_scores.get(k, 0.0) + s
+                    wk_counts[k] = wk_counts.get(k, 0) + 1
+                if tot_s > 0:
+                    out_days[m] = [
+                        (d, (wk_scores[(d.isocalendar()[0], d.isocalendar()[1])] / wk_counts[(d.isocalendar()[0], d.isocalendar()[1])]) / tot_s)
+                        for d, _ in lst
+                    ]
+                else:
+                    n = len(lst)
+                    out_days[m] = [(d, (1.0 / n) if n > 0 else 0.0) for d, _ in lst]
             return out_days
 
         def _build_sql_daily_2027_df(
@@ -6269,17 +6300,15 @@ with tab3:
                 if m_lbl not in df_month_src.columns:
                     continue
                 days_m = working_days[m_idx]
-                n_days = len(days_m)
-                if n_days == 0:
+                if not days_m:
                     continue
                 days_m_filt = [
-                    d for d in days_m
+                    (d.strftime("%d/%m/%y"), w_d) for d, w_d in days_m
                     if (date_start is None or d >= date_start) and (date_end is None or d <= date_end)
                 ]
                 if not days_m_filt:
                     continue
                 mois_str = f"{m_idx:02d}"
-                days_str = [d.strftime("%d/%m/%y") for d in days_m_filt]
                 for row in df_month_src[["nom agence", "Article", "Contenance_hl", m_lbl]].itertuples(index=False):
                     ag_raw, art_raw, hl_unit, vol_hl = row
                     if hl_unit is None or pd.isna(hl_unit) or float(hl_unit) <= 0:
@@ -6287,17 +6316,16 @@ with tab3:
                     if vol_hl is None or pd.isna(vol_hl) or float(vol_hl) <= 0:
                         continue
                     vol_cols_m = float(vol_hl) / float(hl_unit)
-                    cols_jour = int(round(vol_cols_m / n_days))
-                    if cols_jour <= 0:
-                        continue
                     ag2 = _get_ag_code_2d(ag_raw)
                     mag = AGENCY_MAGASIN_MAP_2027.get(ag2, "")
                     code_erp = _format_sku_code_erp(art_raw)
                     code_erp = _apply_mag_sku_rule_erp(code_erp, mag)
                     if not code_erp:
                         continue
-                    for d_s in days_str:
-                        records.append((prefix_val, ag2, "2027", mois_str, mag, d_s, code_erp, cols_jour))
+                    for d_s, w_d in days_m_filt:
+                        cols_jour = int(round(vol_cols_m * w_d))
+                        if cols_jour > 0:
+                            records.append((prefix_val, ag2, "2027", mois_str, mag, d_s, code_erp, cols_jour))
             if not records:
                 return pd.DataFrame(columns=sql_cols)
             # Agrégation de sécurité pour éviter tout doublon après remapping SKU/magasin
@@ -6425,7 +6453,7 @@ with tab3:
         _jour_xlsx_slot = col_dl_xlsx_jour.empty()
         st.caption(
             f"**{len(df_sql_daily_2027):,}** lignes sur **{_dt_start_27.strftime('%d/%m/%Y')} → {_dt_end_27.strftime('%d/%m/%Y')}** "
-            f"— dimanches et jours fériés nationaux Madagascar 2027 exclus "
+            f"— poids hebdomadaire calibré 2026 (jour constant au sein de chaque semaine), dimanches et fériés 2027 exclus "
             f"(base : **Prévisions Non Contraintes + FUT Budget onglet 03**) "
             f"| `.xlsx` : onglets par semaine affichée + onglet `TXT`."
         )
@@ -6466,12 +6494,24 @@ with tab3:
             ]
             _tot_hl_wk = float(_df_wk_agg["Volume (hl)"].sum())
             _df_wk_show = _df_wk_agg[["Semaine", "Volume (hl)"]].copy()
+            _df_wk_show["Poids (%)"] = (
+                (_df_wk_show["Volume (hl)"] / _tot_hl_wk * 100.0).round(2)
+                if _tot_hl_wk > 0
+                else 0.0
+            )
             _df_wk_show["Volume (hl)"] = _df_wk_show["Volume (hl)"].round(2)
             _df_wk_show = pd.concat(
-                [_df_wk_show, pd.DataFrame([{"Semaine": "TOTAL", "Volume (hl)": round(_tot_hl_wk, 2)}])],
+                [
+                    _df_wk_show,
+                    pd.DataFrame([{
+                        "Semaine": "TOTAL",
+                        "Volume (hl)": round(_tot_hl_wk, 2),
+                        "Poids (%)": 100.0 if _tot_hl_wk > 0 else 0.0,
+                    }]),
+                ],
                 ignore_index=True,
             )
-            _col_wk_tbl, _ = st.columns([0.24, 0.76])
+            _col_wk_tbl, _ = st.columns([0.33, 0.67])
             with _col_wk_tbl:
                 st.dataframe(
                     _df_wk_show,
@@ -6481,6 +6521,7 @@ with tab3:
                     column_config={
                         "Semaine": st.column_config.TextColumn("Semaine", width="small"),
                         "Volume (hl)": st.column_config.NumberColumn("Volume (hl)", format="%.2f", width="small"),
+                        "Poids (%)": st.column_config.NumberColumn("Poids (%)", format="%.2f %%", width="small"),
                     },
                 )
 
