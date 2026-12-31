@@ -6334,10 +6334,45 @@ with tab3:
             _parts_sql_src.append(df_fut_budget_2027[_fut_cols_need])
         df_sql_src_2027 = pd.concat(_parts_sql_src, ignore_index=True) if _parts_sql_src else pd.DataFrame(columns=_sql_cols_need)
 
-        col_d_start_27, col_d_end_27 = st.columns([1, 1])
+        # ==================================================================
+        # BLOC 1 : CLASSEUR COMPLET 2027 (.xlsx)
+        # ==================================================================
+        buf_2027 = io.BytesIO()
+        df_sql_daily_full_2027 = _build_sql_daily_2027_df(df_sql_src_2027)
+        with pd.ExcelWriter(buf_2027, engine="openpyxl") as writer_27:
+            df_2027_contraint.to_excel(writer_27, sheet_name="Prev_2027_Contrainte", index=False)
+            df_2027_non_contraint.to_excel(writer_27, sheet_name="Prev_2027_Non_Contrainte", index=False)
+            df_fut_budget_2027.to_excel(writer_27, sheet_name="FUT_Budget_2027", index=False)
+            df_sql_daily_full_2027.to_excel(writer_27, sheet_name="STR_S_PREVISIONS_VENTES_S", index=False)
+
+        st.markdown(
+            "<div style='margin:14px 0 6px 0; border-top:1px solid rgba(110,255,155,0.22); padding-top:10px;'>"
+            "<span style='font-size:0.95rem; font-weight:700; color:#d8ffe5;'>📊 Tableau complet 2027</span>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        st.download_button(
+            label="📥 Télécharger le classeur complet Prévisions 2027 (.xlsx)",
+            data=buf_2027.getvalue(),
+            file_name="Previsions_2027_Mois_Agence_SKU.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="dl_tab27_xlsx",
+        )
+
+        # ==================================================================
+        # BLOC 2 : EXPORT JOURNALIER (STR_S_PREVISIONS_VENTES_S)
+        # ==================================================================
+        st.markdown(
+            "<div style='margin:16px 0 8px 0; border-top:1px solid rgba(110,255,155,0.28); padding-top:12px;'>"
+            "<span style='font-size:1.0rem; font-weight:700; color:#9effbe;'>📅 Export journalier</span>"
+            "<span style='font-size:0.82rem; color:#9bb8a5; margin-left:8px;'>(colis par jour ouvré — table STR_S_PREVISIONS_VENTES_S)</span>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        col_d_start_27, col_d_end_27, col_dl_txt = st.columns([1, 1, 1.35])
         with col_d_start_27:
             _dt_start_27 = st.date_input(
-                "Date début (export TXT jour)",
+                "Date début",
                 value=datetime.date(2027, 1, 1),
                 min_value=datetime.date(2027, 1, 1),
                 max_value=datetime.date(2027, 12, 31),
@@ -6345,16 +6380,15 @@ with tab3:
             )
         with col_d_end_27:
             _dt_end_27 = st.date_input(
-                "Date fin (export TXT jour)",
+                "Date fin",
                 value=datetime.date(2027, 12, 31),
                 min_value=datetime.date(2027, 1, 1),
                 max_value=datetime.date(2027, 12, 31),
                 key="txt_daily_date_end_2027",
             )
         if _dt_start_27 > _dt_end_27:
-            st.warning("⚠️ La date de début est postérieure à la date de fin : aucun jour sélectionné pour l'export TXT journalier.")
+            st.warning("⚠️ La date de début est postérieure à la date de fin : aucun jour sélectionné pour l'export journalier.")
 
-        df_sql_daily_full_2027 = _build_sql_daily_2027_df(df_sql_src_2027)
         if _dt_start_27 == datetime.date(2027, 1, 1) and _dt_end_27 == datetime.date(2027, 12, 31):
             df_sql_daily_2027 = df_sql_daily_full_2027
             _fn_txt_jour_27 = "PV_2027_Journalier_COLS.txt"
@@ -6371,22 +6405,25 @@ with tab3:
             if not df_sql_daily_2027.empty
             else ""
         )
-
+        with col_dl_txt:
+            st.markdown("<div style='height:1.72rem;'></div>", unsafe_allow_html=True)
+            st.download_button(
+                label="📥 Télécharger TXT journalier (.txt)",
+                data=txt_sql_daily_2027.encode("utf-8"),
+                file_name=_fn_txt_jour_27,
+                mime="text/plain",
+                key="dl_tab27_txt",
+                use_container_width=True,
+            )
         st.caption(
-            f"📅 Dispatch journalier 2027 (colis, constant par jour ouvré) : "
-            f"**{len(df_sql_daily_2027):,}** lignes sur la période "
-            f"**{_dt_start_27.strftime('%d/%m/%Y')} → {_dt_end_27.strftime('%d/%m/%Y')}** "
+            f"**{len(df_sql_daily_2027):,}** lignes sur **{_dt_start_27.strftime('%d/%m/%Y')} → {_dt_end_27.strftime('%d/%m/%Y')}** "
             f"— dimanches et jours fériés nationaux Madagascar 2027 exclus "
             f"(base : **Prévisions Non Contraintes + FUT Budget onglet 03**)."
         )
 
-        buf_2027 = io.BytesIO()
-        with pd.ExcelWriter(buf_2027, engine="openpyxl") as writer_27:
-            df_2027_contraint.to_excel(writer_27, sheet_name="Prev_2027_Contrainte", index=False)
-            df_2027_non_contraint.to_excel(writer_27, sheet_name="Prev_2027_Non_Contrainte", index=False)
-            df_fut_budget_2027.to_excel(writer_27, sheet_name="FUT_Budget_2027", index=False)
-            df_sql_daily_full_2027.to_excel(writer_27, sheet_name="STR_S_PREVISIONS_VENTES_S", index=False)
-
+        # ==================================================================
+        # BLOC 3 : EXPORT MENSUEL (STR_S_PREVISIONS_VENTES)
+        # ==================================================================
         TABLE_MOIS_SQL_2027 = "STR_S_PREVISIONS_VENTES"
         _AG_ORDER_NOM_MOIS = [
             ("00", "S1"), ("01", "B1"), ("04", "F1"), ("05", "I1"),
@@ -6467,7 +6504,6 @@ with tab3:
             ag_codes_list = [a for a, _ in _AG_ORDER_NOM_MOIS]
             mag_codes_list = [m for _, m in _AG_ORDER_NOM_MOIS]
 
-            # Prépare un mapping (code_erp, libellé_article, hl_unit) -> par (mois, ag2)
             cur_row = 1
             for m_idx in months_to_write:
                 m_lbl = MOIS_LBL[m_idx - 1]
@@ -6499,7 +6535,6 @@ with tab3:
                     tot_cols_m += v_cols
                     tot_hl_m += v_hl
 
-                # En-têtes COLS (A..S) | facteur (T) | HECTO (U..AM)
                 ws_nm.cell(cur_row, 1, "PV")
                 ws_nm.cell(cur_row, 2, tot_cols_m)
                 ws_nm.cell(cur_row, 21, "PV")
@@ -6553,7 +6588,6 @@ with tab3:
                 if len(months_to_write) > 1:
                     cur_row += 1
 
-            # Onglet TXT (colonnes A..O identiques à 'Prév Nom Mois.xlsx')
             ws_txt = wb_out.create_sheet(title="TXT")
             headers_txt = [None, "AG", None, "ANN", None, "MOIS", None, "MAG", None, "CODE", None, "COLS", None, "HECTOS", None]
             for c_i, h_v in enumerate(headers_txt, start=1):
@@ -6587,29 +6621,18 @@ with tab3:
             buf_out.seek(0)
             return buf_out.getvalue()
 
-        col_dl_xlsx, col_dl_txt = st.columns([1, 1])
-        with col_dl_xlsx:
-            st.download_button(
-                label="📥 Télécharger ce tableau Prévisions 2027 Mensuelles (.xlsx)",
-                data=buf_2027.getvalue(),
-                file_name="Previsions_2027_Mois_Agence_SKU.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="dl_tab27_xlsx",
-            )
-        with col_dl_txt:
-            st.download_button(
-                label="📥 Télécharger Prévisions 2027 Journalières en COLS (.txt)",
-                data=txt_sql_daily_2027.encode("utf-8"),
-                file_name=_fn_txt_jour_27,
-                mime="text/plain",
-                key="dl_tab27_txt",
-            )
-
+        st.markdown(
+            "<div style='margin:18px 0 8px 0; border-top:1px solid rgba(110,255,155,0.28); padding-top:12px;'>"
+            "<span style='font-size:1.0rem; font-weight:700; color:#9effbe;'>📆 Export mensuel</span>"
+            f"<span style='font-size:0.82rem; color:#9bb8a5; margin-left:8px;'>(Agence / Année / Mois / Magasin / Code / Cols / Hectos — table {TABLE_MOIS_SQL_2027})</span>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
         _mois_options_txt = ["Tous les mois"] + [f"{idx:02d} - {lbl}" for idx, lbl in enumerate(MOIS_LBL, start=1)]
-        col_flt_mois_txt, col_dl_txt_mois, col_dl_xlsx_mois = st.columns([1, 1, 1])
+        col_flt_mois_txt, col_dl_txt_mois, col_dl_xlsx_mois = st.columns([1, 1.1, 1.1])
         with col_flt_mois_txt:
             _sel_mois_txt = st.selectbox(
-                "Filtre mois (exports mensuels TXT / Excel)",
+                "Mois à exporter",
                 options=_mois_options_txt,
                 index=0,
                 key="flt_mois_txt_2027",
@@ -6635,27 +6658,28 @@ with tab3:
             df_sql_src_2027, df_sql_monthly_2027, mois_num_filter=_mois_num_sel
         )
         with col_dl_txt_mois:
-            st.write("")
+            st.markdown("<div style='height:1.72rem;'></div>", unsafe_allow_html=True)
             st.download_button(
                 label=f"📥 TXT mensuel ({_sel_mois_txt})",
                 data=txt_sql_monthly_2027.encode("utf-8"),
                 file_name=_fn_txt_mois,
                 mime="text/plain",
                 key="dl_tab27_txt_mois",
+                use_container_width=True,
             )
         with col_dl_xlsx_mois:
-            st.write("")
+            st.markdown("<div style='height:1.72rem;'></div>", unsafe_allow_html=True)
             st.download_button(
-                label=f"📥 Extract Excel mois ({_sel_mois_txt})",
+                label=f"📥 Excel mensuel ({_sel_mois_txt})",
                 data=xlsx_bytes_mois,
                 file_name=_fn_xlsx_mois,
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 key="dl_tab27_xlsx_mois",
+                use_container_width=True,
             )
         st.caption(
-            f"📆 Export mensuel (Agence / Année / Mois / Magasin / Code article / Cols / Hectos, sans titres dans le `.txt`) : "
             f"**{len(df_sql_monthly_2027):,}** lignes pour **{_sel_mois_txt}** "
-            f"(table : `{TABLE_MOIS_SQL_2027}` — onglets Excel `Nom mois` et `TXT` conformes au modèle)."
+            f"— `.txt` sans ligne d'en-tête | `.xlsx` avec onglets `Nom mois` et `TXT` conformes au modèle."
         )
     else:
         w_net_cols = [f"W_Net_{w}" for w in week_labels_2027]
