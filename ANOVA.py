@@ -6421,6 +6421,58 @@ with tab3:
             f"(base : **Prévisions Non Contraintes + FUT Budget onglet 03**)."
         )
 
+        # Tableau récapitulatif par semaine (Volume en hl) sur la période filtrée
+        if not df_sql_daily_2027.empty and not df_sql_src_2027.empty:
+            _hl_unit_by_mag_code = {}
+            for _row_hl in df_sql_src_2027[["nom agence", "Article", "Contenance_hl"]].itertuples(index=False):
+                _ag_r, _art_r, _hl_u = _row_hl
+                if _hl_u is None or pd.isna(_hl_u) or float(_hl_u) <= 0:
+                    continue
+                _ag2_r = _get_ag_code_2d(_ag_r)
+                _mag_r = AGENCY_MAGASIN_MAP_2027.get(_ag2_r, "")
+                _code_r = _apply_mag_sku_rule_erp(_format_sku_code_erp(_art_r), _mag_r)
+                if _code_r:
+                    _hl_unit_by_mag_code[(_mag_r, _code_r)] = float(_hl_u)
+                    _hl_unit_by_mag_code.setdefault(("", _code_r), float(_hl_u))
+
+            _df_wk = df_sql_daily_2027[["DATE", "MAG", "CODE", "COLS"]].copy()
+            _dt_parsed = pd.to_datetime(_df_wk["DATE"], format="%d/%m/%y", errors="coerce")
+            _iso_cal = _dt_parsed.dt.isocalendar()
+            _df_wk["_iso_y"] = _iso_cal["year"].astype(int)
+            _df_wk["_iso_w"] = _iso_cal["week"].astype(int)
+            _df_wk["_hl_u"] = [
+                _hl_unit_by_mag_code.get((m, c), _hl_unit_by_mag_code.get(("", c), 0.0))
+                for m, c in zip(_df_wk["MAG"], _df_wk["CODE"])
+            ]
+            _df_wk["Volume (hl)"] = _df_wk["COLS"].astype(float) * _df_wk["_hl_u"]
+
+            _df_wk_agg = (
+                _df_wk.groupby(["_iso_y", "_iso_w"], as_index=False)["Volume (hl)"]
+                .sum()
+                .sort_values(["_iso_y", "_iso_w"])
+            )
+            _df_wk_agg["Semaine"] = [
+                f"S{w} ({y})" if y != 2027 else f"S{w}"
+                for y, w in zip(_df_wk_agg["_iso_y"], _df_wk_agg["_iso_w"])
+            ]
+            _tot_hl_wk = float(_df_wk_agg["Volume (hl)"].sum())
+            _df_wk_show = _df_wk_agg[["Semaine", "Volume (hl)"]].copy()
+            _df_wk_show["Volume (hl)"] = _df_wk_show["Volume (hl)"].round(2)
+            _df_wk_show = pd.concat(
+                [_df_wk_show, pd.DataFrame([{"Semaine": "TOTAL", "Volume (hl)": round(_tot_hl_wk, 2)}])],
+                ignore_index=True,
+            )
+            st.dataframe(
+                _df_wk_show,
+                use_container_width=True,
+                hide_index=True,
+                height=min(36 * len(_df_wk_show) + 38, 360),
+                column_config={
+                    "Semaine": st.column_config.TextColumn("Semaine"),
+                    "Volume (hl)": st.column_config.NumberColumn("Volume (hl)", format="%.2f"),
+                },
+            )
+
         # ==================================================================
         # BLOC 3 : EXPORT MENSUEL (STR_S_PREVISIONS_VENTES)
         # ==================================================================
@@ -6553,6 +6605,22 @@ with tab3:
             # Alias pour matcher les variantes 161B/222WORB/282WORB dans les lignes du template
             _tpl_alias = {"161B": "161XLBB", "222WORB": "222WOBB", "282WORB": "282WOBB"}
 
+            # Identifie les SKU actifs sur l'ensemble de l'année 2027 (exclut les SKU disparus/inactifs en 2027)
+            active_2027_skus = set()
+            for _m_all in MOIS_LBL:
+                if _m_all not in df_month_src.columns:
+                    continue
+                for _r_all in df_month_src[["nom agence", "Article", "Contenance_hl", _m_all]].itertuples(index=False):
+                    _ag_a, _art_a, _hlu_a, _vhl_a = _r_all
+                    if _hlu_a is None or pd.isna(_hlu_a) or float(_hlu_a) <= 0:
+                        continue
+                    if _vhl_a is None or pd.isna(_vhl_a) or float(_vhl_a) <= 0:
+                        continue
+                    _ag2_a = _get_ag_code_2d(_ag_a)
+                    _mag_a = AGENCY_MAGASIN_MAP_2027.get(_ag2_a, "")
+                    _ce_a = _apply_mag_sku_rule_erp(_format_sku_code_erp(_art_a), _mag_a)
+                    active_2027_skus.add(_tpl_alias.get(_ce_a, _ce_a))
+
             for m_idx in months_to_write:
                 m_lbl = MOIS_LBL[m_idx - 1]
                 if m_lbl not in df_month_src.columns:
@@ -6647,20 +6715,29 @@ with tab3:
                     c_r3.font = font_black_b
                     c_r3.alignment = align_center
 
-            # --- Corps : ordre exact + couleurs exactes du template ---
-            # Accumulation hiérarchique pour les sous-totaux (formules Excel dynamiques)
-            sku_rows_since_brand = []
-            brand_sub_rows = []       # pour THB / Total Gold / Caprice
-            seg_total_rows = []       # pour Grand Total
-            seg_sku_rows = []         # toutes les lignes SKU depuis le dernier total segment
+            # --- Corps : ordre exact + couleurs exactes + valeurs calculées (visibles partout, 0 cellule vide) ---
+            _MAJOR_SEGMENTS = {"BIERES", "2-BG", "3-EAUX", "Alcomix", "7-VIN"}
+            _MID_GROUPS = {"THB", "Total Gold", "Caprice"}
+
+            def _zero_vec():
+                return [0.0] * 16
+
+            def _add_vec(dst, src_v):
+                for _i in range(16):
+                    dst[_i] += src_v[_i]
+
+            brand_c, brand_h, brand_cnt = _zero_vec(), _zero_vec(), 0
+            mid_c, mid_h, mid_cnt = _zero_vec(), _zero_vec(), 0
+            seg_c, seg_h, seg_cnt = _zero_vec(), _zero_vec(), 0
+            grand_c, grand_h = _zero_vec(), _zero_vec()
             cur_row = 4
 
-            def _write_sum_row(r_idx, lbl_txt, sum_rows, fill_a, fill_b, fill_c, font_c, bold_flag):
+            def _write_sum_row(r_idx, lbl_txt, vec_c, vec_h, fill_a, fill_b, fill_c, font_c, bold_flag):
                 ws_nm.cell(r_idx, 1, None).fill = _fill(fill_a)
                 ws_nm.cell(r_idx, 1).border = border_thin
                 cb = ws_nm.cell(r_idx, 2, lbl_txt)
                 cb.fill = _fill(fill_b)
-                cb.font = _font(font_c, bold=True if "total" in lbl_txt.lower() or bold_flag else bold_flag)
+                cb.font = _font(font_c, bold=True)
                 cb.alignment = align_left
                 cb.border = border_thin
 
@@ -6668,47 +6745,47 @@ with tab3:
                 ws_nm.cell(r_idx, 21).border = border_thin
                 cb2 = ws_nm.cell(r_idx, 22, lbl_txt)
                 cb2.fill = _fill(fill_b)
-                cb2.font = _font(font_c, bold=True if "total" in lbl_txt.lower() or bold_flag else bold_flag)
+                cb2.font = _font(font_c, bold=True)
                 cb2.alignment = align_left
                 cb2.border = border_thin
 
                 f_obj = _fill(fill_c)
-                fn_obj = _font(font_c, bold=bold_flag or ("total" in lbl_txt.lower()))
+                fn_obj = _font(font_c, bold=True)
                 for i_ag in range(16):
-                    for col_i in (3 + i_ag, 23 + i_ag):
-                        col_let = get_column_letter(col_i)
-                        cell_v = ws_nm.cell(r_idx, col_i)
-                        if sum_rows:
-                            expr = "+".join(f"{col_let}{rr}" for rr in sum_rows)
-                            cell_v.value = f"={expr}"
-                        else:
-                            cell_v.value = 0
-                        cell_v.fill = f_obj
-                        cell_v.font = fn_obj
-                        cell_v.number_format = "#,##0"
-                        cell_v.alignment = align_right
-                        cell_v.border = border_thin
-                # Colonnes Total (S=19, AM=39)
-                c_tot_c = ws_nm.cell(r_idx, 19, f"=SUM(C{r_idx}:R{r_idx})")
+                    cc = ws_nm.cell(r_idx, 3 + i_ag, float(vec_c[i_ag]))
+                    cc.fill = f_obj
+                    cc.font = fn_obj
+                    cc.number_format = "#,##0"
+                    cc.alignment = align_right
+                    cc.border = border_thin
+
+                    ch = ws_nm.cell(r_idx, 23 + i_ag, float(vec_h[i_ag]))
+                    ch.fill = f_obj
+                    ch.font = fn_obj
+                    ch.number_format = "#,##0"
+                    ch.alignment = align_right
+                    ch.border = border_thin
+
+                c_tot_c = ws_nm.cell(r_idx, 19, float(sum(vec_c)))
                 c_tot_c.fill = f_obj
                 c_tot_c.font = fn_obj
                 c_tot_c.number_format = "#,##0"
                 c_tot_c.alignment = align_right
                 c_tot_c.border = border_thin
 
-                c_tot_h = ws_nm.cell(r_idx, 39, f"=SUM(W{r_idx}:AL{r_idx})")
+                c_tot_h = ws_nm.cell(r_idx, 39, float(sum(vec_h)))
                 c_tot_h.fill = f_obj
                 c_tot_h.font = fn_obj
                 c_tot_h.number_format = "#,##0"
                 c_tot_h.alignment = align_right
                 c_tot_h.border = border_thin
 
-            _MAJOR_SEGMENTS = {"BIERES", "2-BG", "3-EAUX", "Alcomix", "7-VIN"}
-            _MID_GROUPS = {"THB", "Total Gold", "Caprice"}
-
             for spec in _NOM_MOIS_TEMPLATE_ROWS:
                 rtype, code_erp, lbl, hl_u, fa, fb, fc, fnt_c, b_flag = spec
                 if rtype == "sku":
+                    # Exclut les SKU qui n'existent plus en 2027
+                    if code_erp not in active_2027_skus:
+                        continue
                     ws_nm.cell(cur_row, 1, code_erp).fill = _fill(fa)
                     ws_nm.cell(cur_row, 1).font = _font(fnt_c, bold=b_flag)
                     ws_nm.cell(cur_row, 1).border = border_thin
@@ -6734,9 +6811,13 @@ with tab3:
 
                     f_obj = _fill(fc)
                     fn_obj = _font(fnt_c, bold=b_flag)
+                    row_vc = _zero_vec()
+                    row_vh = _zero_vec()
                     for i_ag, ag_c in enumerate(ag_codes_list):
-                        vc = vals_cols.get((code_erp, ag_c), 0.0)
-                        vh = vals_hl.get((code_erp, ag_c), 0.0)
+                        vc = float(vals_cols.get((code_erp, ag_c), 0.0))
+                        vh = float(vals_hl.get((code_erp, ag_c), 0.0))
+                        row_vc[i_ag] = vc
+                        row_vh[i_ag] = vh
                         cc = ws_nm.cell(cur_row, 3 + i_ag, vc)
                         cc.fill = f_obj
                         cc.font = fn_obj
@@ -6751,41 +6832,47 @@ with tab3:
                         ch.alignment = align_right
                         ch.border = border_thin
 
-                    ct1 = ws_nm.cell(cur_row, 19, f"=SUM(C{cur_row}:R{cur_row})")
+                    ct1 = ws_nm.cell(cur_row, 19, float(sum(row_vc)))
                     ct1.fill = f_obj
                     ct1.font = _font(fnt_c, bold=True)
                     ct1.number_format = "#,##0"
                     ct1.alignment = align_right
                     ct1.border = border_thin
 
-                    ct2 = ws_nm.cell(cur_row, 39, f"=SUM(W{cur_row}:AL{cur_row})")
+                    ct2 = ws_nm.cell(cur_row, 39, float(sum(row_vh)))
                     ct2.fill = f_obj
                     ct2.font = _font(fnt_c, bold=True)
                     ct2.number_format = "#,##0"
                     ct2.alignment = align_right
                     ct2.border = border_thin
 
-                    sku_rows_since_brand.append(cur_row)
-                    seg_sku_rows.append(cur_row)
+                    _add_vec(brand_c, row_vc); _add_vec(brand_h, row_vh); brand_cnt += 1
+                    _add_vec(mid_c, row_vc);   _add_vec(mid_h, row_vh);   mid_cnt += 1
+                    _add_vec(seg_c, row_vc);   _add_vec(seg_h, row_vh);   seg_cnt += 1
+                    _add_vec(grand_c, row_vc); _add_vec(grand_h, row_vh)
                     cur_row += 1
+
                 elif rtype == "sub":
                     if lbl in _MAJOR_SEGMENTS:
-                        _write_sum_row(cur_row, lbl, seg_sku_rows, fa, fb, fc, fnt_c, True)
-                        seg_total_rows.append(cur_row)
-                        seg_sku_rows = []
-                        sku_rows_since_brand = []
-                        brand_sub_rows = []
+                        if seg_cnt > 0:
+                            _write_sum_row(cur_row, lbl, seg_c, seg_h, fa, fb, fc, fnt_c, True)
+                            cur_row += 1
+                        seg_c, seg_h, seg_cnt = _zero_vec(), _zero_vec(), 0
+                        mid_c, mid_h, mid_cnt = _zero_vec(), _zero_vec(), 0
+                        brand_c, brand_h, brand_cnt = _zero_vec(), _zero_vec(), 0
                     elif lbl in _MID_GROUPS:
-                        _write_sum_row(cur_row, lbl, brand_sub_rows, fa, fb, fc, fnt_c, True)
-                        brand_sub_rows = []
-                        sku_rows_since_brand = []
+                        if mid_cnt > 0:
+                            _write_sum_row(cur_row, lbl, mid_c, mid_h, fa, fb, fc, fnt_c, True)
+                            cur_row += 1
+                        mid_c, mid_h, mid_cnt = _zero_vec(), _zero_vec(), 0
+                        brand_c, brand_h, brand_cnt = _zero_vec(), _zero_vec(), 0
                     else:
-                        _write_sum_row(cur_row, lbl, sku_rows_since_brand, fa, fb, fc, fnt_c, True)
-                        brand_sub_rows.append(cur_row)
-                        sku_rows_since_brand = []
-                    cur_row += 1
+                        if brand_cnt > 0:
+                            _write_sum_row(cur_row, lbl, brand_c, brand_h, fa, fb, fc, fnt_c, True)
+                            cur_row += 1
+                        brand_c, brand_h, brand_cnt = _zero_vec(), _zero_vec(), 0
+
                 elif rtype == "grand":
-                    # Ajoute d'éventuels SKU 2027 absents du template avant le Grand Total
                     for ex_code in sorted(extra_skus.keys()):
                         ex_lbl, ex_hl = extra_skus[ex_code]
                         ws_nm.cell(cur_row, 1, ex_code).fill = fill_grey
@@ -6797,24 +6884,38 @@ with tab3:
                         ws_nm.cell(cur_row, 21).border = border_thin
                         ws_nm.cell(cur_row, 22, ex_lbl).fill = fill_grey
                         ws_nm.cell(cur_row, 22).border = border_thin
+                        row_vc = _zero_vec()
+                        row_vh = _zero_vec()
                         for i_ag, ag_c in enumerate(ag_codes_list):
-                            cc = ws_nm.cell(cur_row, 3 + i_ag, vals_cols.get((ex_code, ag_c), 0.0))
+                            vc = float(vals_cols.get((ex_code, ag_c), 0.0))
+                            vh = float(vals_hl.get((ex_code, ag_c), 0.0))
+                            row_vc[i_ag] = vc
+                            row_vh[i_ag] = vh
+                            cc = ws_nm.cell(cur_row, 3 + i_ag, vc)
                             cc.fill = fill_grey
                             cc.number_format = "#,##0"
+                            cc.alignment = align_right
                             cc.border = border_thin
-                            ch = ws_nm.cell(cur_row, 23 + i_ag, vals_hl.get((ex_code, ag_c), 0.0))
+                            ch = ws_nm.cell(cur_row, 23 + i_ag, vh)
                             ch.fill = fill_grey
                             ch.number_format = "#,##0"
+                            ch.alignment = align_right
                             ch.border = border_thin
-                        ws_nm.cell(cur_row, 19, f"=SUM(C{cur_row}:R{cur_row})").fill = fill_grey
-                        ws_nm.cell(cur_row, 19).number_format = "#,##0"
-                        ws_nm.cell(cur_row, 19).border = border_thin
-                        ws_nm.cell(cur_row, 39, f"=SUM(W{cur_row}:AL{cur_row})").fill = fill_grey
-                        ws_nm.cell(cur_row, 39).number_format = "#,##0"
-                        ws_nm.cell(cur_row, 39).border = border_thin
-                        seg_total_rows.append(cur_row)
+                        ct1 = ws_nm.cell(cur_row, 19, float(sum(row_vc)))
+                        ct1.fill = fill_grey
+                        ct1.font = _font("000000", bold=True)
+                        ct1.number_format = "#,##0"
+                        ct1.alignment = align_right
+                        ct1.border = border_thin
+                        ct2 = ws_nm.cell(cur_row, 39, float(sum(row_vh)))
+                        ct2.fill = fill_grey
+                        ct2.font = _font("000000", bold=True)
+                        ct2.number_format = "#,##0"
+                        ct2.alignment = align_right
+                        ct2.border = border_thin
+                        _add_vec(grand_c, row_vc); _add_vec(grand_h, row_vh)
                         cur_row += 1
-                    _write_sum_row(cur_row, lbl, seg_total_rows, fa, fb, fc, fnt_c, True)
+                    _write_sum_row(cur_row, lbl, grand_c, grand_h, fa, fb, fc, fnt_c, True)
                     cur_row += 1
 
             # Largeurs de colonnes lisibles
@@ -6896,9 +6997,9 @@ with tab3:
             else f"PV_2027_M{_mois_num_sel:02d}_COLS_HECTOS.txt"
         )
         _fn_xlsx_mois = (
-            "Prev_2027_Nom_Mois_Tous.xlsx"
+            "Prev_2027.xlsx"
             if _mois_num_sel is None
-            else f"Prev_2027_Nom_Mois_M{_mois_num_sel:02d}.xlsx"
+            else f"Prev_2027_M{_mois_num_sel:02d}.xlsx"
         )
         xlsx_bytes_mois = _build_prev_nom_mois_xlsx(
             df_sql_src_2027, df_sql_monthly_2027, mois_num_filter=_mois_num_sel
