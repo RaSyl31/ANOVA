@@ -7854,19 +7854,23 @@ with tab5:
 
 with tab6:
     st.subheader("Saisie des volumes 2027 — Nouveaux SKU & Nouveaux Produits")
+    st.session_state.setdefault("new_sku_apply_enabled", True)
+    st.session_state.setdefault("new_sku_target_mode", "Baseline 2027 Non Contrainte (Demande brute)")
+    st.session_state.setdefault("new_sku_overrides_map", dict(DEFAULT_NEW_SKU_VOLUMES_2027))
+    st.session_state.setdefault("custom_new_products_2027", [])
 
     col_ns1, col_ns2, col_ns3 = st.columns([1.4, 1.8, 0.8])
     with col_ns1:
         apply_ns_chk = st.checkbox(
             "Appliquer ces volumes saisis aux prévisions 2027",
-            value=st.session_state["new_sku_apply_enabled"],
+            value=bool(st.session_state.get("new_sku_apply_enabled", True)),
             key="chk_apply_new_sku_2027",
         )
     with col_ns2:
         mode_ns_target = st.radio(
             "Cible des volumes saisis",
             ["Baseline 2027 Non Contrainte (Demande brute)", "Prévision 2027 Net (Contrainte)"],
-            index=0 if st.session_state["new_sku_target_mode"].startswith("Baseline") else 1,
+            index=0 if str(st.session_state.get("new_sku_target_mode", "Baseline")).startswith("Baseline") else 1,
             horizontal=True,
             key="radio_new_sku_target_mode",
         )
