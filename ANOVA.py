@@ -6471,7 +6471,7 @@ with tab3:
             f"**{len(df_sql_daily_2027):,}** lignes sur **{_dt_start_27.strftime('%d/%m/%Y')} → {_dt_end_27.strftime('%d/%m/%Y')}** "
             f"— poids hebdomadaire calibré 2026 (jour constant au sein de chaque semaine), dimanches et fériés 2027 exclus "
             f"(base : **Prévisions Non Contraintes + FUT Budget onglet 03**) "
-            f"| `.xlsx` : onglets par semaine affichée + onglet `TXT`."
+            f"| `.xlsx` : onglets par semaine affichée + `Segments_Marques` + `TXT`."
         )
 
         # Sélecteur compact Semaine ISO vs Semaine normale (1er jour 2027 = S1)
@@ -6542,7 +6542,72 @@ with tab3:
                 ],
                 ignore_index=True,
             )
-            _col_wk_tbl, _ = st.columns([0.33, 0.67])
+            # Mapping SKU -> (Segment, Marque, Format, Type, Emballage) pour le tableau Segment et la feuille Excel Segments_Marques
+            _sku_meta_map = {}
+            def _parse_fmt_type_emb(art_lbl: str):
+                s_u = str(art_lbl or "").upper().replace("Û", "U")
+                emb = classify_format(art_lbl)
+                if "VER" in emb.upper():
+                    emb_s, typ_s = "VER", "Consigné"
+                elif "FUT" in emb.upper() or "FÛT" in emb.upper():
+                    emb_s, typ_s = "FÛT", "Consigné"
+                elif "PET" in emb.upper():
+                    emb_s, typ_s = "PET", "One-way"
+                elif "CAN" in emb.upper():
+                    emb_s, typ_s = "CAN", "One-way"
+                else:
+                    emb_s, typ_s = emb, "Autre"
+                m_l = re.search(r"(\d+(?:[.,]\d+)?)\s*CL", s_u)
+                if m_l:
+                    fmt_s = f"{m_l.group(1).replace(',', '.')} cl"
+                else:
+                    m_ll = re.search(r"(\d+(?:[.,]\d+)?)\s*L\b", s_u)
+                    fmt_s = f"{m_ll.group(1).replace(',', '.')} L" if m_ll else "Standard"
+                return fmt_s, typ_s, emb_s
+
+            for _row_m in df_sql_src_2027[["nom agence", "Article"]].drop_duplicates().itertuples(index=False):
+                _ag_m, _art_m = _row_m
+                _ag2_m = _get_ag_code_2d(_ag_m)
+                _mag_m = AGENCY_MAGASIN_MAP_2027.get(_ag2_m, "")
+                _code_m = _apply_mag_sku_rule_erp(_format_sku_code_erp(_art_m), _mag_m)
+                if _code_m:
+                    _seg_m, _br_m = classify_segment_brand(_art_m)
+                    _fmt_m, _typ_m, _emb_m = _parse_fmt_type_emb(_art_m)
+                    _meta_t = (_seg_m, _br_m, _fmt_m, _typ_m, _emb_m)
+                    _sku_meta_map[(_mag_m, _code_m)] = _meta_t
+                    _sku_meta_map.setdefault(("", _code_m), _meta_t)
+
+            _df_seg_calc = _df_wk[["MAG", "CODE", "Volume (hl)"]].copy()
+            _df_seg_calc["Segment"] = [
+                _sku_meta_map.get((m, c), _sku_meta_map.get(("", c), ("Autre", "Autre", "Standard", "Autre", "Autre")))[0]
+                for m, c in zip(_df_seg_calc["MAG"], _df_seg_calc["CODE"])
+            ]
+            _df_seg_agg = (
+                _df_seg_calc.groupby("Segment", as_index=False)["Volume (hl)"]
+                .sum()
+                .sort_values("Volume (hl)", ascending=False)
+                .reset_index(drop=True)
+            )
+            _tot_hl_seg = float(_df_seg_agg["Volume (hl)"].sum())
+            _df_seg_agg["Mix (%)"] = (
+                (_df_seg_agg["Volume (hl)"] / _tot_hl_seg * 100.0).round(2)
+                if _tot_hl_seg > 0
+                else 0.0
+            )
+            _df_seg_agg["Volume (hl)"] = _df_seg_agg["Volume (hl)"].round(2)
+            _df_seg_show = pd.concat(
+                [
+                    _df_seg_agg,
+                    pd.DataFrame([{
+                        "Segment": "TOTAL",
+                        "Volume (hl)": round(_tot_hl_seg, 2),
+                        "Mix (%)": 100.0 if _tot_hl_seg > 0 else 0.0,
+                    }]),
+                ],
+                ignore_index=True,
+            )
+
+            _col_wk_tbl, _col_seg_tbl, _ = st.columns([0.33, 0.34, 0.33])
             with _col_wk_tbl:
                 st.dataframe(
                     _df_wk_show,
@@ -6553,6 +6618,18 @@ with tab3:
                         "Semaine": st.column_config.TextColumn("Semaine", width="small"),
                         "Volume (hl)": st.column_config.NumberColumn("Volume (hl)", format="%.2f", width="small"),
                         "Poids (%)": st.column_config.NumberColumn("Poids (%)", format="%.2f %%", width="small"),
+                    },
+                )
+            with _col_seg_tbl:
+                st.dataframe(
+                    _df_seg_show,
+                    use_container_width=True,
+                    hide_index=True,
+                    height=min(35 * len(_df_seg_show) + 38, 320),
+                    column_config={
+                        "Segment": st.column_config.TextColumn("Segment", width="small"),
+                        "Volume (hl)": st.column_config.NumberColumn("Volume (hl)", format="%.2f", width="small"),
+                        "Mix (%)": st.column_config.NumberColumn("Mix (%)", format="%.2f %%", width="small"),
                     },
                 )
 
@@ -6889,6 +6966,109 @@ with tab3:
                     ws_w.column_dimensions[get_column_letter(3 + i_ag)].width = 11
                     ws_w.column_dimensions[get_column_letter(23 + i_ag)].width = 10
                 ws_w.freeze_panes = "C4"
+
+            # Onglet Segments_Marques (Segment, Marque, Format, Type, Emballage, Volume cols, Volume hl, Mix %)
+            ws_sm = wb_out.create_sheet(title="Segments_Marques")
+            _sm_headers = ["Segment", "Marque", "Format", "Type", "Emballage", "Volume (cols)", "Volume (hl)", "Mix (%)"]
+            _sm_fill_hdr = _fill("0B2B26")
+            _sm_fill_alt = _fill("F2F7F5")
+            _sm_fill_tot = _fill("002060")
+            for _ci, _hv in enumerate(_sm_headers, start=1):
+                _ch = ws_sm.cell(1, _ci, _hv)
+                _ch.fill = _sm_fill_hdr
+                _ch.font = font_white_b
+                _ch.alignment = align_center if _ci >= 3 else align_left
+                _ch.border = border_thin
+
+            _meta_lookup_sm = {}
+            if not df_month_src.empty:
+                for _ag_sm, _art_sm in df_month_src[["nom agence", "Article"]].drop_duplicates().itertuples(index=False):
+                    _ag2_sm = _get_ag_code_2d(_ag_sm)
+                    _mag_sm = AGENCY_MAGASIN_MAP_2027.get(_ag2_sm, "")
+                    _code_sm = _apply_mag_sku_rule_erp(_format_sku_code_erp(_art_sm), _mag_sm)
+                    if _code_sm:
+                        _sg_sm, _br_sm = classify_segment_brand(_art_sm)
+                        _s_u = str(_art_sm or "").upper().replace("Û", "U")
+                        _emb_raw = classify_format(_art_sm)
+                        if "VER" in _emb_raw.upper():
+                            _emb_s, _typ_s = "VER", "Consigné"
+                        elif "FUT" in _emb_raw.upper() or "FÛT" in _emb_raw.upper():
+                            _emb_s, _typ_s = "FÛT", "Consigné"
+                        elif "PET" in _emb_raw.upper():
+                            _emb_s, _typ_s = "PET", "One-way"
+                        elif "CAN" in _emb_raw.upper():
+                            _emb_s, _typ_s = "CAN", "One-way"
+                        else:
+                            _emb_s, _typ_s = _emb_raw, "Autre"
+                        _m_cl = re.search(r"(\d+(?:[.,]\d+)?)\s*CL", _s_u)
+                        if _m_cl:
+                            _fmt_s = f"{_m_cl.group(1).replace(',', '.')} cl"
+                        else:
+                            _m_l = re.search(r"(\d+(?:[.,]\d+)?)\s*L\b", _s_u)
+                            _fmt_s = f"{_m_l.group(1).replace(',', '.')} L" if _m_l else "Standard"
+                        _mt = (_sg_sm, _br_sm, _fmt_s, _typ_s, _emb_s)
+                        _meta_lookup_sm[(_mag_sm, _code_sm)] = _mt
+                        _meta_lookup_sm.setdefault(("", _code_sm), _mt)
+
+            _sm_rows = []
+            for _m_v, _c_v, _cf_v, _hf_v in df_w[["MAG", "CODE", "_cols_f", "_hl_f"]].itertuples(index=False):
+                _mt = _meta_lookup_sm.get((_m_v, _c_v), _meta_lookup_sm.get(("", _c_v), ("Autre", "Autre", "Standard", "Autre", "Autre")))
+                _sm_rows.append((_mt[0], _mt[1], _mt[2], _mt[3], _mt[4], float(_cf_v), float(_hf_v)))
+            if _sm_rows:
+                _df_sm = (
+                    pd.DataFrame(_sm_rows, columns=["Segment", "Marque", "Format", "Type", "Emballage", "Volume (cols)", "Volume (hl)"])
+                    .groupby(["Segment", "Marque", "Format", "Type", "Emballage"], as_index=False)[["Volume (cols)", "Volume (hl)"]]
+                    .sum()
+                    .sort_values(["Segment", "Marque", "Volume (hl)"], ascending=[True, True, False])
+                    .reset_index(drop=True)
+                )
+                _tot_cols_sm = float(_df_sm["Volume (cols)"].sum())
+                _tot_hl_sm = float(_df_sm["Volume (hl)"].sum())
+                for _ri, _rec in enumerate(_df_sm.itertuples(index=False), start=2):
+                    _sg_v, _br_v, _fm_v, _ty_v, _em_v, _vc_v, _vh_v = _rec
+                    _mix_v = (_vh_v / _tot_hl_sm) if _tot_hl_sm > 0 else 0.0
+                    _vals = [_sg_v, _br_v, _fm_v, _ty_v, _em_v, round(_vc_v, 0), round(_vh_v, 2), _mix_v]
+                    _rf = _sm_fill_alt if (_ri % 2 == 1) else _fill("FFFFFF")
+                    for _ci, _val in enumerate(_vals, start=1):
+                        _cell = ws_sm.cell(_ri, _ci, _val)
+                        _cell.fill = _rf
+                        _cell.font = _font("000000", bold=False, size=9)
+                        _cell.border = border_thin
+                        if _ci == 6:
+                            _cell.number_format = "#,##0"
+                            _cell.alignment = align_right
+                        elif _ci == 7:
+                            _cell.number_format = "#,##0.00"
+                            _cell.alignment = align_right
+                        elif _ci == 8:
+                            _cell.number_format = "0.00%"
+                            _cell.alignment = align_right
+                        elif _ci in (3, 4, 5):
+                            _cell.alignment = align_center
+                        else:
+                            _cell.alignment = align_left
+                _tr = len(_df_sm) + 2
+                _tot_vals = ["TOTAL", "", "", "", "", round(_tot_cols_sm, 0), round(_tot_hl_sm, 2), 1.0 if _tot_hl_sm > 0 else 0.0]
+                for _ci, _val in enumerate(_tot_vals, start=1):
+                    _cell = ws_sm.cell(_tr, _ci, _val)
+                    _cell.fill = _sm_fill_tot
+                    _cell.font = font_white_b
+                    _cell.border = border_thin
+                    if _ci == 6:
+                        _cell.number_format = "#,##0"
+                        _cell.alignment = align_right
+                    elif _ci == 7:
+                        _cell.number_format = "#,##0.00"
+                        _cell.alignment = align_right
+                    elif _ci == 8:
+                        _cell.number_format = "0.00%"
+                        _cell.alignment = align_right
+                    else:
+                        _cell.alignment = align_left
+
+            for _ci, _w_c in enumerate([16, 22, 12, 14, 12, 15, 15, 11], start=1):
+                ws_sm.column_dimensions[get_column_letter(_ci)].width = _w_c
+            ws_sm.freeze_panes = "A2"
 
             # Onglet TXT (INSERT INTO STR_S_PREVISIONS_VENTES_S VALUES (...))
             ws_txt = wb_out.create_sheet(title="TXT")
