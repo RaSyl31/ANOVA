@@ -6359,6 +6359,8 @@ with tab3:
             key="dl_tab27_xlsx",
         )
 
+        _NOM_MOIS_TEMPLATE_ROWS = [('sku', '167B', 'Queen s 33 cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '103VERB', 'Queen s 65 cl VER', 0.0065, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Queen s', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '128B', 'THB Fresh 33 cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105FREB', 'FRESH 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '127B', 'THB Fresh 65 cl VER', 0.0065, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'THB Fresh', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '105B', 'THB Pilsener 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '102B', 'THB Pilsener 33 cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '186B', 'THB Pilsener 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '184B', 'THB Pilsener 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '101B', 'THB Pilsener 65 cl VER', 0.0065, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '102SPEB', 'THB Speciale Noël 33 cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110F', 'THB Pilsener 20L FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '150F', 'THB Pilsener 30L FUT', 0.3, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110EXPF', 'THB Pilsener 20L Export FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '150EXPF', 'THB Pilsener 30L Export FUT', 0.3, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'THB Pilsener', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', 'THB', 0.0, 'E97132', 'E97132', 'E97132', 'FFFFFF', False), ('sku', '252B', 'Gold Blonde 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '158B', 'Gold Blonde 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '130B', 'Gold Blonde 65 cl VER', 0.0065, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Gold Standard', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '153B', 'Gold Blanche 33cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '280B', 'Gold Blanche 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '260B', 'Gold Blanche 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '151F', 'Gold Blanche 20L FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '129ROSB', 'Gold Rosee 33cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Gold Blanche', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '173B', 'Gold 8 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '173CANB', 'Gold 8 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '172F', 'Gold 8 20L FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Gold 8', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', 'Total Gold', 0.0, 'E97132', 'E97132', 'E97132', 'FFFFFF', False), ('sku', '264B', 'Beaufort 33CL VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '264CANB', 'Beaufort 50 CL CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105BFTB', 'Beaufort 33 CL CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Beaufort', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '110TBLF', 'THB Blanche 20L export FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '268AMSB', 'GOLD AMIGO', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '184TH8E', 'THB 8% 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Divers', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', 'BIERES', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('sku', '114BBAB', 'Caprice Bonbon Anglais 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '139BBAB', 'Caprice Bonbon Anglais 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '111BBAB', 'Caprice Bonbon Anglais 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '132BBAB', 'Caprice Bonbon Anglais 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105BBAB', 'Caprice Bonbon Anglais 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '168BBAB', 'Caprice Bonbon Anglais 35 cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110CBBF', 'Caprice Bonbon Anglais 20L FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice BBA', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sku', '114GREB', 'Caprice Grenadine 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '139GREB', 'Caprice Grenadine 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105GREB', 'Caprice Grenadine 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '168GREB', 'Caprice Grenadine 35 cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '132GREB', 'Caprice Grenadine 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '111GREB', 'Caprice Grenadine 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice GRE', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sku', '122B', 'Caprice Orange 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '136B', 'Caprice Orange 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105ORAB', 'Caprice Orange 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '169B', 'Caprice Orange 35 cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '131B', 'Caprice Orange 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '135B', 'Caprice Orange 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110CORF', 'Caprice Orange 20l FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice ORA', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sku', '114CITB', 'Caprice Citron 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '139CITB', 'Caprice Citron 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '111CITB', 'Caprice Citron 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '132CITB', 'Caprice Citron 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice CIT', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sku', '114ANNB', 'Caprice Ananas 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '139ANNB', 'Caprice Ananas 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '111ANNB', 'Caprice Ananas 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '132ANNB', 'Caprice Ananas 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice ANN', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sub', '', 'Caprice', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '113B', 'Tonic 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '168TONB', 'Tonic 35 cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '212TONB', 'Tonic 125cl PET', 0.0125, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '123B', 'Tonic 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Tonic', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '274COLB', 'D Jino Cola 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '212COLB', 'D Jino Cola 125cl PET', 0.0125, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'DJINO COLA', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '274COKB', 'D Jino Tropical 35cl PET', 0.0035, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '212COKB', 'D Jino tropical 125cl PET', 0.0125, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', 'DJINO TROPICAL', 0.0, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '274LIMB', 'D Jino Limonady 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'BFBFBF', '000000', False), ('sku', '212LIMB', 'D Jino Limonady 125cl PET', 0.0125, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', 'DJINO LIMONADY', 0.0, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '274CITB', 'D Jino Citron 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'BFBFBF', '000000', False), ('sku', '212CITB', 'D Jino Citron 125cl PET', 0.0125, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', 'DJINO CITRON', 0.0, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', "D'jino", 0.0, 'D9D9D9', 'D9D9D9', 'BFBFBF', '000000', False), ('sku', '282YOUB', 'Youzou 30 cl VER', 0.003, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '225YOUB', 'Youzou 50cl PET', 0.005, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '222YOUB', 'Youzou 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'BFBFBF', '000000', False), ('sku', '212YOUB', 'Youzou 125cl PET', 0.0125, 'FFFFFF', 'BFBFBF', 'D9D9D9', '000000', False), ('sku', '284YOUB', 'Youzou 150 cl PET', 0.015, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', 'Youzou', 0.0, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '282WOBB', 'World Cola 30cl VER', 0.003, 'D9D9D9', 'CAEEFB', 'D9D9D9', '000000', False), ('sku', '211WORB', 'World Cola 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '273WORB', 'World Cola 50cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '222WOBB', 'World Cola 100cl VER', 0.01, 'D9D9D9', 'CAEEFB', 'D9D9D9', '000000', False), ('sku', '105WORB', 'World Cola 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '284WORB', 'World Cola 150cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110WORF', 'Word Cola 2l FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'WORD COLA', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '161XLBB', 'XXL 30cl VER', 0.003, 'D9D9D9', 'CAEEFB', 'D9D9D9', '000000', False), ('sku', '170B', 'XXL 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '236FOSB', 'FOSA 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105XXLB', 'XXL 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'XXL', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', '2-BG', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('sku', '190B', 'Cristalline 100 cl PET', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '285CRIB', 'Cristalline 50 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '189B', 'Cristalline 200 cl PET', 0.02, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Cristalline', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '193B', 'Eau vive 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '193EVVB', 'Eau vive 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '192B', 'Eau vive 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', '3-Eau vive', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '107B', 'Cristal 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '273CRIB', 'Cristal 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '104B', 'Cristal 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '133B', 'Cristal 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', '2-Cristal', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', '3-EAUX', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('sku', '269VORB', 'Booster Tornado 50CL VER VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '269APPB', 'Booster Appel-Mix 50CL VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '269EXOB', 'Booster Exotique 50CL VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '102RACB', 'Racine 33cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '267TORB', 'Booster Tornado 35CL PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '199FREB', "Bota'Fresh", 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Alcomix', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('sku', '400VALB', 'Valmont 50cl', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', '7-VIN', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('grand', '', 'Grand Total PV 2027', 0.0, '002060', '002060', '002060', 'FFFFFF', True)]
+
         # ==================================================================
         # BLOC 2 : EXPORT JOURNALIER (STR_S_PREVISIONS_VENTES_S)
         # ==================================================================
@@ -6369,7 +6371,7 @@ with tab3:
             "</div>",
             unsafe_allow_html=True,
         )
-        col_d_start_27, col_d_end_27, col_dl_txt = st.columns([1, 1, 1.35])
+        col_d_start_27, col_d_end_27, col_dl_txt, col_dl_xlsx_jour = st.columns([0.9, 0.9, 1.1, 1.1])
         with col_d_start_27:
             _dt_start_27 = st.date_input(
                 "Date début",
@@ -6415,10 +6417,17 @@ with tab3:
                 key="dl_tab27_txt",
                 use_container_width=True,
             )
+        _fn_xlsx_jour_27 = (
+            "PV_2027_Journalier.xlsx"
+            if (_dt_start_27 == datetime.date(2027, 1, 1) and _dt_end_27 == datetime.date(2027, 12, 31))
+            else f"PV_2027_Journalier_{_dt_start_27.strftime('%Y%m%d')}_{_dt_end_27.strftime('%Y%m%d')}.xlsx"
+        )
+        _jour_xlsx_slot = col_dl_xlsx_jour.empty()
         st.caption(
             f"**{len(df_sql_daily_2027):,}** lignes sur **{_dt_start_27.strftime('%d/%m/%Y')} → {_dt_end_27.strftime('%d/%m/%Y')}** "
             f"— dimanches et jours fériés nationaux Madagascar 2027 exclus "
-            f"(base : **Prévisions Non Contraintes + FUT Budget onglet 03**)."
+            f"(base : **Prévisions Non Contraintes + FUT Budget onglet 03**) "
+            f"| `.xlsx` : onglets par semaine affichée + onglet `TXT`."
         )
 
         # Tableau récapitulatif par semaine (Volume en hl) sur la période filtrée
@@ -6462,15 +6471,402 @@ with tab3:
                 [_df_wk_show, pd.DataFrame([{"Semaine": "TOTAL", "Volume (hl)": round(_tot_hl_wk, 2)}])],
                 ignore_index=True,
             )
-            st.dataframe(
-                _df_wk_show,
+            _col_wk_tbl, _ = st.columns([0.24, 0.76])
+            with _col_wk_tbl:
+                st.dataframe(
+                    _df_wk_show,
+                    use_container_width=True,
+                    hide_index=True,
+                    height=min(35 * len(_df_wk_show) + 38, 320),
+                    column_config={
+                        "Semaine": st.column_config.TextColumn("Semaine", width="small"),
+                        "Volume (hl)": st.column_config.NumberColumn("Volume (hl)", format="%.2f", width="small"),
+                    },
+                )
+
+        # Export Excel journalier (même style que Export mensuel : 1 onglet par semaine affichée + onglet TXT)
+        def _build_prev_journalier_semaines_xlsx(
+            df_month_src: pd.DataFrame,
+            df_sql_d: pd.DataFrame,
+            hl_unit_map: dict,
+        ) -> bytes:
+            import openpyxl
+            from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
+            from openpyxl.utils import get_column_letter
+
+            _AG_ORDER_WK = [
+                ("00", "S1"), ("01", "B1"), ("04", "F1"), ("05", "I1"),
+                ("06", "P1"), ("07", "D1"), ("08", "K1"), ("09", "C1"),
+                ("11", "A1"), ("12", "E1"), ("03", "V1"), ("18", "Q1"),
+                ("19", "H1"), ("21", "J1"), ("23", "M1"), ("24", "R1"),
+            ]
+            wb_out = openpyxl.Workbook()
+            ag_codes_list = [a for a, _ in _AG_ORDER_WK]
+
+            thin_side = Side(style="thin", color="BFBFBF")
+            border_thin = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+            fill_cache = {}
+            def _fill(hex_c: str):
+                h = (hex_c or "FFFFFF").lstrip("#").upper()
+                if h not in fill_cache:
+                    fill_cache[h] = PatternFill(start_color=h, end_color=h, fill_type="solid")
+                return fill_cache[h]
+
+            font_cache = {}
+            def _font(hex_c: str = "000000", bold: bool = False, size: int = 9):
+                k = ((hex_c or "000000").lstrip("#").upper(), bold, size)
+                if k not in font_cache:
+                    font_cache[k] = Font(name="Calibri", size=size, bold=bold, color=k[0])
+                return font_cache[k]
+
+            align_left = Alignment(horizontal="left", vertical="center")
+            align_right = Alignment(horizontal="right", vertical="center")
+            align_center = Alignment(horizontal="center", vertical="center")
+
+            fill_red = _fill("FF0000")
+            fill_peach = _fill("FBE2D5")
+            fill_grey = _fill("D9D9D9")
+            font_white_b = _font("FFFFFF", bold=True, size=9)
+            font_black_b = _font("000000", bold=True, size=9)
+
+            _tpl_alias = {"161B": "161XLBB", "222WORB": "222WOBB", "282WORB": "282WOBB"}
+            _MAJOR_SEGMENTS = {"BIERES", "2-BG", "3-EAUX", "Alcomix", "7-VIN"}
+            _MID_GROUPS = {"THB", "Total Gold", "Caprice"}
+
+            def _zero_vec():
+                return [0.0] * 16
+
+            def _add_vec(dst, src_v):
+                for _i in range(16):
+                    dst[_i] += src_v[_i]
+
+            _tpl_rows_ref = _NOM_MOIS_TEMPLATE_ROWS
+            if df_sql_d.empty:
+                ws_empty = wb_out.active
+                ws_empty.title = "S1"
+                ws_txt = wb_out.create_sheet(title="TXT")
+                headers_txt = [None, "AG", None, "ANN", None, "MOIS", None, "MAG", None, "DATE", None, "CODE", None, "COLS", None]
+                for c_i, h_v in enumerate(headers_txt, start=1):
+                    if h_v is not None:
+                        ch = ws_txt.cell(1, c_i, h_v)
+                        ch.fill = _fill("FFFF00")
+                        ch.font = font_black_b
+                        ch.alignment = align_center
+                buf_e = io.BytesIO()
+                wb_out.save(buf_e)
+                return buf_e.getvalue()
+
+            # Prépare les semaines à partir des lignes journalières filtrées (exactement les mêmes que le tableau Semaine)
+            df_w = df_sql_d[["AG", "ANN", "MOIS", "MAG", "DATE", "CODE", "COLS"]].copy()
+            dt_p = pd.to_datetime(df_w["DATE"], format="%d/%m/%y", errors="coerce")
+            iso_c = dt_p.dt.isocalendar()
+            df_w["_iso_y"] = iso_c["year"].astype(int)
+            df_w["_iso_w"] = iso_c["week"].astype(int)
+            df_w["_hl_u"] = [
+                hl_unit_map.get((m, c), hl_unit_map.get(("", c), 0.0))
+                for m, c in zip(df_w["MAG"], df_w["CODE"])
+            ]
+            df_w["_cols_f"] = df_w["COLS"].astype(float)
+            df_w["_hl_f"] = df_w["_cols_f"] * df_w["_hl_u"]
+            df_w["_code_key"] = [_tpl_alias.get(c, c) for c in df_w["CODE"].astype(str)]
+
+            # SKUs actifs sur la période / année 2027
+            active_skus = set(df_w["_code_key"].unique())
+            tpl_sku_codes = {row[1] for row in _tpl_rows_ref if row[0] == "sku"}
+
+            # Extra SKUs éventuels absents du template
+            extra_skus = {}
+            if not df_month_src.empty:
+                for _art_r, _hl_r in df_month_src[["Article", "Contenance_hl"]].drop_duplicates().itertuples(index=False):
+                    if _hl_r is None or pd.isna(_hl_r) or float(_hl_r) <= 0:
+                        continue
+                    _ce = _tpl_alias.get(_format_sku_code_erp(_art_r), _format_sku_code_erp(_art_r))
+                    if _ce in active_skus and _ce not in tpl_sku_codes and _ce not in extra_skus:
+                        _s = str(_art_r or "").strip()
+                        extra_skus[_ce] = (_s.split("-", 1)[1].strip() if "-" in _s else _s, float(_hl_r))
+
+            # Agrégation par (iso_y, iso_w, code_key, ag2)
+            df_agg_wk = (
+                df_w.groupby(["_iso_y", "_iso_w", "_code_key", "AG"], as_index=False)[["_cols_f", "_hl_f"]]
+                .sum()
+            )
+            weeks_ordered = (
+                df_w[["_iso_y", "_iso_w"]]
+                .drop_duplicates()
+                .sort_values(["_iso_y", "_iso_w"])
+                .itertuples(index=False, name=None)
+            )
+            weeks_ordered = list(weeks_ordered)
+            # Date de début de chaque semaine affichée (pour l'en-tête PV)
+            wk_min_date = df_w.assign(_dt=dt_p).groupby(["_iso_y", "_iso_w"])["_dt"].min().to_dict()
+            # Dict rapide (y, w) -> ({(code_key, ag2): cols}, {(code_key, ag2): hl}, tot_c, tot_h)
+            wk_data = {}
+            for row_a in df_agg_wk.itertuples(index=False):
+                yk, wk_n, ck, ag2_v, cf, hf = row_a
+                bucket = wk_data.setdefault((yk, wk_n), [{}, {}, 0.0, 0.0])
+                ag_k = str(ag2_v).zfill(2)
+                bucket[0][(ck, ag_k)] = bucket[0].get((ck, ag_k), 0.0) + float(cf)
+                bucket[1][(ck, ag_k)] = bucket[1].get((ck, ag_k), 0.0) + float(hf)
+                bucket[2] += float(cf)
+                bucket[3] += float(hf)
+
+            for idx_w, (iso_y, iso_w) in enumerate(weeks_ordered):
+                sheet_title = f"S{iso_w}" if iso_y == 2027 else f"S{iso_w}_{iso_y}"
+                sheet_title = sheet_title[:31]
+                ws_w = wb_out.active if idx_w == 0 else wb_out.create_sheet(title=sheet_title)
+                ws_w.title = sheet_title
+
+                vals_cols, vals_hl, tot_cols_w, tot_hl_w = wk_data.get((iso_y, iso_w), [{}, {}, 0.0, 0.0])
+                pv_lbl = f"PV_{iso_w:02d}"
+                dt_wk_start = wk_min_date.get((iso_y, iso_w))
+                dt_wk_str = dt_wk_start.strftime("%d/%m/%Y") if pd.notna(dt_wk_start) else ""
+
+                # En-têtes Lignes 1 à 3 (même style que Export mensuel)
+                ws_w.cell(1, 1, "PV").fill = fill_peach
+                ws_w.cell(1, 1).font = font_black_b
+                ws_w.cell(1, 1).alignment = align_center
+                ws_w.cell(1, 2, dt_wk_str).fill = fill_peach
+                ws_w.cell(1, 2).font = font_black_b
+                ws_w.cell(1, 2).alignment = align_center
+
+                ws_w.cell(1, 21, "PV").fill = fill_peach
+                ws_w.cell(1, 21).font = font_black_b
+                ws_w.cell(1, 21).alignment = align_center
+                ws_w.cell(1, 22, tot_hl_w).fill = fill_peach
+                ws_w.cell(1, 22).font = font_black_b
+                ws_w.cell(1, 22).number_format = "#,##0"
+                ws_w.cell(1, 22).alignment = align_right
+
+                ws_w.cell(2, 1, "COLS").fill = fill_red
+                ws_w.cell(2, 1).font = font_white_b
+                ws_w.cell(2, 1).alignment = align_center
+                ws_w.cell(2, 2, pv_lbl).fill = fill_red
+                ws_w.cell(2, 2).font = font_white_b
+                ws_w.cell(2, 2).alignment = align_center
+
+                ws_w.cell(2, 21, "HECTO").fill = fill_red
+                ws_w.cell(2, 21).font = font_white_b
+                ws_w.cell(2, 21).alignment = align_center
+                ws_w.cell(2, 22, pv_lbl).fill = fill_red
+                ws_w.cell(2, 22).font = font_white_b
+                ws_w.cell(2, 22).alignment = align_center
+
+                ws_w.cell(3, 1, int(iso_y)).fill = fill_red
+                ws_w.cell(3, 1).font = font_white_b
+                ws_w.cell(3, 1).alignment = align_center
+                ws_w.cell(3, 2, int(iso_w)).fill = fill_red
+                ws_w.cell(3, 2).font = font_white_b
+                ws_w.cell(3, 2).alignment = align_center
+                ws_w.cell(3, 19, "total").font = font_black_b
+                ws_w.cell(3, 19).alignment = align_center
+
+                ws_w.cell(3, 21, int(iso_y)).fill = fill_red
+                ws_w.cell(3, 21).font = font_white_b
+                ws_w.cell(3, 21).alignment = align_center
+                ws_w.cell(3, 22, int(iso_w)).fill = fill_red
+                ws_w.cell(3, 22).font = font_white_b
+                ws_w.cell(3, 22).alignment = align_center
+                ws_w.cell(3, 39, "total").font = font_black_b
+                ws_w.cell(3, 39).alignment = align_center
+
+                for i_ag, (ag_c, mag_c) in enumerate(_AG_ORDER_WK):
+                    for base_c in (3 + i_ag, 23 + i_ag):
+                        c_r1 = ws_w.cell(1, base_c, ag_c)
+                        c_r1.fill = fill_red
+                        c_r1.font = font_white_b
+                        c_r1.alignment = align_center
+                        c_r2 = ws_w.cell(2, base_c, mag_c)
+                        c_r2.fill = fill_peach
+                        c_r2.font = font_black_b
+                        c_r2.alignment = align_center
+                        c_r3 = ws_w.cell(3, base_c, int(ag_c) if base_c < 20 else ag_c)
+                        c_r3.fill = fill_peach
+                        c_r3.font = font_black_b
+                        c_r3.alignment = align_center
+
+                brand_c, brand_h, brand_cnt = _zero_vec(), _zero_vec(), 0
+                mid_c, mid_h, mid_cnt = _zero_vec(), _zero_vec(), 0
+                seg_c, seg_h, seg_cnt = _zero_vec(), _zero_vec(), 0
+                grand_c, grand_h = _zero_vec(), _zero_vec()
+                cur_row = 4
+
+                def _write_sum_row_w(r_idx, lbl_txt, vec_c, vec_h, fill_a, fill_b, fill_c, font_c):
+                    ws_w.cell(r_idx, 1, None).fill = _fill(fill_a)
+                    ws_w.cell(r_idx, 1).border = border_thin
+                    cb = ws_w.cell(r_idx, 2, lbl_txt)
+                    cb.fill = _fill(fill_b)
+                    cb.font = _font(font_c, bold=True)
+                    cb.alignment = align_left
+                    cb.border = border_thin
+                    ws_w.cell(r_idx, 21, "").fill = _fill(fill_a)
+                    ws_w.cell(r_idx, 21).border = border_thin
+                    cb2 = ws_w.cell(r_idx, 22, lbl_txt)
+                    cb2.fill = _fill(fill_b)
+                    cb2.font = _font(font_c, bold=True)
+                    cb2.alignment = align_left
+                    cb2.border = border_thin
+                    f_obj = _fill(fill_c)
+                    fn_obj = _font(font_c, bold=True)
+                    for i_ag in range(16):
+                        cc = ws_w.cell(r_idx, 3 + i_ag, float(vec_c[i_ag]))
+                        cc.fill = f_obj; cc.font = fn_obj; cc.number_format = "#,##0"; cc.alignment = align_right; cc.border = border_thin
+                        ch = ws_w.cell(r_idx, 23 + i_ag, float(vec_h[i_ag]))
+                        ch.fill = f_obj; ch.font = fn_obj; ch.number_format = "#,##0"; ch.alignment = align_right; ch.border = border_thin
+                    ct1 = ws_w.cell(r_idx, 19, float(sum(vec_c)))
+                    ct1.fill = f_obj; ct1.font = fn_obj; ct1.number_format = "#,##0"; ct1.alignment = align_right; ct1.border = border_thin
+                    ct2 = ws_w.cell(r_idx, 39, float(sum(vec_h)))
+                    ct2.fill = f_obj; ct2.font = fn_obj; ct2.number_format = "#,##0"; ct2.alignment = align_right; ct2.border = border_thin
+
+                for spec in _tpl_rows_ref:
+                    rtype, code_erp, lbl, hl_u, fa, fb, fc, fnt_c, b_flag = spec
+                    if rtype == "sku":
+                        if code_erp not in active_skus:
+                            continue
+                        ws_w.cell(cur_row, 1, code_erp).fill = _fill(fa)
+                        ws_w.cell(cur_row, 1).font = _font(fnt_c, bold=b_flag)
+                        ws_w.cell(cur_row, 1).border = border_thin
+                        cb = ws_w.cell(cur_row, 2, lbl)
+                        cb.fill = _fill(fb); cb.font = _font(fnt_c, bold=b_flag); cb.alignment = align_left; cb.border = border_thin
+                        cf = ws_w.cell(cur_row, 20, hl_u)
+                        cf.number_format = "0.0000"; cf.alignment = align_right; cf.font = _font("000000", bold=False)
+                        ws_w.cell(cur_row, 21, code_erp).fill = _fill(fa)
+                        ws_w.cell(cur_row, 21).font = _font(fnt_c, bold=b_flag)
+                        ws_w.cell(cur_row, 21).border = border_thin
+                        cb2 = ws_w.cell(cur_row, 22, lbl)
+                        cb2.fill = _fill(fb); cb2.font = _font(fnt_c, bold=b_flag); cb2.alignment = align_left; cb2.border = border_thin
+                        f_obj = _fill(fc); fn_obj = _font(fnt_c, bold=b_flag)
+                        row_vc, row_vh = _zero_vec(), _zero_vec()
+                        for i_ag, ag_c in enumerate(ag_codes_list):
+                            vc = float(vals_cols.get((code_erp, ag_c), 0.0))
+                            vh = float(vals_hl.get((code_erp, ag_c), 0.0))
+                            row_vc[i_ag] = vc; row_vh[i_ag] = vh
+                            cc = ws_w.cell(cur_row, 3 + i_ag, vc)
+                            cc.fill = f_obj; cc.font = fn_obj; cc.number_format = "#,##0"; cc.alignment = align_right; cc.border = border_thin
+                            ch = ws_w.cell(cur_row, 23 + i_ag, vh)
+                            ch.fill = f_obj; ch.font = fn_obj; ch.number_format = "#,##0"; ch.alignment = align_right; ch.border = border_thin
+                        ct1 = ws_w.cell(cur_row, 19, float(sum(row_vc)))
+                        ct1.fill = f_obj; ct1.font = _font(fnt_c, bold=True); ct1.number_format = "#,##0"; ct1.alignment = align_right; ct1.border = border_thin
+                        ct2 = ws_w.cell(cur_row, 39, float(sum(row_vh)))
+                        ct2.fill = f_obj; ct2.font = _font(fnt_c, bold=True); ct2.number_format = "#,##0"; ct2.alignment = align_right; ct2.border = border_thin
+                        _add_vec(brand_c, row_vc); _add_vec(brand_h, row_vh); brand_cnt += 1
+                        _add_vec(mid_c, row_vc);   _add_vec(mid_h, row_vh);   mid_cnt += 1
+                        _add_vec(seg_c, row_vc);   _add_vec(seg_h, row_vh);   seg_cnt += 1
+                        _add_vec(grand_c, row_vc); _add_vec(grand_h, row_vh)
+                        cur_row += 1
+                    elif rtype == "sub":
+                        if lbl in _MAJOR_SEGMENTS:
+                            if seg_cnt > 0:
+                                _write_sum_row_w(cur_row, lbl, seg_c, seg_h, fa, fb, fc, fnt_c)
+                                cur_row += 1
+                            seg_c, seg_h, seg_cnt = _zero_vec(), _zero_vec(), 0
+                            mid_c, mid_h, mid_cnt = _zero_vec(), _zero_vec(), 0
+                            brand_c, brand_h, brand_cnt = _zero_vec(), _zero_vec(), 0
+                        elif lbl in _MID_GROUPS:
+                            if mid_cnt > 0:
+                                _write_sum_row_w(cur_row, lbl, mid_c, mid_h, fa, fb, fc, fnt_c)
+                                cur_row += 1
+                            mid_c, mid_h, mid_cnt = _zero_vec(), _zero_vec(), 0
+                            brand_c, brand_h, brand_cnt = _zero_vec(), _zero_vec(), 0
+                        else:
+                            if brand_cnt > 0:
+                                _write_sum_row_w(cur_row, lbl, brand_c, brand_h, fa, fb, fc, fnt_c)
+                                cur_row += 1
+                            brand_c, brand_h, brand_cnt = _zero_vec(), _zero_vec(), 0
+                    elif rtype == "grand":
+                        for ex_code in sorted(extra_skus.keys()):
+                            ex_lbl, ex_hl = extra_skus[ex_code]
+                            ws_w.cell(cur_row, 1, ex_code).fill = fill_grey; ws_w.cell(cur_row, 1).border = border_thin
+                            ws_w.cell(cur_row, 2, ex_lbl).fill = fill_grey; ws_w.cell(cur_row, 2).border = border_thin
+                            ws_w.cell(cur_row, 20, ex_hl).number_format = "0.0000"
+                            ws_w.cell(cur_row, 21, ex_code).fill = fill_grey; ws_w.cell(cur_row, 21).border = border_thin
+                            ws_w.cell(cur_row, 22, ex_lbl).fill = fill_grey; ws_w.cell(cur_row, 22).border = border_thin
+                            row_vc, row_vh = _zero_vec(), _zero_vec()
+                            for i_ag, ag_c in enumerate(ag_codes_list):
+                                vc = float(vals_cols.get((ex_code, ag_c), 0.0))
+                                vh = float(vals_hl.get((ex_code, ag_c), 0.0))
+                                row_vc[i_ag] = vc; row_vh[i_ag] = vh
+                                cc = ws_w.cell(cur_row, 3 + i_ag, vc)
+                                cc.fill = fill_grey; cc.number_format = "#,##0"; cc.alignment = align_right; cc.border = border_thin
+                                ch = ws_w.cell(cur_row, 23 + i_ag, vh)
+                                ch.fill = fill_grey; ch.number_format = "#,##0"; ch.alignment = align_right; ch.border = border_thin
+                            ct1 = ws_w.cell(cur_row, 19, float(sum(row_vc)))
+                            ct1.fill = fill_grey; ct1.font = _font("000000", bold=True); ct1.number_format = "#,##0"; ct1.alignment = align_right; ct1.border = border_thin
+                            ct2 = ws_w.cell(cur_row, 39, float(sum(row_vh)))
+                            ct2.fill = fill_grey; ct2.font = _font("000000", bold=True); ct2.number_format = "#,##0"; ct2.alignment = align_right; ct2.border = border_thin
+                            _add_vec(grand_c, row_vc); _add_vec(grand_h, row_vh)
+                            cur_row += 1
+                        _write_sum_row_w(cur_row, f"Grand Total {sheet_title}", grand_c, grand_h, fa, fb, fc, fnt_c)
+                        cur_row += 1
+
+                ws_w.column_dimensions["A"].width = 12
+                ws_w.column_dimensions["B"].width = 33
+                ws_w.column_dimensions["S"].width = 13
+                ws_w.column_dimensions["T"].width = 8
+                ws_w.column_dimensions["U"].width = 12
+                ws_w.column_dimensions["V"].width = 33
+                ws_w.column_dimensions["AM"].width = 13
+                for i_ag in range(16):
+                    ws_w.column_dimensions[get_column_letter(3 + i_ag)].width = 11
+                    ws_w.column_dimensions[get_column_letter(23 + i_ag)].width = 10
+                ws_w.freeze_panes = "C4"
+
+            # Onglet TXT (INSERT INTO STR_S_PREVISIONS_VENTES_S VALUES (...))
+            ws_txt = wb_out.create_sheet(title="TXT")
+            headers_txt = [None, "AG", None, "ANN", None, "MOIS", None, "MAG", None, "DATE", None, "CODE", None, "COLS", None]
+            for c_i, h_v in enumerate(headers_txt, start=1):
+                if h_v is not None:
+                    c_h = ws_txt.cell(1, c_i, h_v)
+                    c_h.fill = _fill("FFFF00")
+                    c_h.font = font_black_b
+                    c_h.alignment = align_center
+            prefix_d = "INSERT INTO STR_S_PREVISIONS_VENTES_S VALUES ('A','"
+            for ag_v, ann_v, mois_v, mag_v, date_v, code_v, cols_v in df_sql_d[
+                ["AG", "ANN", "MOIS", "MAG", "DATE", "CODE", "COLS"]
+            ].itertuples(index=False):
+                ws_txt.append([
+                    prefix_d,
+                    str(ag_v),
+                    "','",
+                    int(ann_v),
+                    "','",
+                    int(mois_v),
+                    "','",
+                    str(mag_v),
+                    "','",
+                    str(date_v),
+                    "','",
+                    str(code_v),
+                    "','",
+                    int(cols_v),
+                    "');",
+                ])
+
+            buf_out = io.BytesIO()
+            wb_out.save(buf_out)
+            buf_out.seek(0)
+            return buf_out.getvalue()
+
+        _wk_cache_key = (
+            _dt_start_27.isoformat(),
+            _dt_end_27.isoformat(),
+            len(df_sql_daily_2027),
+            int(df_sql_daily_2027["COLS"].sum()) if not df_sql_daily_2027.empty else 0,
+        )
+        if st.session_state.get("_jour_xlsx_cache_key") != _wk_cache_key:
+            st.session_state["_jour_xlsx_cache_bytes"] = _build_prev_journalier_semaines_xlsx(
+                df_sql_src_2027, df_sql_daily_2027, _hl_unit_by_mag_code if not df_sql_daily_2027.empty else {}
+            )
+            st.session_state["_jour_xlsx_cache_key"] = _wk_cache_key
+        with _jour_xlsx_slot.container():
+            st.markdown("<div style='height:1.72rem;'></div>", unsafe_allow_html=True)
+            st.download_button(
+                label="📥 Télécharger Excel journalier (.xlsx)",
+                data=st.session_state["_jour_xlsx_cache_bytes"],
+                file_name=_fn_xlsx_jour_27,
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_tab27_xlsx_jour",
                 use_container_width=True,
-                hide_index=True,
-                height=min(36 * len(_df_wk_show) + 38, 360),
-                column_config={
-                    "Semaine": st.column_config.TextColumn("Semaine"),
-                    "Volume (hl)": st.column_config.NumberColumn("Volume (hl)", format="%.2f"),
-                },
             )
 
         # ==================================================================
@@ -6545,7 +6941,6 @@ with tab3:
             "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
             "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
         ]
-        _NOM_MOIS_TEMPLATE_ROWS = [('sku', '167B', 'Queen s 33 cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '103VERB', 'Queen s 65 cl VER', 0.0065, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Queen s', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '128B', 'THB Fresh 33 cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105FREB', 'FRESH 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '127B', 'THB Fresh 65 cl VER', 0.0065, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'THB Fresh', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '105B', 'THB Pilsener 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '102B', 'THB Pilsener 33 cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '186B', 'THB Pilsener 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '184B', 'THB Pilsener 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '101B', 'THB Pilsener 65 cl VER', 0.0065, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '102SPEB', 'THB Speciale Noël 33 cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110F', 'THB Pilsener 20L FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '150F', 'THB Pilsener 30L FUT', 0.3, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110EXPF', 'THB Pilsener 20L Export FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '150EXPF', 'THB Pilsener 30L Export FUT', 0.3, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'THB Pilsener', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', 'THB', 0.0, 'E97132', 'E97132', 'E97132', 'FFFFFF', False), ('sku', '252B', 'Gold Blonde 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '158B', 'Gold Blonde 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '130B', 'Gold Blonde 65 cl VER', 0.0065, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Gold Standard', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '153B', 'Gold Blanche 33cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '280B', 'Gold Blanche 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '260B', 'Gold Blanche 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '151F', 'Gold Blanche 20L FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '129ROSB', 'Gold Rosee 33cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Gold Blanche', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '173B', 'Gold 8 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '173CANB', 'Gold 8 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '172F', 'Gold 8 20L FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Gold 8', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', 'Total Gold', 0.0, 'E97132', 'E97132', 'E97132', 'FFFFFF', False), ('sku', '264B', 'Beaufort 33CL VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '264CANB', 'Beaufort 50 CL CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105BFTB', 'Beaufort 33 CL CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Beaufort', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '110TBLF', 'THB Blanche 20L export FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '268AMSB', 'GOLD AMIGO', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '184TH8E', 'THB 8% 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Divers', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', 'BIERES', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('sku', '114BBAB', 'Caprice Bonbon Anglais 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '139BBAB', 'Caprice Bonbon Anglais 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '111BBAB', 'Caprice Bonbon Anglais 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '132BBAB', 'Caprice Bonbon Anglais 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105BBAB', 'Caprice Bonbon Anglais 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '168BBAB', 'Caprice Bonbon Anglais 35 cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110CBBF', 'Caprice Bonbon Anglais 20L FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice BBA', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sku', '114GREB', 'Caprice Grenadine 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '139GREB', 'Caprice Grenadine 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105GREB', 'Caprice Grenadine 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '168GREB', 'Caprice Grenadine 35 cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '132GREB', 'Caprice Grenadine 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '111GREB', 'Caprice Grenadine 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice GRE', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sku', '122B', 'Caprice Orange 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '136B', 'Caprice Orange 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105ORAB', 'Caprice Orange 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '169B', 'Caprice Orange 35 cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '131B', 'Caprice Orange 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '135B', 'Caprice Orange 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110CORF', 'Caprice Orange 20l FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice ORA', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sku', '114CITB', 'Caprice Citron 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '139CITB', 'Caprice Citron 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '111CITB', 'Caprice Citron 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '132CITB', 'Caprice Citron 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice CIT', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sku', '114ANNB', 'Caprice Ananas 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '139ANNB', 'Caprice Ananas 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '111ANNB', 'Caprice Ananas 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '132ANNB', 'Caprice Ananas 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Caprice ANN', 0.0, 'D86ECC', 'D86ECC', 'D86ECC', '000000', False), ('sub', '', 'Caprice', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '113B', 'Tonic 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '168TONB', 'Tonic 35 cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '212TONB', 'Tonic 125cl PET', 0.0125, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '123B', 'Tonic 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Tonic', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '274COLB', 'D Jino Cola 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '212COLB', 'D Jino Cola 125cl PET', 0.0125, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'DJINO COLA', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '274COKB', 'D Jino Tropical 35cl PET', 0.0035, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '212COKB', 'D Jino tropical 125cl PET', 0.0125, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', 'DJINO TROPICAL', 0.0, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '274LIMB', 'D Jino Limonady 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'BFBFBF', '000000', False), ('sku', '212LIMB', 'D Jino Limonady 125cl PET', 0.0125, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', 'DJINO LIMONADY', 0.0, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '274CITB', 'D Jino Citron 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'BFBFBF', '000000', False), ('sku', '212CITB', 'D Jino Citron 125cl PET', 0.0125, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', 'DJINO CITRON', 0.0, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', "D'jino", 0.0, 'D9D9D9', 'D9D9D9', 'BFBFBF', '000000', False), ('sku', '282YOUB', 'Youzou 30 cl VER', 0.003, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '225YOUB', 'Youzou 50cl PET', 0.005, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '222YOUB', 'Youzou 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'BFBFBF', '000000', False), ('sku', '212YOUB', 'Youzou 125cl PET', 0.0125, 'FFFFFF', 'BFBFBF', 'D9D9D9', '000000', False), ('sku', '284YOUB', 'Youzou 150 cl PET', 0.015, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sub', '', 'Youzou', 0.0, 'FFFFFF', 'FFFFFF', 'FFFFFF', '000000', False), ('sku', '282WOBB', 'World Cola 30cl VER', 0.003, 'D9D9D9', 'CAEEFB', 'D9D9D9', '000000', False), ('sku', '211WORB', 'World Cola 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '273WORB', 'World Cola 50cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '222WOBB', 'World Cola 100cl VER', 0.01, 'D9D9D9', 'CAEEFB', 'D9D9D9', '000000', False), ('sku', '105WORB', 'World Cola 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '284WORB', 'World Cola 150cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '110WORF', 'Word Cola 2l FUT', 0.2, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'WORD COLA', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '161XLBB', 'XXL 30cl VER', 0.003, 'D9D9D9', 'CAEEFB', 'D9D9D9', '000000', False), ('sku', '170B', 'XXL 35cl PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '236FOSB', 'FOSA 50 cl CAN', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '105XXLB', 'XXL 33 cl CAN', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'XXL', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', '2-BG', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('sku', '190B', 'Cristalline 100 cl PET', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '285CRIB', 'Cristalline 50 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '189B', 'Cristalline 200 cl PET', 0.02, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Cristalline', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '193B', 'Eau vive 50 cl PET', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '193EVVB', 'Eau vive 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '192B', 'Eau vive 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', '3-Eau vive', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sku', '107B', 'Cristal 30 cl VER', 0.003, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '273CRIB', 'Cristal 50 cl VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '104B', 'Cristal 100 cl VER', 0.01, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '133B', 'Cristal 150 cl PET', 0.015, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', '2-Cristal', 0.0, '3B7D23', '3B7D23', '3B7D23', 'FFFFFF', False), ('sub', '', '3-EAUX', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('sku', '269VORB', 'Booster Tornado 50CL VER VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '269APPB', 'Booster Appel-Mix 50CL VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '269EXOB', 'Booster Exotique 50CL VER', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '102RACB', 'Racine 33cl VER', 0.0033, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '267TORB', 'Booster Tornado 35CL PET', 0.0035, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sku', '199FREB', "Bota'Fresh", 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', 'Alcomix', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('sku', '400VALB', 'Valmont 50cl', 0.005, 'D9D9D9', 'D9D9D9', 'D9D9D9', '000000', False), ('sub', '', '7-VIN', 0.0, '0B1E31', '0B1E31', '0B1E31', 'FFFFFF', False), ('grand', '', 'Grand Total PV 2027', 0.0, '002060', '002060', '002060', 'FFFFFF', True)]
 
         def _build_prev_nom_mois_xlsx(
             df_month_src: pd.DataFrame,
