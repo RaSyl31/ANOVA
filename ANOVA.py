@@ -7075,13 +7075,22 @@ with tab3:
                 _ch.alignment = align_center if _ci >= 5 else align_left
                 _ch.border = border_thin
 
-            _meta_lookup_sm = {}
+            # Libellé canonique unique par Code Article (évite les doublons WOBB/WORB et XLBB/161B)
+            _CANONICAL_SM_LABELS = {
+                "222WOBB": ("BG", "World Cola", "World Cola 100cl WOCO VER", "100 cl", "Consigné", "VER"),
+                "222WORB": ("BG", "World Cola", "World Cola 100cl VER", "100 cl", "Consigné", "VER"),
+                "282WOBB": ("BG", "World Cola", "World Cola 30cl WOCO VER", "30 cl", "Consigné", "VER"),
+                "282WORB": ("BG", "World Cola", "World Cola 30cl VER", "30 cl", "Consigné", "VER"),
+                "161XLBB": ("BG", "XXL", "XXL 30cl BOB VER", "30 cl", "Consigné", "VER"),
+                "161B": ("BG", "XXL", "XXL 30cl VER", "30 cl", "Consigné", "VER"),
+            }
+            _meta_lookup_sm = dict(_CANONICAL_SM_LABELS)
             if not df_month_src.empty:
                 for _ag_sm, _art_sm in df_month_src[["nom agence", "Article"]].drop_duplicates().itertuples(index=False):
                     _ag2_sm = _get_ag_code_2d(_ag_sm)
                     _mag_sm = AGENCY_MAGASIN_MAP_2027.get(_ag2_sm, "")
                     _code_sm = _apply_mag_sku_rule_erp(_format_sku_code_erp(_art_sm), _mag_sm)
-                    if _code_sm:
+                    if _code_sm and _code_sm not in _meta_lookup_sm:
                         _sg_sm, _br_sm = classify_segment_brand(_art_sm)
                         _art_str = str(_art_sm or "").strip()
                         _sku_lbl = _art_str.split("-", 1)[1].strip() if "-" in _art_str else _art_str
@@ -7103,14 +7112,13 @@ with tab3:
                         else:
                             _m_l = re.search(r"(\d+(?:[.,]\d+)?)\s*L\b", _s_u)
                             _fmt_s = f"{_m_l.group(1).replace(',', '.')} L" if _m_l else "Standard"
-                        _mt = (_sg_sm, _br_sm, _sku_lbl, _fmt_s, _typ_s, _emb_s)
-                        _meta_lookup_sm[(_mag_sm, _code_sm)] = _mt
-                        _meta_lookup_sm.setdefault(("", _code_sm), _mt)
+                        _meta_lookup_sm[_code_sm] = (_sg_sm, _br_sm, _sku_lbl, _fmt_s, _typ_s, _emb_s)
 
             _sm_rows = []
             for _m_v, _c_v, _cf_v, _hf_v in df_w[["MAG", "CODE", "_cols_f", "_hl_f"]].itertuples(index=False):
-                _mt = _meta_lookup_sm.get((_m_v, _c_v), _meta_lookup_sm.get(("", _c_v), ("Autre", "Autre", str(_c_v), "Standard", "Autre", "Autre")))
-                _sm_rows.append((_mt[0], _mt[1], str(_c_v), _mt[2], _mt[3], _mt[4], _mt[5], float(_cf_v), float(_hf_v)))
+                _c_str = str(_c_v)
+                _mt = _meta_lookup_sm.get(_c_str, ("Autre", "Autre", _c_str, "Standard", "Autre", "Autre"))
+                _sm_rows.append((_mt[0], _mt[1], _c_str, _mt[2], _mt[3], _mt[4], _mt[5], float(_cf_v), float(_hf_v)))
             if _sm_rows:
                 _df_sm = (
                     pd.DataFrame(_sm_rows, columns=["Segment", "Marque", "Code Article", "SKU", "Format", "Type", "Emballage", "Volume (cols)", "Volume (hl)"])
