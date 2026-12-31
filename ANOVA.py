@@ -6474,6 +6474,15 @@ with tab3:
             f"| `.xlsx` : onglets par semaine affichée + onglet `TXT`."
         )
 
+        # Sélecteur compact Semaine ISO vs Semaine normale (1er jour 2027 = S1)
+        _wk_mode_27 = st.radio(
+            "Numérotation des semaines",
+            options=["Semaine ISO", "Semaine normale"],
+            index=1,
+            horizontal=True,
+            key="radio_wk_mode_jour_2027",
+        )
+
         # Tableau récapitulatif par semaine (Volume en hl) sur la période filtrée
         if not df_sql_daily_2027.empty and not df_sql_src_2027.empty:
             _hl_unit_by_mag_code = {}
@@ -6491,8 +6500,14 @@ with tab3:
             _df_wk = df_sql_daily_2027[["DATE", "MAG", "CODE", "COLS"]].copy()
             _dt_parsed = pd.to_datetime(_df_wk["DATE"], format="%d/%m/%y", errors="coerce")
             _iso_cal = _dt_parsed.dt.isocalendar()
-            _df_wk["_iso_y"] = _iso_cal["year"].astype(int)
-            _df_wk["_iso_w"] = _iso_cal["week"].astype(int)
+            _iy_raw = _iso_cal["year"].astype(int)
+            _iw_raw = _iso_cal["week"].astype(int)
+            if _wk_mode_27 == "Semaine normale":
+                _df_wk["_iso_y"] = np.where(_iy_raw < 2027, 2027, _iy_raw)
+                _df_wk["_iso_w"] = np.where(_iy_raw < 2027, 1, np.where(_iy_raw == 2027, _iw_raw + 1, _iw_raw))
+            else:
+                _df_wk["_iso_y"] = _iy_raw
+                _df_wk["_iso_w"] = _iw_raw
             _df_wk["_hl_u"] = [
                 _hl_unit_by_mag_code.get((m, c), _hl_unit_by_mag_code.get(("", c), 0.0))
                 for m, c in zip(_df_wk["MAG"], _df_wk["CODE"])
@@ -6546,6 +6561,7 @@ with tab3:
             df_month_src: pd.DataFrame,
             df_sql_d: pd.DataFrame,
             hl_unit_map: dict,
+            wk_mode: str = "Semaine normale",
         ) -> bytes:
             import openpyxl
             from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
@@ -6618,8 +6634,14 @@ with tab3:
             df_w = df_sql_d[["AG", "ANN", "MOIS", "MAG", "DATE", "CODE", "COLS"]].copy()
             dt_p = pd.to_datetime(df_w["DATE"], format="%d/%m/%y", errors="coerce")
             iso_c = dt_p.dt.isocalendar()
-            df_w["_iso_y"] = iso_c["year"].astype(int)
-            df_w["_iso_w"] = iso_c["week"].astype(int)
+            _iy_r = iso_c["year"].astype(int)
+            _iw_r = iso_c["week"].astype(int)
+            if wk_mode == "Semaine normale":
+                df_w["_iso_y"] = np.where(_iy_r < 2027, 2027, _iy_r)
+                df_w["_iso_w"] = np.where(_iy_r < 2027, 1, np.where(_iy_r == 2027, _iw_r + 1, _iw_r))
+            else:
+                df_w["_iso_y"] = _iy_r
+                df_w["_iso_w"] = _iw_r
             df_w["_hl_u"] = [
                 hl_unit_map.get((m, c), hl_unit_map.get(("", c), 0.0))
                 for m, c in zip(df_w["MAG"], df_w["CODE"])
@@ -6907,6 +6929,7 @@ with tab3:
         _wk_cache_key = (
             _dt_start_27.isoformat(),
             _dt_end_27.isoformat(),
+            _wk_mode_27,
             len(df_sql_daily_2027),
             int(df_sql_daily_2027["COLS"].sum()) if not df_sql_daily_2027.empty else 0,
         )
@@ -6918,7 +6941,10 @@ with tab3:
                 if st.button("⚙️ Préparer Excel journalier (.xlsx)", key="btn_gen_tab27_xlsx_jour", use_container_width=True):
                     with st.spinner("Génération de l'Excel journalier (semaines + TXT) en cours..."):
                         st.session_state["_jour_xlsx_cache_bytes"] = _build_prev_journalier_semaines_xlsx(
-                            df_sql_src_2027, df_sql_daily_2027, _hl_unit_by_mag_code if not df_sql_daily_2027.empty else {}
+                            df_sql_src_2027,
+                            df_sql_daily_2027,
+                            _hl_unit_by_mag_code if not df_sql_daily_2027.empty else {},
+                            wk_mode=_wk_mode_27,
                         )
                         st.session_state["_jour_xlsx_cache_key"] = _wk_cache_key
                         st.rerun()
