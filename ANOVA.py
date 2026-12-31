@@ -6967,9 +6967,9 @@ with tab3:
                     ws_w.column_dimensions[get_column_letter(23 + i_ag)].width = 10
                 ws_w.freeze_panes = "C4"
 
-            # Onglet Segments_Marques (Segment, Marque, Format, Type, Emballage, Volume cols, Volume hl, Mix %)
+            # Onglet Segments_Marques (Segment, Marque, Code Article, SKU, Format, Type, Emballage, Volume cols, Volume hl, Mix %)
             ws_sm = wb_out.create_sheet(title="Segments_Marques")
-            _sm_headers = ["Segment", "Marque", "Format", "Type", "Emballage", "Volume (cols)", "Volume (hl)", "Mix (%)"]
+            _sm_headers = ["Segment", "Marque", "Code Article", "SKU", "Format", "Type", "Emballage", "Volume (cols)", "Volume (hl)", "Mix (%)"]
             _sm_fill_hdr = _fill("0B2B26")
             _sm_fill_alt = _fill("F2F7F5")
             _sm_fill_tot = _fill("002060")
@@ -6977,7 +6977,7 @@ with tab3:
                 _ch = ws_sm.cell(1, _ci, _hv)
                 _ch.fill = _sm_fill_hdr
                 _ch.font = font_white_b
-                _ch.alignment = align_center if _ci >= 3 else align_left
+                _ch.alignment = align_center if _ci >= 5 else align_left
                 _ch.border = border_thin
 
             _meta_lookup_sm = {}
@@ -6988,7 +6988,9 @@ with tab3:
                     _code_sm = _apply_mag_sku_rule_erp(_format_sku_code_erp(_art_sm), _mag_sm)
                     if _code_sm:
                         _sg_sm, _br_sm = classify_segment_brand(_art_sm)
-                        _s_u = str(_art_sm or "").upper().replace("Û", "U")
+                        _art_str = str(_art_sm or "").strip()
+                        _sku_lbl = _art_str.split("-", 1)[1].strip() if "-" in _art_str else _art_str
+                        _s_u = _art_str.upper().replace("Û", "U")
                         _emb_raw = classify_format(_art_sm)
                         if "VER" in _emb_raw.upper():
                             _emb_s, _typ_s = "VER", "Consigné"
@@ -7006,18 +7008,18 @@ with tab3:
                         else:
                             _m_l = re.search(r"(\d+(?:[.,]\d+)?)\s*L\b", _s_u)
                             _fmt_s = f"{_m_l.group(1).replace(',', '.')} L" if _m_l else "Standard"
-                        _mt = (_sg_sm, _br_sm, _fmt_s, _typ_s, _emb_s)
+                        _mt = (_sg_sm, _br_sm, _sku_lbl, _fmt_s, _typ_s, _emb_s)
                         _meta_lookup_sm[(_mag_sm, _code_sm)] = _mt
                         _meta_lookup_sm.setdefault(("", _code_sm), _mt)
 
             _sm_rows = []
             for _m_v, _c_v, _cf_v, _hf_v in df_w[["MAG", "CODE", "_cols_f", "_hl_f"]].itertuples(index=False):
-                _mt = _meta_lookup_sm.get((_m_v, _c_v), _meta_lookup_sm.get(("", _c_v), ("Autre", "Autre", "Standard", "Autre", "Autre")))
-                _sm_rows.append((_mt[0], _mt[1], _mt[2], _mt[3], _mt[4], float(_cf_v), float(_hf_v)))
+                _mt = _meta_lookup_sm.get((_m_v, _c_v), _meta_lookup_sm.get(("", _c_v), ("Autre", "Autre", str(_c_v), "Standard", "Autre", "Autre")))
+                _sm_rows.append((_mt[0], _mt[1], str(_c_v), _mt[2], _mt[3], _mt[4], _mt[5], float(_cf_v), float(_hf_v)))
             if _sm_rows:
                 _df_sm = (
-                    pd.DataFrame(_sm_rows, columns=["Segment", "Marque", "Format", "Type", "Emballage", "Volume (cols)", "Volume (hl)"])
-                    .groupby(["Segment", "Marque", "Format", "Type", "Emballage"], as_index=False)[["Volume (cols)", "Volume (hl)"]]
+                    pd.DataFrame(_sm_rows, columns=["Segment", "Marque", "Code Article", "SKU", "Format", "Type", "Emballage", "Volume (cols)", "Volume (hl)"])
+                    .groupby(["Segment", "Marque", "Code Article", "SKU", "Format", "Type", "Emballage"], as_index=False)[["Volume (cols)", "Volume (hl)"]]
                     .sum()
                     .sort_values(["Segment", "Marque", "Volume (hl)"], ascending=[True, True, False])
                     .reset_index(drop=True)
@@ -7025,48 +7027,48 @@ with tab3:
                 _tot_cols_sm = float(_df_sm["Volume (cols)"].sum())
                 _tot_hl_sm = float(_df_sm["Volume (hl)"].sum())
                 for _ri, _rec in enumerate(_df_sm.itertuples(index=False), start=2):
-                    _sg_v, _br_v, _fm_v, _ty_v, _em_v, _vc_v, _vh_v = _rec
+                    _sg_v, _br_v, _cd_v, _sk_v, _fm_v, _ty_v, _em_v, _vc_v, _vh_v = _rec
                     _mix_v = (_vh_v / _tot_hl_sm) if _tot_hl_sm > 0 else 0.0
-                    _vals = [_sg_v, _br_v, _fm_v, _ty_v, _em_v, round(_vc_v, 0), round(_vh_v, 2), _mix_v]
+                    _vals = [_sg_v, _br_v, _cd_v, _sk_v, _fm_v, _ty_v, _em_v, round(_vc_v, 0), round(_vh_v, 2), _mix_v]
                     _rf = _sm_fill_alt if (_ri % 2 == 1) else _fill("FFFFFF")
                     for _ci, _val in enumerate(_vals, start=1):
                         _cell = ws_sm.cell(_ri, _ci, _val)
                         _cell.fill = _rf
                         _cell.font = _font("000000", bold=False, size=9)
                         _cell.border = border_thin
-                        if _ci == 6:
+                        if _ci == 8:
                             _cell.number_format = "#,##0"
                             _cell.alignment = align_right
-                        elif _ci == 7:
+                        elif _ci == 9:
                             _cell.number_format = "#,##0.00"
                             _cell.alignment = align_right
-                        elif _ci == 8:
+                        elif _ci == 10:
                             _cell.number_format = "0.00%"
                             _cell.alignment = align_right
-                        elif _ci in (3, 4, 5):
+                        elif _ci in (5, 6, 7):
                             _cell.alignment = align_center
                         else:
                             _cell.alignment = align_left
                 _tr = len(_df_sm) + 2
-                _tot_vals = ["TOTAL", "", "", "", "", round(_tot_cols_sm, 0), round(_tot_hl_sm, 2), 1.0 if _tot_hl_sm > 0 else 0.0]
+                _tot_vals = ["TOTAL", "", "", "", "", "", "", round(_tot_cols_sm, 0), round(_tot_hl_sm, 2), 1.0 if _tot_hl_sm > 0 else 0.0]
                 for _ci, _val in enumerate(_tot_vals, start=1):
                     _cell = ws_sm.cell(_tr, _ci, _val)
                     _cell.fill = _sm_fill_tot
                     _cell.font = font_white_b
                     _cell.border = border_thin
-                    if _ci == 6:
+                    if _ci == 8:
                         _cell.number_format = "#,##0"
                         _cell.alignment = align_right
-                    elif _ci == 7:
+                    elif _ci == 9:
                         _cell.number_format = "#,##0.00"
                         _cell.alignment = align_right
-                    elif _ci == 8:
+                    elif _ci == 10:
                         _cell.number_format = "0.00%"
                         _cell.alignment = align_right
                     else:
                         _cell.alignment = align_left
 
-            for _ci, _w_c in enumerate([16, 22, 12, 14, 12, 15, 15, 11], start=1):
+            for _ci, _w_c in enumerate([16, 18, 14, 34, 12, 13, 12, 15, 15, 11], start=1):
                 ws_sm.column_dimensions[get_column_letter(_ci)].width = _w_c
             ws_sm.freeze_panes = "A2"
 
