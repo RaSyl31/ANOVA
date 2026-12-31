@@ -5149,6 +5149,60 @@ if calibrate_q1_2027:
         week_labels_override=week_labels_2027,
     )
 
+# Cible spécifique Janvier 2027 : FOSA 50 cl CAN fixé à 515 hl (après calibration Q1)
+_fosa_mask = df_res["Article"].astype(str).apply(norm_article_name) == "fosa 50 cl can"
+if _fosa_mask.any() and "Prev_2027_Jan" in df_res.columns:
+    _fosa_target_jan = 515.0
+    _fosa_jan_cur = float(df_res.loc[_fosa_mask, "Prev_2027_Jan"].sum())
+    if _fosa_jan_cur > 0:
+        _fosa_ratio = _fosa_target_jan / _fosa_jan_cur
+        for _pf in ("Prev_2027_", "Rup_2027_", "Net_2027_"):
+            _cm = f"{_pf}Jan"
+            if _cm in df_res.columns:
+                df_res.loc[_fosa_mask, _cm] = df_res.loc[_fosa_mask, _cm].to_numpy(dtype=float) * _fosa_ratio
+    else:
+        _fosa_ag_base = df_res.loc[_fosa_mask, "Baseline_2027_NC_hl"].to_numpy(dtype=float)
+        _fosa_ag_sum = float(_fosa_ag_base.sum())
+        _fosa_ag_sh = (_fosa_ag_base / _fosa_ag_sum) if _fosa_ag_sum > 0 else np.full(int(_fosa_mask.sum()), 1.0 / max(int(_fosa_mask.sum()), 1))
+        _fosa_new_jan = _fosa_ag_sh * _fosa_target_jan
+        _fosa_tx_r = np.where(
+            _fosa_ag_base > 0,
+            np.clip(df_res.loc[_fosa_mask, "Rupture_2027_hl"].to_numpy(dtype=float) / _fosa_ag_base, 0.0, 0.95),
+            0.0,
+        )
+        df_res.loc[_fosa_mask, "Prev_2027_Jan"] = _fosa_new_jan
+        if "Rup_2027_Jan" in df_res.columns:
+            df_res.loc[_fosa_mask, "Rup_2027_Jan"] = _fosa_new_jan * _fosa_tx_r
+        if "Net_2027_Jan" in df_res.columns:
+            df_res.loc[_fosa_mask, "Net_2027_Jan"] = _fosa_new_jan * (1.0 - _fosa_tx_r)
+    _fosa_prev_c = [f"Prev_2027_{m}" for m in MOIS_LBL if f"Prev_2027_{m}" in df_res.columns]
+    _fosa_rup_c = [f"Rup_2027_{m}" for m in MOIS_LBL if f"Rup_2027_{m}" in df_res.columns]
+    _fosa_net_c = [f"Net_2027_{m}" for m in MOIS_LBL if f"Net_2027_{m}" in df_res.columns]
+    if _fosa_prev_c:
+        df_res.loc[_fosa_mask, "Baseline_2027_NC_hl"] = df_res.loc[_fosa_mask, _fosa_prev_c].sum(axis=1)
+        df_res.loc[_fosa_mask, "SARR_NC_hl_m"] = df_res.loc[_fosa_mask, "Baseline_2027_NC_hl"] / 12.0
+    if _fosa_rup_c:
+        df_res.loc[_fosa_mask, "Rupture_2027_hl"] = df_res.loc[_fosa_mask, _fosa_rup_c].sum(axis=1)
+    if _fosa_net_c:
+        df_res.loc[_fosa_mask, "Prev_2027_Contrainte_hl"] = df_res.loc[_fosa_mask, _fosa_net_c].sum(axis=1)
+    df_res.loc[_fosa_mask, "Ajustement_2027_hl"] = (
+        df_res.loc[_fosa_mask, "Baseline_2027_NC_hl"] - df_res.loc[_fosa_mask, "PV_Annualise_2026_hl"]
+    )
+    df_res.loc[_fosa_mask, "Ajustement_2027_%"] = np.where(
+        df_res.loc[_fosa_mask, "PV_Annualise_2026_hl"] > 0,
+        (df_res.loc[_fosa_mask, "Baseline_2027_NC_hl"] / df_res.loc[_fosa_mask, "PV_Annualise_2026_hl"] - 1.0) * 100.0,
+        np.nan,
+    )
+    _W_mat_f = week_meta_2027.attrs.get("W_mat")
+    if _W_mat_f is not None and len(_fosa_prev_c) == 12 and len(_fosa_net_c) == 12:
+        _f_nc_w = df_res.loc[_fosa_mask, _fosa_prev_c].to_numpy(dtype=float) @ _W_mat_f
+        _f_net_w = df_res.loc[_fosa_mask, _fosa_net_c].to_numpy(dtype=float) @ _W_mat_f
+        for _j, _wl in enumerate(week_labels_2027):
+            if f"W_NC_{_wl}" in df_res.columns:
+                df_res.loc[_fosa_mask, f"W_NC_{_wl}"] = _f_nc_w[:, _j]
+            if f"W_Net_{_wl}" in df_res.columns:
+                df_res.loc[_fosa_mask, f"W_Net_{_wl}"] = _f_net_w[:, _j]
+
 df_res_before_constraints = df_res.copy()
 
 if "other_constraints_2027" not in st.session_state:
