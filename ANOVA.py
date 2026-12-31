@@ -7465,11 +7465,7 @@ with tab3:
             int(df_sql_monthly_2027["COLS"].sum()) if not df_sql_monthly_2027.empty else 0,
         )
         if st.session_state.get("_mois_xlsx_cache_key") != _mois_xlsx_key:
-            st.session_state["_mois_xlsx_cache_bytes"] = _build_prev_nom_mois_xlsx(
-                df_sql_src_2027, df_sql_monthly_2027, mois_num_filter=_mois_num_sel
-            )
-            st.session_state["_mois_xlsx_cache_key"] = _mois_xlsx_key
-        xlsx_bytes_mois = st.session_state["_mois_xlsx_cache_bytes"]
+            st.session_state.pop("_mois_xlsx_cache_bytes", None)
         with col_dl_txt_mois:
             st.markdown("<div style='height:1.72rem;'></div>", unsafe_allow_html=True)
             st.download_button(
@@ -7482,14 +7478,27 @@ with tab3:
             )
         with col_dl_xlsx_mois:
             st.markdown("<div style='height:1.72rem;'></div>", unsafe_allow_html=True)
-            st.download_button(
-                label=f"📥 Excel mensuel ({_sel_mois_txt})",
-                data=xlsx_bytes_mois,
-                file_name=_fn_xlsx_mois,
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="dl_tab27_xlsx_mois",
-                use_container_width=True,
-            )
+            if "_mois_xlsx_cache_bytes" not in st.session_state:
+                if st.button(
+                    f"⚙️ Préparer Excel mensuel ({_sel_mois_txt})",
+                    key="btn_gen_tab27_xlsx_mois",
+                    use_container_width=True,
+                ):
+                    with st.spinner(f"Génération de l'Excel mensuel ({_sel_mois_txt}) en cours..."):
+                        st.session_state["_mois_xlsx_cache_bytes"] = _build_prev_nom_mois_xlsx(
+                            df_sql_src_2027, df_sql_monthly_2027, mois_num_filter=_mois_num_sel
+                        )
+                        st.session_state["_mois_xlsx_cache_key"] = _mois_xlsx_key
+                        st.rerun()
+            else:
+                st.download_button(
+                    label=f"📥 Excel mensuel ({_sel_mois_txt})",
+                    data=st.session_state["_mois_xlsx_cache_bytes"],
+                    file_name=_fn_xlsx_mois,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="dl_tab27_xlsx_mois",
+                    use_container_width=True,
+                )
         st.caption(
             f"**{len(df_sql_monthly_2027):,}** lignes pour **{_sel_mois_txt}** "
             f"— `.txt` sans ligne d'en-tête | `.xlsx` avec onglets `Nom du mois` (ou `2027` si tous les mois) et `TXT` conformes au modèle."
