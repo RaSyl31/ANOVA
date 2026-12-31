@@ -6254,7 +6254,11 @@ with tab3:
                 d_cur += datetime.timedelta(days=1)
             return out_days
 
-        def _build_sql_daily_2027_df(df_month_src: pd.DataFrame) -> pd.DataFrame:
+        def _build_sql_daily_2027_df(
+            df_month_src: pd.DataFrame,
+            date_start: datetime.date | None = None,
+            date_end: datetime.date | None = None,
+        ) -> pd.DataFrame:
             sql_cols = ["PREFIX", "AG", "ANN", "MOIS", "MAG", "DATE", "CODE", "COLS", "SQL"]
             if df_month_src.empty:
                 return pd.DataFrame(columns=sql_cols)
@@ -6268,8 +6272,14 @@ with tab3:
                 n_days = len(days_m)
                 if n_days == 0:
                     continue
+                days_m_filt = [
+                    d for d in days_m
+                    if (date_start is None or d >= date_start) and (date_end is None or d <= date_end)
+                ]
+                if not days_m_filt:
+                    continue
                 mois_str = f"{m_idx:02d}"
-                days_str = [d.strftime("%d/%m/%y") for d in days_m]
+                days_str = [d.strftime("%d/%m/%y") for d in days_m_filt]
                 for row in df_month_src[["nom agence", "Article", "Contenance_hl", m_lbl]].itertuples(index=False):
                     ag_raw, art_raw, hl_unit, vol_hl = row
                     if hl_unit is None or pd.isna(hl_unit) or float(hl_unit) <= 0:
@@ -6324,7 +6334,38 @@ with tab3:
             _parts_sql_src.append(df_fut_budget_2027[_fut_cols_need])
         df_sql_src_2027 = pd.concat(_parts_sql_src, ignore_index=True) if _parts_sql_src else pd.DataFrame(columns=_sql_cols_need)
 
-        df_sql_daily_2027 = _build_sql_daily_2027_df(df_sql_src_2027)
+        col_d_start_27, col_d_end_27 = st.columns([1, 1])
+        with col_d_start_27:
+            _dt_start_27 = st.date_input(
+                "Date début (export TXT jour)",
+                value=datetime.date(2027, 1, 1),
+                min_value=datetime.date(2027, 1, 1),
+                max_value=datetime.date(2027, 12, 31),
+                key="txt_daily_date_start_2027",
+            )
+        with col_d_end_27:
+            _dt_end_27 = st.date_input(
+                "Date fin (export TXT jour)",
+                value=datetime.date(2027, 12, 31),
+                min_value=datetime.date(2027, 1, 1),
+                max_value=datetime.date(2027, 12, 31),
+                key="txt_daily_date_end_2027",
+            )
+        if _dt_start_27 > _dt_end_27:
+            st.warning("⚠️ La date de début est postérieure à la date de fin : aucun jour sélectionné pour l'export TXT journalier.")
+
+        df_sql_daily_full_2027 = _build_sql_daily_2027_df(df_sql_src_2027)
+        if _dt_start_27 == datetime.date(2027, 1, 1) and _dt_end_27 == datetime.date(2027, 12, 31):
+            df_sql_daily_2027 = df_sql_daily_full_2027
+            _fn_txt_jour_27 = "PV_2027_Journalier_COLS.txt"
+        else:
+            df_sql_daily_2027 = _build_sql_daily_2027_df(
+                df_sql_src_2027, date_start=_dt_start_27, date_end=_dt_end_27
+            )
+            _fn_txt_jour_27 = (
+                f"PV_2027_Journalier_COLS_{_dt_start_27.strftime('%Y%m%d')}_{_dt_end_27.strftime('%Y%m%d')}.txt"
+            )
+
         txt_sql_daily_2027 = (
             "\r\n".join(df_sql_daily_2027["SQL"].tolist()) + "\r\n"
             if not df_sql_daily_2027.empty
@@ -6333,8 +6374,10 @@ with tab3:
 
         st.caption(
             f"📅 Dispatch journalier 2027 (colis, constant par jour ouvré) : "
-            f"**{len(df_sql_daily_2027):,}** lignes générées — dimanches et jours fériés nationaux "
-            f"Madagascar 2027 exclus (base : **Prévisions Non Contraintes + FUT Budget onglet 03**)."
+            f"**{len(df_sql_daily_2027):,}** lignes sur la période "
+            f"**{_dt_start_27.strftime('%d/%m/%Y')} → {_dt_end_27.strftime('%d/%m/%Y')}** "
+            f"— dimanches et jours fériés nationaux Madagascar 2027 exclus "
+            f"(base : **Prévisions Non Contraintes + FUT Budget onglet 03**)."
         )
 
         buf_2027 = io.BytesIO()
@@ -6342,7 +6385,207 @@ with tab3:
             df_2027_contraint.to_excel(writer_27, sheet_name="Prev_2027_Contrainte", index=False)
             df_2027_non_contraint.to_excel(writer_27, sheet_name="Prev_2027_Non_Contrainte", index=False)
             df_fut_budget_2027.to_excel(writer_27, sheet_name="FUT_Budget_2027", index=False)
-            df_sql_daily_2027.to_excel(writer_27, sheet_name="STR_S_PREVISIONS_VENTES_S", index=False)
+            df_sql_daily_full_2027.to_excel(writer_27, sheet_name="STR_S_PREVISIONS_VENTES_S", index=False)
+
+        TABLE_MOIS_SQL_2027 = "STR_S_PREVISIONS_VENTES"
+        _AG_ORDER_NOM_MOIS = [
+            ("00", "S1"), ("01", "B1"), ("04", "F1"), ("05", "I1"),
+            ("06", "P1"), ("07", "D1"), ("08", "K1"), ("09", "C1"),
+            ("11", "A1"), ("12", "E1"), ("03", "V1"), ("18", "Q1"),
+            ("19", "H1"), ("21", "J1"), ("23", "M1"), ("24", "R1"),
+        ]
+
+        def _fmt_hectos_sql(v: float) -> str:
+            s = f"{float(v):.2f}"
+            if "." in s:
+                s = s.rstrip("0").rstrip(".")
+            return s or "0"
+
+        def _build_sql_monthly_2027_df(df_month_src: pd.DataFrame, mois_num_filter: int | None = None) -> pd.DataFrame:
+            """Génère la version mensuelle TXT (Agence/Année/Mois/Magasin/Code article/Cols/Hectos, sans titres)."""
+            sql_m_cols = ["AG", "ANN", "MOIS", "MAG", "CODE", "COLS", "HECTOS", "HECTOS_STR", "SQL"]
+            if df_month_src.empty:
+                return pd.DataFrame(columns=sql_m_cols)
+            records_m = []
+            for m_idx, m_lbl in enumerate(MOIS_LBL, start=1):
+                if mois_num_filter is not None and m_idx != mois_num_filter:
+                    continue
+                if m_lbl not in df_month_src.columns:
+                    continue
+                mois_str = f"{m_idx:02d}"
+                for row in df_month_src[["nom agence", "Article", "Contenance_hl", m_lbl]].itertuples(index=False):
+                    ag_raw, art_raw, hl_unit, vol_hl = row
+                    if hl_unit is None or pd.isna(hl_unit) or float(hl_unit) <= 0:
+                        continue
+                    if vol_hl is None or pd.isna(vol_hl) or float(vol_hl) <= 0:
+                        continue
+                    vol_hl_f = float(vol_hl)
+                    vol_cols_m = int(round(vol_hl_f / float(hl_unit)))
+                    if vol_cols_m <= 0:
+                        continue
+                    ag2 = _get_ag_code_2d(ag_raw)
+                    mag = AGENCY_MAGASIN_MAP_2027.get(ag2, "")
+                    code_erp = _format_sku_code_erp(art_raw)
+                    code_erp = _apply_mag_sku_rule_erp(code_erp, mag)
+                    if not code_erp:
+                        continue
+                    records_m.append((ag2, "2027", mois_str, mag, code_erp, vol_cols_m, vol_hl_f))
+            if not records_m:
+                return pd.DataFrame(columns=sql_m_cols)
+            df_m = (
+                pd.DataFrame(records_m, columns=["AG", "ANN", "MOIS", "MAG", "CODE", "COLS", "HECTOS"])
+                .groupby(["AG", "ANN", "MOIS", "MAG", "CODE"], as_index=False, sort=False)[["COLS", "HECTOS"]]
+                .sum()
+            )
+            df_m["COLS"] = df_m["COLS"].round(0).astype(int)
+            df_m["HECTOS"] = df_m["HECTOS"].round(2)
+            df_m["HECTOS_STR"] = df_m["HECTOS"].map(_fmt_hectos_sql)
+            df_m["SQL"] = (
+                f"INSERT INTO {TABLE_MOIS_SQL_2027} VALUES ('A','"
+                + df_m["AG"].astype(str) + "','"
+                + df_m["ANN"].astype(str) + "','"
+                + df_m["MOIS"].astype(str) + "','"
+                + df_m["MAG"].astype(str) + "','"
+                + df_m["CODE"].astype(str) + "','"
+                + df_m["COLS"].astype(str) + "','"
+                + df_m["HECTOS_STR"].astype(str) + "');"
+            )
+            return df_m[sql_m_cols]
+
+        def _build_prev_nom_mois_xlsx(
+            df_month_src: pd.DataFrame,
+            df_sql_m: pd.DataFrame,
+            mois_num_filter: int | None = None,
+        ) -> bytes:
+            """Construit l'extract Excel mensuel au modèle 'Prév Nom Mois.xlsx' (onglets 'Nom mois' et 'TXT')."""
+            import openpyxl
+            wb_out = openpyxl.Workbook()
+            ws_nm = wb_out.active
+            ws_nm.title = "Nom mois"
+
+            months_to_write = [mois_num_filter] if mois_num_filter is not None else list(range(1, 13))
+            ag_codes_list = [a for a, _ in _AG_ORDER_NOM_MOIS]
+            mag_codes_list = [m for _, m in _AG_ORDER_NOM_MOIS]
+
+            # Prépare un mapping (code_erp, libellé_article, hl_unit) -> par (mois, ag2)
+            cur_row = 1
+            for m_idx in months_to_write:
+                m_lbl = MOIS_LBL[m_idx - 1]
+                if m_lbl not in df_month_src.columns:
+                    continue
+                sku_meta = {}
+                vals_cols = {}
+                vals_hl = {}
+                tot_cols_m = 0.0
+                tot_hl_m = 0.0
+                for row in df_month_src[["nom agence", "Article", "Contenance_hl", m_lbl]].itertuples(index=False):
+                    ag_raw, art_raw, hl_unit, vol_hl = row
+                    if hl_unit is None or pd.isna(hl_unit) or float(hl_unit) <= 0:
+                        continue
+                    if vol_hl is None or pd.isna(vol_hl) or float(vol_hl) <= 0:
+                        continue
+                    hl_u = float(hl_unit)
+                    v_hl = float(vol_hl)
+                    v_cols = v_hl / hl_u
+                    ag2 = _get_ag_code_2d(ag_raw)
+                    mag = AGENCY_MAGASIN_MAP_2027.get(ag2, "")
+                    code_erp = _apply_mag_sku_rule_erp(_format_sku_code_erp(art_raw), mag)
+                    art_str = str(art_raw or "").strip()
+                    art_lbl = art_str.split("-", 1)[1].strip() if "-" in art_str else art_str
+                    k_sku = (code_erp, art_lbl, hl_u)
+                    sku_meta[k_sku] = True
+                    vals_cols[(k_sku, ag2)] = vals_cols.get((k_sku, ag2), 0.0) + v_cols
+                    vals_hl[(k_sku, ag2)] = vals_hl.get((k_sku, ag2), 0.0) + v_hl
+                    tot_cols_m += v_cols
+                    tot_hl_m += v_hl
+
+                # En-têtes COLS (A..S) | facteur (T) | HECTO (U..AM)
+                ws_nm.cell(cur_row, 1, "PV")
+                ws_nm.cell(cur_row, 2, tot_cols_m)
+                ws_nm.cell(cur_row, 21, "PV")
+                ws_nm.cell(cur_row, 22, tot_hl_m)
+                for i_ag, ag_c in enumerate(ag_codes_list):
+                    ws_nm.cell(cur_row, 3 + i_ag, ag_c)
+                    ws_nm.cell(cur_row, 23 + i_ag, ag_c)
+                cur_row += 1
+
+                pv_lbl = f"PV_{m_idx:02d}"
+                ws_nm.cell(cur_row, 1, "COLS")
+                ws_nm.cell(cur_row, 2, pv_lbl)
+                ws_nm.cell(cur_row, 21, "HECTO")
+                ws_nm.cell(cur_row, 22, pv_lbl)
+                for i_ag, mag_c in enumerate(mag_codes_list):
+                    ws_nm.cell(cur_row, 3 + i_ag, mag_c)
+                    ws_nm.cell(cur_row, 23 + i_ag, mag_c)
+                cur_row += 1
+
+                ws_nm.cell(cur_row, 1, 2027)
+                ws_nm.cell(cur_row, 2, m_idx)
+                ws_nm.cell(cur_row, 19, "total")
+                ws_nm.cell(cur_row, 21, 2027)
+                ws_nm.cell(cur_row, 22, m_idx)
+                ws_nm.cell(cur_row, 39, "total")
+                for i_ag, ag_c in enumerate(ag_codes_list):
+                    ws_nm.cell(cur_row, 3 + i_ag, int(ag_c))
+                    ws_nm.cell(cur_row, 23 + i_ag, ag_c)
+                cur_row += 1
+
+                for k_sku in sorted(sku_meta.keys(), key=lambda x: (x[1], x[0])):
+                    code_erp, art_lbl, hl_u = k_sku
+                    ws_nm.cell(cur_row, 1, code_erp)
+                    ws_nm.cell(cur_row, 2, art_lbl)
+                    ws_nm.cell(cur_row, 20, hl_u)
+                    ws_nm.cell(cur_row, 21, code_erp)
+                    ws_nm.cell(cur_row, 22, art_lbl)
+                    row_tot_c = 0.0
+                    row_tot_h = 0.0
+                    for i_ag, ag_c in enumerate(ag_codes_list):
+                        vc = vals_cols.get((k_sku, ag_c), 0.0)
+                        vh = vals_hl.get((k_sku, ag_c), 0.0)
+                        ws_nm.cell(cur_row, 3 + i_ag, vc)
+                        ws_nm.cell(cur_row, 23 + i_ag, vh)
+                        row_tot_c += vc
+                        row_tot_h += vh
+                    ws_nm.cell(cur_row, 19, row_tot_c)
+                    ws_nm.cell(cur_row, 39, row_tot_h)
+                    cur_row += 1
+
+                if len(months_to_write) > 1:
+                    cur_row += 1
+
+            # Onglet TXT (colonnes A..O identiques à 'Prév Nom Mois.xlsx')
+            ws_txt = wb_out.create_sheet(title="TXT")
+            headers_txt = [None, "AG", None, "ANN", None, "MOIS", None, "MAG", None, "CODE", None, "COLS", None, "HECTOS", None]
+            for c_i, h_v in enumerate(headers_txt, start=1):
+                if h_v is not None:
+                    ws_txt.cell(1, c_i, h_v)
+            if not df_sql_m.empty:
+                prefix_m = f"INSERT INTO {TABLE_MOIS_SQL_2027} VALUES ('A','"
+                for r_i, rec in enumerate(
+                    df_sql_m[["AG", "ANN", "MOIS", "MAG", "CODE", "COLS", "HECTOS_STR"]].itertuples(index=False),
+                    start=2,
+                ):
+                    ag_v, ann_v, mois_v, mag_v, code_v, cols_v, hecto_s = rec
+                    ws_txt.cell(r_i, 1, prefix_m)
+                    ws_txt.cell(r_i, 2, str(ag_v))
+                    ws_txt.cell(r_i, 3, "','")
+                    ws_txt.cell(r_i, 4, int(ann_v))
+                    ws_txt.cell(r_i, 5, "','")
+                    ws_txt.cell(r_i, 6, int(mois_v))
+                    ws_txt.cell(r_i, 7, "','")
+                    ws_txt.cell(r_i, 8, str(mag_v))
+                    ws_txt.cell(r_i, 9, "','")
+                    ws_txt.cell(r_i, 10, str(code_v))
+                    ws_txt.cell(r_i, 11, "','")
+                    ws_txt.cell(r_i, 12, int(cols_v))
+                    ws_txt.cell(r_i, 13, "','")
+                    ws_txt.cell(r_i, 14, str(hecto_s))
+                    ws_txt.cell(r_i, 15, "');")
+
+            buf_out = io.BytesIO()
+            wb_out.save(buf_out)
+            buf_out.seek(0)
+            return buf_out.getvalue()
 
         col_dl_xlsx, col_dl_txt = st.columns([1, 1])
         with col_dl_xlsx:
@@ -6357,10 +6600,63 @@ with tab3:
             st.download_button(
                 label="📥 Télécharger Prévisions 2027 Journalières en COLS (.txt)",
                 data=txt_sql_daily_2027.encode("utf-8"),
-                file_name="PV_2027_Journalier_COLS.txt",
+                file_name=_fn_txt_jour_27,
                 mime="text/plain",
                 key="dl_tab27_txt",
             )
+
+        _mois_options_txt = ["Tous les mois"] + [f"{idx:02d} - {lbl}" for idx, lbl in enumerate(MOIS_LBL, start=1)]
+        col_flt_mois_txt, col_dl_txt_mois, col_dl_xlsx_mois = st.columns([1, 1, 1])
+        with col_flt_mois_txt:
+            _sel_mois_txt = st.selectbox(
+                "Filtre mois (exports mensuels TXT / Excel)",
+                options=_mois_options_txt,
+                index=0,
+                key="flt_mois_txt_2027",
+            )
+        _mois_num_sel = None if _sel_mois_txt == "Tous les mois" else int(_sel_mois_txt.split(" - ", 1)[0])
+        df_sql_monthly_2027 = _build_sql_monthly_2027_df(df_sql_src_2027, mois_num_filter=_mois_num_sel)
+        txt_sql_monthly_2027 = (
+            "\r\n".join(df_sql_monthly_2027["SQL"].tolist()) + "\r\n"
+            if not df_sql_monthly_2027.empty
+            else ""
+        )
+        _fn_txt_mois = (
+            "PV_2027_Mensuel_COLS_HECTOS.txt"
+            if _mois_num_sel is None
+            else f"PV_2027_M{_mois_num_sel:02d}_COLS_HECTOS.txt"
+        )
+        _fn_xlsx_mois = (
+            "Prev_2027_Nom_Mois_Tous.xlsx"
+            if _mois_num_sel is None
+            else f"Prev_2027_Nom_Mois_M{_mois_num_sel:02d}.xlsx"
+        )
+        xlsx_bytes_mois = _build_prev_nom_mois_xlsx(
+            df_sql_src_2027, df_sql_monthly_2027, mois_num_filter=_mois_num_sel
+        )
+        with col_dl_txt_mois:
+            st.write("")
+            st.download_button(
+                label=f"📥 TXT mensuel ({_sel_mois_txt})",
+                data=txt_sql_monthly_2027.encode("utf-8"),
+                file_name=_fn_txt_mois,
+                mime="text/plain",
+                key="dl_tab27_txt_mois",
+            )
+        with col_dl_xlsx_mois:
+            st.write("")
+            st.download_button(
+                label=f"📥 Extract Excel mois ({_sel_mois_txt})",
+                data=xlsx_bytes_mois,
+                file_name=_fn_xlsx_mois,
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="dl_tab27_xlsx_mois",
+            )
+        st.caption(
+            f"📆 Export mensuel (Agence / Année / Mois / Magasin / Code article / Cols / Hectos, sans titres dans le `.txt`) : "
+            f"**{len(df_sql_monthly_2027):,}** lignes pour **{_sel_mois_txt}** "
+            f"(table : `{TABLE_MOIS_SQL_2027}` — onglets Excel `Nom mois` et `TXT` conformes au modèle)."
+        )
     else:
         w_net_cols = [f"W_Net_{w}" for w in week_labels_2027]
         w_rup_cols = [f"W_Rup_{w}" for w in week_labels_2027]
