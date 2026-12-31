@@ -1005,6 +1005,13 @@ def apply_new_sku_volume_overrides(
     )
     scale_cols = [c for c in scale_cols if c in df_out.columns]
 
+    prev_m_cols = [f"Prev_2027_{m}" for m in MOIS_LBL if f"Prev_2027_{m}" in df_out.columns]
+    nat_m_shares = None
+    if len(prev_m_cols) == 12:
+        _nat_m_sums = df_out[prev_m_cols].sum(axis=0).to_numpy(dtype=float)
+        _nat_m_tot = float(_nat_m_sums.sum())
+        nat_m_shares = (_nat_m_sums / _nat_m_tot) if _nat_m_tot > 0 else np.full(12, 1.0 / 12.0)
+
     for k_norm, target_vol in overrides_map.items():
         if target_vol is None or pd.isna(target_vol):
             continue
@@ -1018,7 +1025,95 @@ def apply_new_sku_volume_overrides(
         if cur_tot <= 0:
             continue
         ratio = float(target_vol) / cur_tot
-        df_out.loc[mask_sku, scale_cols] = df_out.loc[mask_sku, scale_cols] * ratio
+        # Si un nouveau SKU sans historique complet a des mois à 0 (ex: Beaufort 33 CL CAN,
+        # FRESH 33 cl CAN, Caprice Citron, etc.), on réajuste son profil mensuel/hebdomadaire
+        # à partir des références similaires ayant un historique complet sur 12 mois :
+        # 1) même Marque + même Format, 2) même Marque, 3) même Segment + même Format,
+        # 4) même Segment, 5) saisonnalité nationale.
+        sku_m_sums = df_out.loc[mask_denom, prev_m_cols].sum(axis=0).to_numpy(dtype=float) if len(prev_m_cols) == 12 else np.array([])
+        has_zero_month = (len(sku_m_sums) == 12) and bool(np.any(sku_m_sums <= 0.0)) and float(target_vol) > 0.0
+        if has_zero_month and nat_m_shares is not None:
+            _sku_seg = str(df_out.loc[mask_sku, "Segment"].iloc[0]) if "Segment" in df_out.columns else ""
+            _sku_br = str(df_out.loc[mask_sku, "Marque"].iloc[0]) if "Marque" in df_out.columns else ""
+            _sku_fmt = str(df_out.loc[mask_sku, "Format"].iloc[0]) if "Format" in df_out.columns else ""
+            _ref_mask_candidates = []
+            if "Marque" in df_out.columns and "Format" in df_out.columns:
+                _ref_mask_candidates.append((~mask_sku) & (df_out["Marque"] == _sku_br) & (df_out["Format"] == _sku_fmt))
+            if "Marque" in df_out.columns:
+                _ref_mask_candidates.append((~mask_sku) & (df_out["Marque"] == _sku_br))
+            if "Segment" in df_out.columns and "Format" in df_out.columns:
+                _ref_mask_candidates.append((~mask_sku) & (df_out["Segment"] == _sku_seg) & (df_out["Format"] == _sku_fmt))
+            if "Segment" in df_out.columns:
+                _ref_mask_candidates.append((~mask_sku) & (df_out["Segment"] == _sku_seg))
+
+            ref_m_shares = nat_m_shares
+            ref_mask_used = None
+            for _rm in _ref_mask_candidates:
+                if _rm.any():
+                    _rm_sums = df_out.loc[_rm, prev_m_cols].sum(axis=0).to_numpy(dtype=float)
+                    _rm_tot = float(_rm_sums.sum())
+                    if _rm_tot > 0 and bool(np.all(_rm_sums > 0.0)):
+                        ref_m_shares = _rm_sums / _rm_tot
+                        ref_mask_used = _rm
+                        break
+
+            ag_vols = df_out.loc[mask_sku, target_col].to_numpy(dtype=float)
+            ag_sum = float(ag_vols.sum())
+            ag_shares = (ag_vols / ag_sum) if ag_sum > 0 else np.full(len(ag_vols), 1.0 / max(len(ag_vols), 1))
+            base_vals = df_out.loc[mask_sku, "Baseline_2027_NC_hl"].to_numpy(dtype=float)
+            rup_vals = df_out.loc[mask_sku, "Rupture_2027_hl"].to_numpy(dtype=float) if "Rupture_2027_hl" in df_out.columns else np.zeros_like(base_vals)
+            tx_r = np.where(base_vals > 0, np.clip(rup_vals / base_vals, 0.0, 0.95), 0.0)
+            target_nc_tot = float(target_vol) if target_mode.startswith("Baseline") else float(target_vol) / max(1.0 - float(np.mean(tx_r)), 0.05)
+            # Hybride : les mois sans historique prennent le poids de la référence similaire,
+            # et les mois ayant déjà de l'historique conservent strictement leurs poids relatifs propres.
+            _pos_m = sku_m_sums > 0.0
+            _zero_m = ~_pos_m
+            if _pos_m.any() and _zero_m.any():
+                _zero_w = float(ref_m_shares[_zero_m].sum())
+                _rem_w = max(1.0 - _zero_w, 0.0)
+                _own_pos_tot = float(sku_m_sums[_pos_m].sum())
+                _hybrid_shares = np.zeros(12, dtype=float)
+                _hybrid_shares[_zero_m] = ref_m_shares[_zero_m]
+                if _own_pos_tot > 0:
+                    _hybrid_shares[_pos_m] = _rem_w * (sku_m_sums[_pos_m] / _own_pos_tot)
+                else:
+                    _hybrid_shares[_pos_m] = _rem_w * (ref_m_shares[_pos_m] / max(float(ref_m_shares[_pos_m].sum()), 1e-12))
+                _hs_sum = float(_hybrid_shares.sum())
+                final_m_shares = (_hybrid_shares / _hs_sum) if _hs_sum > 0 else ref_m_shares
+            else:
+                final_m_shares = ref_m_shares
+            new_nc_m = (ag_shares[:, None] * target_nc_tot) * final_m_shares[None, :]
+            new_rup_m = new_nc_m * tx_r[:, None]
+            new_net_m = new_nc_m - new_rup_m
+            for _mi, _ml in enumerate(MOIS_LBL):
+                if f"Prev_2027_{_ml}" in df_out.columns:
+                    df_out.loc[mask_sku, f"Prev_2027_{_ml}"] = new_nc_m[:, _mi]
+                if f"Rup_2027_{_ml}" in df_out.columns:
+                    df_out.loc[mask_sku, f"Rup_2027_{_ml}"] = new_rup_m[:, _mi]
+                if f"Net_2027_{_ml}" in df_out.columns:
+                    df_out.loc[mask_sku, f"Net_2027_{_ml}"] = new_net_m[:, _mi]
+            df_out.loc[mask_sku, "Baseline_2027_NC_hl"] = new_nc_m.sum(axis=1)
+            df_out.loc[mask_sku, "Rupture_2027_hl"] = new_rup_m.sum(axis=1)
+            df_out.loc[mask_sku, "Prev_2027_Contrainte_hl"] = new_net_m.sum(axis=1)
+            df_out.loc[mask_sku, "SARR_NC_hl_m"] = new_nc_m.sum(axis=1) / 12.0
+            # Re-ventilation hebdomadaire basée sur le profil des références similaires
+            _w_src = df_out.loc[ref_mask_used] if ref_mask_used is not None else df_out
+            _w_nc_c = [f"W_NC_{w}" for w in week_labels if f"W_NC_{w}" in df_out.columns]
+            _w_net_c = [f"W_Net_{w}" for w in week_labels if f"W_Net_{w}" in df_out.columns]
+            if _w_nc_c:
+                _tot_w_nc = _w_src[_w_nc_c].sum(axis=0).to_numpy(dtype=float)
+                _tot_w_nc_s = float(_tot_w_nc.sum())
+                if _tot_w_nc_s > 0:
+                    _w_sh = _tot_w_nc / _tot_w_nc_s
+                    df_out.loc[mask_sku, _w_nc_c] = (new_nc_m.sum(axis=1)[:, None]) * _w_sh[None, :]
+            if _w_net_c:
+                _tot_w_net = _w_src[_w_net_c].sum(axis=0).to_numpy(dtype=float)
+                _tot_w_net_s = float(_tot_w_net.sum())
+                if _tot_w_net_s > 0:
+                    _w_sh_n = _tot_w_net / _tot_w_net_s
+                    df_out.loc[mask_sku, _w_net_c] = (new_net_m.sum(axis=1)[:, None]) * _w_sh_n[None, :]
+        else:
+            df_out.loc[mask_sku, scale_cols] = df_out.loc[mask_sku, scale_cols] * ratio
 
     df_out["Ajustement_2027_hl"] = df_out["Baseline_2027_NC_hl"] - df_out["PV_Annualise_2026_hl"]
     df_out["Ajustement_2027_%"] = np.where(
