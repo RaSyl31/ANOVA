@@ -6308,7 +6308,7 @@ with tab3:
                 ]
                 if not days_m_filt:
                     continue
-                mois_str = f"{m_idx:02d}"
+                mois_str = str(m_idx)
                 for row in df_month_src[["nom agence", "Article", "Contenance_hl", m_lbl]].itertuples(index=False):
                     ag_raw, art_raw, hl_unit, vol_hl = row
                     if hl_unit is None or pd.isna(hl_unit) or float(hl_unit) <= 0:
@@ -6960,7 +6960,7 @@ with tab3:
                     continue
                 if m_lbl not in df_month_src.columns:
                     continue
-                mois_str = f"{m_idx:02d}"
+                mois_str = str(m_idx)
                 for row in df_month_src[["nom agence", "Article", "Contenance_hl", m_lbl]].itertuples(index=False):
                     ag_raw, art_raw, hl_unit, vol_hl = row
                     if hl_unit is None or pd.isna(hl_unit) or float(hl_unit) <= 0:
